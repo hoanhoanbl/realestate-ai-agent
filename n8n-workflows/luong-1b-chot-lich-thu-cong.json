@@ -211,9 +211,10 @@
           "name": "SMTP account"
         }
       },
-      "retryOnFail": true,
+      "retryOnFail": false,
       "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -297,9 +298,10 @@
           "name": "SMTP account"
         }
       },
-      "retryOnFail": true,
+      "retryOnFail": false,
       "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -558,9 +560,10 @@
           "name": "SMTP account"
         }
       },
-      "retryOnFail": true,
+      "retryOnFail": false,
       "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -650,6 +653,165 @@
       "maxTries": 3,
       "waitBetweenTries": 5000,
       "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/viewings/{{ $('Chuẩn bị').first().json.viewingId }}/l1b-prepare",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { event: $('Chuẩn bị').first().json.event, by: $('Chuẩn bị').first().json.by, executionId: String($execution.id) } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l1b-prepare",
+      "name": "Chuẩn bị gửi L1b",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "harden-l1b-need-send-cond",
+              "leftValue": "={{ $('Chuẩn bị gửi L1b').first().json.action }}",
+              "rightValue": "SEND",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "harden-l1b-need-send",
+      "name": "Cần gửi thư L1b?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "harden-l1b-need-finalize-cond",
+              "leftValue": "={{ $('Chuẩn bị gửi L1b').first().json.action }}",
+              "rightValue": "FINALIZE_ONLY",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "harden-l1b-need-finalize",
+      "name": "Chỉ cần bù L1b?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/viewings/{{ $('Chuẩn bị').first().json.viewingId }}/l1b-finalize",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { actionId: $('Chuẩn bị gửi L1b').first().json.actionId, event: $('Chuẩn bị').first().json.event, viewingTime: $('Chuẩn bị').first().json.viewingTimeIso, by: $('Chuẩn bị').first().json.by, receipt: String($json.messageId || $json.response || $('Chuẩn bị gửi L1b').first().json.receipt || '').slice(0, 255) || undefined } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l1b-finalize",
+      "name": "Hoàn tất L1b",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        420
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/{{ $('Chuẩn bị gửi L1b').first().json.actionId }}/fail",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { phase: 'AFTER_SEND', executionId: String($execution.id), reason: String($json.error?.message || $json.error || 'Mất phản hồi SMTP khi gửi thư L1b').slice(0, 500) } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l1b-fail",
+      "name": "Ghi lỗi gửi L1b",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        620
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     }
   ],
   "pinData": {},
@@ -720,7 +882,7 @@
       "main": [
         [
           {
-            "node": "Yêu cầu đổi giờ?",
+            "node": "Chuẩn bị gửi L1b",
             "type": "main",
             "index": 0
           }
@@ -750,6 +912,13 @@
         [
           {
             "node": "Ghi log VIEWING_CONFIRMATION_SENT",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ghi lỗi gửi L1b",
             "type": "main",
             "index": 0
           }
@@ -829,6 +998,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Ghi lỗi gửi L1b",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -848,6 +1024,93 @@
         [
           {
             "node": "Ghi log VIEWING_CONFIRMATION_SENT (đổi giờ)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ghi lỗi gửi L1b",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chuẩn bị gửi L1b": {
+      "main": [
+        [
+          {
+            "node": "Cần gửi thư L1b?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cần gửi thư L1b?": {
+      "main": [
+        [
+          {
+            "node": "Yêu cầu đổi giờ?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chỉ cần bù L1b?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chỉ cần bù L1b?": {
+      "main": [
+        [
+          {
+            "node": "Hoàn tất L1b",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Bỏ qua (lịch đã huỷ hoặc đã xử lý)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi log APPROVED": {
+      "main": [
+        [
+          {
+            "node": "Hoàn tất L1b",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi log VIEWING_CONFIRMATION_SENT (đổi giờ)": {
+      "main": [
+        [
+          {
+            "node": "Hoàn tất L1b",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi log RESCHEDULE_REQUESTED": {
+      "main": [
+        [
+          {
+            "node": "Hoàn tất L1b",
             "type": "main",
             "index": 0
           }

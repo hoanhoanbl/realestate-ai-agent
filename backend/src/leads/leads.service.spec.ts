@@ -72,11 +72,13 @@ describe('BF-06: không chuyển sang Không mua khi đang đặt cọc', () => 
     await service.updateStatus(4, { status: 'LOST' });
     expect(events).toHaveLength(0);
   });
-  it('FE-30: callback điểm AI và Mautic muộn không cấp lại link duyệt cho lead đã đóng', async () => {
-    lead.status = 'LOST'; lead.lostReason = 'EXPIRED'; lead.approvalUrl = null;
+  it('FE-30: callback điểm AI muộn không cấp lại link duyệt cho lead đã đóng và không gọi Mautic', async () => {
+    const callWebhook = jest.fn().mockResolvedValue(undefined);
+    (service as any).n8nService = { callWebhook };
+    lead.status = 'LOST'; lead.lostReason = 'EXPIRED'; lead.approvalUrl = null; lead.mauticContactId = 8;
     await service.updateAiResult(4, { score: 75, level: 'HOT', approvalUrl: 'https://example.invalid/old' });
-    await service.updateMautic(4, { mauticContactId: 8, mauticPoints: 20 });
-    expect(lead).toMatchObject({ status: 'LOST', lostReason: 'EXPIRED', approvalUrl: null, score: 75, mauticPoints: 20 });
+    expect(lead).toMatchObject({ status: 'LOST', lostReason: 'EXPIRED', approvalUrl: null, score: 75, mauticContactId: 8 });
+    expect(callWebhook).not.toHaveBeenCalled();
   });
   it('FE-33: callback duyệt ghi nhận phản hồi ngay trong transaction và không đè thời điểm cũ', async () => {
     lead.status = 'NEW'; lead.firstResponseAt = null;
@@ -100,26 +102,11 @@ describe('BF-06: không chuyển sang Không mua khi đang đặt cọc', () => 
   });
 });
 
-describe('FE-34: webhook lead-changed chỉ gửi khi lead có email', () => {
-  const previous = process.env.N8N_LEAD_CHANGED_URL;
-  beforeAll(() => { process.env.N8N_LEAD_CHANGED_URL = 'http://n8n:5678/webhook/lead-changed'; });
-  afterAll(() => {
-    if (previous === undefined) delete process.env.N8N_LEAD_CHANGED_URL;
-    else process.env.N8N_LEAD_CHANGED_URL = previous;
-  });
-  const make = () => {
+describe('harden-core-n8n-workflows 4.1: không gọi webhook Mautic khi hồ sơ đổi điểm hay trạng thái', () => {
+  it('notifyFollowupStatusChanged là no-op và không phát sinh gọi webhook đồng bộ Mautic', async () => {
     const callWebhook = jest.fn().mockResolvedValue(undefined);
     const service = new LeadsService({} as any, {} as any, {} as any, {} as any, { callWebhook } as any);
-    return { callWebhook, fire: (lead: Partial<Lead>) => (service as any).fireLeadChanged(lead, 'status_changed') };
-  };
-  it('lead không có email thì không gọi n8n', () => {
-    const { callWebhook, fire } = make();
-    fire({ id: 7, name: 'Bình', email: null, phone: '0901234567', status: 'CONSULTING' });
+    await service.notifyFollowupStatusChanged(8);
     expect(callWebhook).not.toHaveBeenCalled();
-  });
-  it('lead có email vẫn gọi n8n như trước', () => {
-    const { callWebhook, fire } = make();
-    fire({ id: 8, name: 'An', email: 'an@example.test', phone: '0901234567', status: 'NEW' });
-    expect(callWebhook).toHaveBeenCalledWith('lead-changed', expect.objectContaining({ leadId: 8, email: 'an@example.test' }));
   });
 });

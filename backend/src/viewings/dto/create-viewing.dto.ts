@@ -47,7 +47,7 @@ export class CreateViewingDto {
 
   @IsOptional()
   @IsBoolean()
-  consentMarketing?: boolean;
+  careEmailConsent?: boolean;
 
   // Id cuộc chat Telegram (FE-36): chỉ được dùng khi request mang X-Webhook-Secret, còn lại bị bỏ qua
   @IsOptional()

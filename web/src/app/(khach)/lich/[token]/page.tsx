@@ -10,6 +10,7 @@ import {
   formatDateTime,
   getManageBooking,
   requestReschedule,
+  updateCareEmailConsent,
   type ManageBookingInfo,
 } from "@/lib/api";
 
@@ -33,6 +34,8 @@ function ManageBookingContent() {
   const [mode, setMode] = useState<"idle" | "reschedule">("idle");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [consentBusy, setConsentBusy] = useState(false);
+  const [consentNotice, setConsentNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<"cancelled" | "requested" | null>(null);
 
@@ -62,6 +65,34 @@ function ManageBookingContent() {
       setError(e instanceof Error ? e.message : "Thao tác thất bại.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function toggleCareEmailConsent(nextConsent: boolean) {
+    setConsentBusy(true);
+    setConsentNotice(null);
+    setError(null);
+    try {
+      const res = await updateCareEmailConsent(token, nextConsent);
+      setInfo((prev) =>
+        prev
+          ? {
+              ...prev,
+              careEmailConsent: res.careEmailConsent,
+              emailMasked: res.emailMasked,
+              careEmailConsentAt: res.careEmailConsentAt,
+            }
+          : prev,
+      );
+      setConsentNotice(
+        res.careEmailConsent
+          ? "Đã bật quyền nhận email chăm sóc hồ sơ cho địa chỉ email hiện tại."
+          : "Đã rút quyền nhận email chăm sóc hồ sơ. Nhân viên sẽ không gửi thư chăm sóc tự duyệt qua email này nữa.",
+      );
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Không cập nhật được quyền nhận email.");
+    } finally {
+      setConsentBusy(false);
     }
   }
 
@@ -216,6 +247,45 @@ function ManageBookingContent() {
         <p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-700 ring-1 ring-red-200">
           {error}
         </p>
+      )}
+
+      {info.hasEmail && (
+        <div className="mt-6 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-700">
+          <h2 className="font-semibold text-slate-900">Quyền nhận email chăm sóc hồ sơ</h2>
+          <p className="mt-1 text-slate-600">
+            Địa chỉ áp dụng: <b>{info.emailMasked ?? "Email trên hồ sơ"}</b>. Trạng thái hiện tại:{" "}
+            <b className={info.careEmailConsent ? "text-emerald-700" : "text-slate-800"}>
+              {info.careEmailConsent ? "Đang đồng ý nhận email chăm sóc" : "Chưa bật (mặc định tắt)"}
+            </b>
+            . Thư xác nhận lịch xem và hợp đồng vẫn được gửi như bình thường.
+          </p>
+          {consentNotice && (
+            <p role="status" className="mt-2 rounded-lg bg-emerald-50 p-2.5 text-xs text-emerald-800 ring-1 ring-emerald-200">
+              {consentNotice}
+            </p>
+          )}
+          <div className="mt-3">
+            {info.careEmailConsent ? (
+              <button
+                type="button"
+                disabled={consentBusy}
+                onClick={() => toggleCareEmailConsent(false)}
+                className="min-h-11 rounded-lg bg-white px-4 py-2 text-sm font-medium text-rose-700 ring-1 ring-rose-300 hover:bg-rose-50 disabled:opacity-60"
+              >
+                {consentBusy ? "Đang cập nhật..." : "Rút quyền nhận email chăm sóc"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={consentBusy}
+                onClick={() => toggleCareEmailConsent(true)}
+                className="min-h-11 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+              >
+                {consentBusy ? "Đang cập nhật..." : "Đồng ý nhận email chăm sóc"}
+              </button>
+            )}
+          </div>
+        </div>
       )}
     </section>
   );

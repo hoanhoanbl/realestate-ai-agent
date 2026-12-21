@@ -25,6 +25,7 @@ import {
   normalizePhone,
   responseDeadline,
 } from './intake-rules';
+import { CARE_EMAIL_CONSENT_VERSION } from './lead.constants';
 
 export interface IntakeResult {
   lead: Lead;
@@ -38,6 +39,9 @@ export interface IntakeOptions {
   booking?: boolean;
   // FE-53: giờ và căn khách chọn; chia sale lần lượt bỏ qua sale đang bận lúc đó (sale bị bỏ qua giữ lượt).
   slot?: IntakeSlot;
+  // Quyền nhận email chăm sóc L9 do chính khách chọn trên form đặt lịch (mặc định false; nhân viên/bot không được cấp).
+  careEmailConsent?: boolean;
+  careEmailConsentSource?: string;
 }
 export interface IntakeSlot {
   time: Date;
@@ -179,6 +183,24 @@ export class LeadIntakeService {
           'STATUS_CHANGED',
           `${before} -> NEW: Đặt buổi xem mới`,
         );
+        if (options.careEmailConsent === true && existing.email) {
+          const submittedEmail = dto.email?.trim().toLowerCase() || existing.email;
+          if (submittedEmail === existing.email.trim().toLowerCase()) {
+            const now = new Date();
+            existing.careEmailConsent = true;
+            existing.careEmailConsentEmail = existing.email.trim().toLowerCase();
+            existing.careEmailConsentAt = now;
+            existing.careEmailConsentSource = options.careEmailConsentSource ?? 'booking_form';
+            existing.careEmailConsentVersion = CARE_EMAIL_CONSENT_VERSION;
+            existing.careEmailRevokedAt = null;
+            await this.event(
+              em,
+              existing.id,
+              'CARE_EMAIL_CONSENT_GRANTED',
+              `Nguồn: ${existing.careEmailConsentSource}, phiên bản ${CARE_EMAIL_CONSENT_VERSION}`,
+            );
+          }
+        }
       }
       if (dto.note?.trim())
         await this.noteInTransaction(em, existing, dto.note);
@@ -198,15 +220,25 @@ export class LeadIntakeService {
       options.actor ? (dto.assignedUserId ?? options.actor.id) : undefined,
       options.slot,
     );
+    const normalizedEmail = dto.email?.trim().toLowerCase() || null;
+    const grantCareEmail = !options.actor && options.booking === true && options.careEmailConsent === true && !!normalizedEmail;
+    const consentTime = grantCareEmail ? new Date() : null;
+    const consentSource = grantCareEmail ? (options.careEmailConsentSource ?? 'booking_form') : null;
     const lead = repo.create({
       name: dto.name.trim(),
       phone,
       phoneNormalized: phone,
-      email: dto.email?.trim().toLowerCase() || null,
+      email: normalizedEmail,
       budget: dto.budget ?? null,
       needs: dto.needs?.trim() || null,
       source: dto.source.trim().toLowerCase(),
-      consentMarketing: dto.consentMarketing ?? false,
+      consentMarketing: false,
+      careEmailConsent: grantCareEmail,
+      careEmailConsentEmail: grantCareEmail ? normalizedEmail : null,
+      careEmailConsentAt: consentTime,
+      careEmailConsentSource: consentSource,
+      careEmailConsentVersion: grantCareEmail ? CARE_EMAIL_CONSENT_VERSION : null,
+      careEmailRevokedAt: null,
       interestedPropertyIds: propertyIds,
       status: options.status ?? 'CONSULTING',
       automationStatus: 'PENDING',
@@ -214,6 +246,14 @@ export class LeadIntakeService {
     });
     this.setOwner(lead, owner.id);
     const saved = await repo.save(lead);
+    if (grantCareEmail) {
+      await this.event(
+        em,
+        saved.id,
+        'CARE_EMAIL_CONSENT_GRANTED',
+        `Nguồn: ${consentSource}, phiên bản ${CARE_EMAIL_CONSENT_VERSION}`,
+      );
+    }
     await this.event(
       em,
       saved.id,

@@ -166,11 +166,11 @@ integration(
           .send(input(2))
           .expect(201);
         expect(received.body.lead.assignedUserId).toBe(sales[0].id);
-        await request(http).get(`/api/leads/${received.body.lead.id}/mautic-context`).expect(401);
-        const mauticContext = await request(http).get(`/api/leads/${received.body.lead.id}/mautic-context`)
-          .set('X-Webhook-Secret', process.env.WEBHOOK_SECRET).expect(200);
-        expect(mauticContext.body).toMatchObject({ leadId: received.body.lead.id, phoneNormalized: '0900000002', email: null, mauticContactId: null });
-        expect(mauticContext.body).not.toHaveProperty('approvalUrl');
+        expect(received.body.lead.careEmailConsent).toBe(false);
+        // Các route Mautic đã gỡ bỏ hoàn toàn (harden-core-n8n-workflows 4.1)
+        await request(http).get(`/api/leads/${received.body.lead.id}/mautic-context`).set('X-Webhook-Secret', process.env.WEBHOOK_SECRET).expect(404);
+        await request(http).get('/api/leads/by-mautic/1').set('X-Webhook-Secret', process.env.WEBHOOK_SECRET).expect(404);
+        await request(http).put(`/api/leads/${received.body.lead.id}/mautic`).set('X-Webhook-Secret', process.env.WEBHOOK_SECRET).send({ mauticPoints: 10 }).expect(404);
         await request(http)
           .put(`/api/leads/${received.body.lead.id}/assignee`)
           .auth(saleToken, { type: 'bearer' })
@@ -261,13 +261,11 @@ integration(
     it('khách cũ giữ thông tin, consent và sale, nhập tay trùng trả 409', async () => {
       const old = await service.create({
         ...input(1),
-        consentMarketing: false,
       });
       const result = await service.create({
         ...input(1),
         name: 'Tên khác',
         email: 'other@example.test',
-        consentMarketing: true,
       });
       expect(result).toMatchObject({
         created: false,
@@ -276,6 +274,7 @@ integration(
           name: 'Khách 1',
           email: null,
           consentMarketing: false,
+          careEmailConsent: false,
           assignedUserId: sales[0].id,
         },
       });
@@ -548,7 +547,7 @@ integration(
         email: 'customer@example.test',
         budget: 3000000000,
         needs: 'Gần trường học',
-        consentMarketing: true,
+        careEmailConsent: false,
         propertyId: property.id,
         viewingTime: slotIso(0),
       };
@@ -561,6 +560,7 @@ integration(
         email: dto.email,
         needs: dto.needs,
         consentMarketing: false,
+        careEmailConsent: false,
         firstResponseAt: null,
       });
       expect(Number(first.lead.budget)).toBe(dto.budget);

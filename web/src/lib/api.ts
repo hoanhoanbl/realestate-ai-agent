@@ -275,6 +275,10 @@ export const EVENT_LABELS: Record<string, string> = {
   CONTRACT_PRICE_AGREED: "Ghi giá thoả thuận",
   CONTRACT_ARCHIVED: "Lưu bản hợp đồng đã ký",
   VIEWING_CONFIRMATION_SENT: "Đã gửi thư xác nhận lịch",
+  CARE_EMAIL_CONSENT_GRANTED: "Khách cấp quyền nhận email chăm sóc",
+  CARE_EMAIL_CONSENT_REVOKED: "Khách rút quyền nhận email chăm sóc",
+  LADDER_BLOCKED: "Chặn gửi thư chăm sóc L9",
+  RESCHEDULE_TASK_RESOLVED: "Đã xử lý yêu cầu đổi giờ",
 };
 
 export function eventLabel(type: string): string {
@@ -290,7 +294,7 @@ export interface CreateViewingInput {
   propertyId: number;
   viewingTime: string;
   source?: string;
-  consentMarketing?: boolean;
+  careEmailConsent?: boolean;
   // Ô bẫy bot, người thật để trống
   website?: string;
 }
@@ -666,7 +670,6 @@ export interface CreateLeadInput {
   needs?: string;
   assignedUserId?: number;
   interestedPropertyIds?: number[];
-  consentMarketing?: boolean;
   note?: string;
 }
 
@@ -890,6 +893,10 @@ export interface TaskRow {
   comment?: string | null;
   note?: string | null;
   requestedAt?: string;
+  viewingId?: number;
+  assigneeName?: string | null;
+  dueAt?: string;
+  requestCount?: number;
 }
 
 export interface Tasks {
@@ -913,6 +920,11 @@ export interface ManageBookingInfo {
   leadStatus: LeadStatus;
   viewingStatus: ViewingStatus;
   canChange: boolean;
+  hasEmail?: boolean;
+  emailMasked?: string | null;
+  careEmailConsent?: boolean;
+  careEmailConsentAt?: string | null;
+  careEmailConsentVersion?: string;
 }
 
 export function getManageBooking(token: string): Promise<ManageBookingInfo> {
@@ -928,6 +940,17 @@ export function requestReschedule(token: string, note: string): Promise<{ ok: tr
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ note: note.trim() || undefined }),
+  });
+}
+
+export function updateCareEmailConsent(
+  token: string,
+  consent: boolean,
+): Promise<{ ok: true; careEmailConsent: boolean; emailMasked: string | null; careEmailConsentAt: string | null }> {
+  return request(`/viewings/manage/${encodeURIComponent(token)}/care-email-consent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ consent }),
   });
 }
 
@@ -961,6 +984,10 @@ export type LadderSuggestionAction = "CALL" | "SEND_EMAIL" | "OFFER_VIEWING" | "
 export interface LadderLinkInfo {
   state: LadderLinkState;
   refusal: LadderLinkRefusal | null;
+  refusalReason?: string | null;
+  invalidCode?: string | null;
+  invalidReason?: string | null;
+  handledDecision?: LadderDecision | null;
   leadName: string;
   leadStatus: LeadStatus;
   assigneeName: string | null;
@@ -969,7 +996,7 @@ export interface LadderLinkInfo {
   step: 1 | 3 | 7 | null;
   propertyName: string | null;
   suggestion: { action: LadderSuggestionAction; reason: string; emailDraft: string | null };
-  // true khi state là OPEN và không có refusal; false thì trang chỉ hiện gợi ý và nút "Bỏ qua"
+  // true khi state là OPEN, không có refusal và suggestion.action khác WAIT.
   canSend: boolean;
 }
 

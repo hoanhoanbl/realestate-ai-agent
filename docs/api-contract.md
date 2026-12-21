@@ -82,9 +82,10 @@ Các webhook khác backend gọi sang n8n (cùng header `X-Webhook-Secret`):
 |---|---|---|
 | `viewing-admin-action` | [1b](luong/luong-1b-chot-lich-thu-cong.md) | Duyệt, đổi giờ hoặc yêu cầu hẹn lại: `{event: approved \| rescheduled \| reschedule_requested, leadId, viewingId?, by}` |
 | `contract-requested` | [3](luong/luong-3-hop-dong.md) | Nhân viên lập hợp đồng: `{contractId}` |
-| `feedback-submitted` | [5](luong/luong-5-cam-nhan.md) | Khách gửi cảm nhận: `{feedbackId, leadId}` |
+| `feedback-submitted` | [5](luong/luong-5-cam-nhan.md) | Khách gửi cảm nhận (qua outbox bền vững): `{eventId, feedbackId, leadId}` |
 | `report-requested` | [4](luong/luong-4-bao-cao.md) | Quản lý bấm "Tạo báo cáo ngay" |
-| `lead-changed` | [7](luong/luong-7-dong-bo-mautic.md) | Lead đổi kết quả AI hoặc trạng thái: `{leadId}` |
+
+> **Lưu ý (`harden-core-n8n-workflows`):** Webhook `lead-changed` (L7) và các endpoint riêng của Mautic (`GET /leads/:id/mautic-context`, `GET /leads/by-mautic/:mauticId`, `PUT /leads/:id/mautic`) đã được gỡ bỏ hoàn toàn. Các cột lịch sử (`consent_marketing`, `mautic_contact_id`, `mautic_points`) chỉ được giữ lại trong database để không mất dữ liệu cũ.
 
 ## 2. n8n → Backend (callback)
 
@@ -548,6 +549,33 @@ Danh sách trả `id,feedbackId,leadId,viewingId,version,status,dueAt,completedA
 
 Thông báo NEW chỉ cho phiên bản đầu trước hạn; REMIND từ hạn tới mốc escalateAt; ESCALATE sau thêm 2 giờ làm việc. Mỗi `(workId,version,kind,assigneeId)` chỉ một checkpoint. STARTED có lease 30 phút; hết lease giữ REVIEW, không nhận lại để gửi. Finish lặp lại sau SENT trả ok; token sai trả 409. Khi khách được đóng/ký, việc dừng và các lần gửi chưa bắt đầu bị chặn. Thông báo đã bắt đầu giao dịch ngoài trước thao tác đóng/chuyển sale có thể đang trên đường giao, không thể thu hồi bằng DB.
 
+## 9. Củng cố 12 workflow lõi (`harden-core-n8n-workflows`)
+
+Các endpoint bổ sung phục vụ quyền nhận thư L9, việc đổi giờ, dấu kết quả gửi & đối soát, outbox L5 và phễu L4:
+
+| Method | Đường dẫn | Quyền | Hợp đồng tóm tắt |
+|---|---|---|---|
+| POST | `/api/viewings/manage/{token}/care-email-consent` | Công khai (token lịch) | `{granted: boolean}`; khách tự cấp hoặc rút quyền nhận thư chăm sóc L9 gắn với địa chỉ email hiện tại của hồ sơ (mặc định tắt, tách biệt `consent_marketing`) |
+| GET | `/api/viewings/reschedule-tasks` | JWT | Danh sách việc xử lý yêu cầu đổi giờ (`status=OPEN\|RESOLVED\|ALL`), sale chỉ thấy việc của khách mình phụ trách |
+| POST | `/api/viewings/{id}/reschedule-task/resolve` | JWT | `{note}`; đóng việc đổi giờ đang mở sau khi sale xử lý; L2 tiếp tục xét nhắc lịch hiện hành |
+| POST | `/api/viewings/{id}/l1b-prepare` | Secret | `{event, executionId}`; kiểm tra dấu gửi theo buổi & giờ hẹn, trả `{shouldSend, actionKey, reason?}` |
+| POST | `/api/viewings/{id}/l1b-finalize` | Secret | `{event, outcome, executionId, receipt?, reason?}`; cập nhật `delivery_actions` và bù `CONFIRMED`, `APPROVED`, `VIEWING_CONFIRMATION_SENT` còn thiếu |
+| GET | `/api/contracts/{id}/l3-state` | Secret | Đọc trạng thái hiện tại của hợp đồng trước khi L3 nhắc ký hoặc đóng hết hạn (`{status, canRemind, canExpire, tokenExpired, ...}`) |
+| POST | `/api/feedback/{id}/l5-ack` | Secret | `{eventId, executionId}`; xác nhận n8n L5 đã tiếp nhận sự kiện từ `feedback_outbox_events` |
+| POST | `/api/feedback/{id}/l5-complete` | Secret | `{eventId, executionId}`; đánh dấu outbox L5 hoàn tất |
+| POST | `/api/feedback/outbox/process` | Secret | Chủ động chạy bộ phát lại các sự kiện phản hồi đang chờ (`PENDING`/`FAILED`) |
+| POST | `/api/delivery-actions/begin` | Secret | Giữ khóa hành động gửi duy nhất theo `actionKey` (trả `{proceed, needsFinalize, state, actionId, receipt?}`) |
+| POST | `/api/delivery-actions/{id}/delivered` | Secret | Ghi nhận nhà cung cấp đã tiếp nhận (kèm `receipt`) trước khi cập nhật DB phụ |
+| POST | `/api/delivery-actions/{id}/complete` | Secret | Hoàn tất hành động gửi (kèm `receipt`) |
+| POST | `/api/delivery-actions/{id}/fail` | Secret | Ghi kết quả lỗi `BEFORE_SEND` (cho phép thử lại) hoặc `AFTER_SEND` (đưa sang `REVIEW` để đối soát) |
+| GET | `/api/delivery-actions/review` | Quản lý (JWT) | Danh sách hành động cần đối soát (`REVIEW` hoặc `STARTED` quá hạn) |
+| POST | `/api/delivery-actions/review/{id}/resolve` | Quản lý (JWT) | `{resolution, receipt?, note}`; đối soát thủ công trước khi thử lại hay rollback |
+| GET | `/api/followups/review` | Quản lý (JWT) | Danh sách tác vụ `followup_tasks` ở trạng thái `REVIEW` (kèm biên nhận và thông tin đối soát) |
+| POST | `/api/followups/review/{id}/resolve` | Quản lý (JWT) | `{resolution: 'delivered' \| 'not-delivered', note?}`; đối soát tác vụ L2/L9 |
+| POST | `/api/reports/funnel-metrics` | Secret | `{periodStart, periodEnd}`; trả chỉ số L4 `version: 2` tách sản lượng trong kỳ (`activity`), tỷ lệ chuyển đổi cùng nhóm 7 ngày (`cohort`: `READY`/`NO_DATA`/`INCOMPLETE_WINDOW`) và 3 mốc hợp đồng (lập, ký, xác nhận thực thu cọc theo `deposit_received_at`) |
+
+Các event mới trên `lead_events`: `CARE_EMAIL_CONSENT_GRANTED`, `CARE_EMAIL_CONSENT_REVOKED`, `LADDER_BLOCKED`, `RESCHEDULE_TASK_RESOLVED`.
+
 ## Lịch sử thay đổi
 
 | Ngày | Ai sửa | Nội dung |
@@ -566,3 +594,4 @@ Thông báo NEW chỉ cho phiên bản đầu trước hạn; REMIND từ hạn 
 | 12/11/2026 | Hậu (local, chờ review) | L4 mở rộng: `POST /api/reports/breakdowns` có webhook secret; snapshot hiệu suất sale gọn và hiệu quả căn nhà tại `metrics.breakdowns`, hiển thị web/email; không đổi schema |
 | 13/11/2026 | Hoàng | Hợp đồng: `POST /api/contracts` nhận `propertyId?` (sale chọn căn, LH-22); `POST /api/contracts/{id}/redraft` và `/cancel` cho hợp đồng kẹt ở `DRAFTING`; sự kiện `CONTRACT_REDRAFT_REQUESTED`; `GET /api/leads/{id}` thêm `propertyPrice`, `propertyStatus` vào từng buổi xem |
 | 18/11/2026 | Hoàng (Hậu duyệt) | DC-16: thêm mục 3.10, hình dạng API link duyệt thư của luồng 9 (chưa có code, FE-45 làm backend, FE-56 làm trang) |
+| 21/12/2026 | Nhóm phát triển | `harden-core-n8n-workflows`: thêm mục 9 (quyền nhận thư L9, `viewing_reschedule_tasks`, `delivery_actions`, `feedback_outbox_events`, `l1b-prepare/finalize`, `contracts/:id/l3-state`, `reports/funnel-metrics`) và gỡ toàn bộ endpoint/webhook Mautic |

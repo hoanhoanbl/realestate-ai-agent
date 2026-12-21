@@ -512,7 +512,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {token:$('Nhận việc').item.json.token} }}",
+        "jsonBody": "={{ {token:$('Nhận việc').item.json.token,executionId:String($execution.id)} }}",
         "options": {
           "timeout": 15000
         }
@@ -639,7 +639,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {token:$('Nhận việc').item.json.token} }}",
+        "jsonBody": "={{ {token:$('Nhận việc').item.json.token,executionId:String($execution.id),channel:'INTERNAL'} }}",
         "options": {
           "timeout": 15000
         }
@@ -914,7 +914,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {token:$('Nhận thư').item.json.token} }}",
+        "jsonBody": "={{ {token:$('Nhận thư').item.json.token,executionId:String($execution.id)} }}",
         "options": {
           "timeout": 15000
         }
@@ -1023,7 +1023,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {token:$('Nhận thư').item.json.token} }}",
+        "jsonBody": "={{ {token:$('Nhận thư').item.json.token,executionId:String($execution.id),channel:'EMAIL',receipt:String($json.messageId||$json.response||'').slice(0,255)||undefined} }}",
         "options": {
           "timeout": 15000
         }
@@ -1171,7 +1171,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "let t=null;for(const n of ['Nhận thư','Nhận việc']){try{if($(n).isExecuted){const j=$(n).item.json;if(j.taskId&&j.token){t=j;break;}}}catch{}}return {json:{taskId:t?.taskId,token:t?.token,failureMessage:String($json.error?.message??$json.error??'Luồng 9 thất bại').slice(0,500)}};"
+        "jsCode": "let t=null,started=false;for(const [n,s] of [['Nhận thư','Bắt đầu thư'],['Nhận việc','Bắt đầu báo']]){try{if($(n).isExecuted){const j=$(n).item.json;if(j.taskId&&j.token){t=j;try{started=$(s).isExecuted&&Boolean($(s).item.json?.allowed);}catch{}break;}}}catch{}}return {json:{taskId:t?.taskId,token:t?.token,phase:started?'AFTER_SEND':'BEFORE_SEND',executionId:String($execution.id),failureMessage:String($json.error?.message??$json.error??'Luồng 9 thất bại').slice(0,500)}};"
       }
     },
     {
@@ -1223,7 +1223,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {token:$json.token,error:$json.failureMessage} }}",
+        "jsonBody": "={{ {token:$json.token,error:$json.failureMessage,phase:$json.phase,executionId:$json.executionId} }}",
         "options": {
           "timeout": 15000
         }

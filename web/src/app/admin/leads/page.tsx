@@ -6,7 +6,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import LeadStatusBadge from "@/components/LeadStatusBadge";
 import LevelBadge from "@/components/LevelBadge";
 import StatusBadge from "@/components/StatusBadge";
-import { Alert, buttonClass, CARD, EmptyState, Icon, INPUT, PageHeader, Skeleton, type IconName } from "@/components/ui";
+import { Alert, buttonClass, CARD, EmptyState, Icon, INPUT, PageHeader, Skeleton } from "@/components/ui";
 import {
   formatDateTime,
   formatVnd,
@@ -19,57 +19,20 @@ import {
   type Level,
 } from "@/lib/api";
 import { normalizeText } from "@/lib/property";
-import { isHotLead } from "@/lib/mautic";
 import { useSession } from "@/lib/auth";
 
-// Mức AI chấm + hai nhóm theo điểm tương tác Mautic (Hậu, trục thứ hai)
-type Filter = "ALL" | Level | "HIGH_ENGAGEMENT" | "VIP_HOT";
+type Filter = "ALL" | Level;
 
-// Ngưỡng điểm Mautic coi là tương tác cao
-const ENGAGED_POINTS = 20;
-
-const FILTERS: { value: Filter; label: string; dot?: string; icon?: IconName }[] = [
+const FILTERS: { value: Filter; label: string; dot?: string }[] = [
   { value: "ALL", label: "Tất cả" },
   { value: "HOT", label: "HOT", dot: "bg-red-500" },
   { value: "WARM", label: "WARM", dot: "bg-amber-400" },
   { value: "COLD", label: "COLD", dot: "bg-sky-400" },
-  { value: "HIGH_ENGAGEMENT", label: `Tương tác cao (Mautic ≥ ${ENGAGED_POINTS})`, icon: "flame" },
-  { value: "VIP_HOT", label: "Ưu tiên chốt cọc", icon: "rocket" },
 ];
-
-function isEngaged(lead: Lead): boolean {
-  return (lead.mauticPoints ?? 0) >= ENGAGED_POINTS;
-}
 
 function matchesFilter(lead: Lead, filter: Filter): boolean {
   if (filter === "ALL") return true;
-  if (filter === "HIGH_ENGAGEMENT") return isEngaged(lead);
-  if (filter === "VIP_HOT") return isHotLead(lead) && isEngaged(lead);
   return lead.level === filter;
-}
-
-// Điểm tương tác Mautic: nổi bật khi vượt ngưỡng, kèm nhãn ưu tiên nếu khách cũng HOT
-function MauticPoints({ lead }: { lead: Lead }) {
-  const pts = lead.mauticPoints ?? 0;
-  const engaged = pts >= ENGAGED_POINTS;
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      <span
-        title="Điểm tương tác Mautic (mở mail, bấm link, xem trang)"
-        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
-          engaged ? "bg-indigo-100 text-indigo-800 ring-1 ring-indigo-300" : pts > 0 ? "bg-slate-100 text-slate-700" : "text-slate-400"
-        }`}
-      >
-        {engaged && <Icon name="flame" className="h-3.5 w-3.5" />}+{pts} pts
-      </span>
-      {isHotLead(lead) && engaged && (
-        <span className="inline-flex items-center gap-1 rounded bg-rose-100 px-1.5 py-0.5 text-xs font-bold text-rose-700">
-          <Icon name="rocket" className="h-3.5 w-3.5" />
-          Ưu tiên
-        </span>
-      )}
-    </div>
-  );
 }
 
 // Còn khách chờ chấm điểm thì tải lại nhanh, không thì thưa hơn
@@ -334,7 +297,6 @@ function LeadsContent() {
                 }`}
               >
                 {f.dot && <span className={`h-2 w-2 rounded-full ${f.dot}`} />}
-                {f.icon && <Icon name={f.icon} className="h-4 w-4" />}
                 {f.label}
                 <span className={active ? "text-blue-100" : "text-slate-400"}>{counts[f.value]}</span>
               </button>
@@ -372,8 +334,7 @@ function LeadsContent() {
                   <th className="px-4 py-3">Phụ trách</th>
                   <th className="px-4 py-3">Ngân sách</th>
                   <th className="px-4 py-3">AI chấm</th>
-                  <th className="px-4 py-3">Mautic</th>
-                  <th className="w-[28%] px-4 py-3">Lý do AI</th>
+                  <th className="w-[32%] px-4 py-3">Lý do AI</th>
                   <th className="px-4 py-3">Tự động</th>
                   <th className="px-4 py-3">Trạng thái</th>
                 </tr>
@@ -400,9 +361,6 @@ function LeadsContent() {
                         <span className="w-7 text-right text-base font-bold text-slate-900">{lead.score ?? "–"}</span>
                         <LevelBadge level={lead.level} />
                       </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <MauticPoints lead={lead} />
                     </td>
                     <td className="px-4 py-3 text-slate-600">
                       <p className="line-clamp-2" title={lead.reason ?? undefined}>
@@ -458,7 +416,6 @@ function LeadsContent() {
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <LeadStatusBadge status={lead.status} />
                     <StatusBadge status={lead.automationStatus} />
-                    <MauticPoints lead={lead} />
                     <span className="ml-auto text-xs text-slate-400">{formatDateTime(lead.createdAt)}</span>
                   </div>
                 </div>

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, HttpCode, Logger, Param, ParseIntPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { WebhookSecretGuard } from '../auth/webhook-secret.guard';
-import { AttendanceDto, RescheduleRequestDto, UpdateViewingDto } from './dto/update-viewing.dto';
+import { AttendanceDto, L1bFinalizeDto, L1bPrepareDto, RescheduleRequestDto, ResolveRescheduleTaskDto, UpdateCareEmailConsentDto, UpdateViewingDto } from './dto/update-viewing.dto';
 import type { AuthUser } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ViewingsService } from './viewings.service';
@@ -72,6 +72,29 @@ export class ViewingsController {
     return this.viewingsService.customerRescheduleRequest(token, dto.note);
   }
 
+  @Post('manage/:token/care-email-consent')
+  @HttpCode(200)
+  updateCustomerCareEmailConsent(@Param('token') token: string, @Body() dto: UpdateCareEmailConsentDto) {
+    return this.viewingsService.updateCustomerCareEmailConsent(token, dto.consent);
+  }
+
+  @Get('reschedule-tasks')
+  @UseGuards(JwtAuthGuard)
+  listRescheduleTasks(@Req() req: { user: AuthUser }) {
+    return this.viewingsService.listRescheduleTasks(req.user);
+  }
+
+  @Post(':id/reschedule-task/resolve')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  resolveRescheduleTask(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ResolveRescheduleTaskDto,
+    @Req() req: { user: AuthUser },
+  ) {
+    return this.viewingsService.resolveRescheduleTask(id, dto, req.user);
+  }
+
   // --- Nhân viên bấm Duyệt / Đổi giờ từ thông báo (không đăng nhập, token có chữ ký) ---
 
   @Get('staff-links/:token')
@@ -91,6 +114,22 @@ export class ViewingsController {
   @UseGuards(WebhookSecretGuard)
   issueStaffLinks(@Param('id', ParseIntPipe) id: number) {
     return this.viewingsService.issueStaffLinks(id);
+  }
+
+  // n8n (luồng 1b): kiểm tra phiên bản buổi xem + bắt đầu dấu gửi chống trùng / phát hiện ca cần bù trạng thái
+  @Post(':id/l1b-prepare')
+  @HttpCode(200)
+  @UseGuards(WebhookSecretGuard)
+  l1bPrepare(@Param('id', ParseIntPipe) id: number, @Body() dto: L1bPrepareDto) {
+    return this.viewingsService.l1bPrepare(id, dto);
+  }
+
+  // n8n (luồng 1b): lưu biên nhận và bù CONFIRMED, APPROVED, VIEWING_CONFIRMATION_SENT sau khi SMTP đã nhận
+  @Post(':id/l1b-finalize')
+  @HttpCode(200)
+  @UseGuards(WebhookSecretGuard)
+  l1bFinalize(@Param('id', ParseIntPipe) id: number, @Body() dto: L1bFinalizeDto) {
+    return this.viewingsService.l1bFinalize(id, dto);
   }
 
   // --- Nhân viên ---

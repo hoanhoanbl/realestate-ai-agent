@@ -3,7 +3,9 @@ import { LEAD_ACTIVITY_EVENT_TYPES } from '../leads/lead.constants';
 // All values originate in the FE-43 constant, never request input.
 const activityTypes = LEAD_ACTIVITY_EVENT_TYPES.map(t => `'${t}'`).join(',');
 export const LADDER_SNAPSHOT_SQL = `SELECT l.id AS lead_id,l.name,l.email,l.phone,l.needs,l.status,l.level,l.lost_reason,
- l.consent_marketing,l.created_at,l.assigned_at,l.assigned_user_id,l.contacted_at,
+ l.consent_marketing,l.care_email_consent,l.care_email_consent_email,l.care_email_consent_at,l.care_email_consent_version,l.care_email_revoked_at,
+ (l.care_email_consent = true AND nullif(trim(l.email),'') IS NOT NULL AND lower(trim(l.email)) = lower(trim(COALESCE(l.care_email_consent_email,'')))) AS has_care_email_consent,
+ l.created_at,l.assigned_at,l.assigned_user_id,l.contacted_at,
  u.name AS assignee_name,
  GREATEST(l.created_at,l.assigned_at,l.contacted_at,a.activity_at) AS activity_at,
  GREATEST(l.created_at,l.assigned_at,a.reopened_at) AS reach_anchor,

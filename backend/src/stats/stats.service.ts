@@ -89,15 +89,17 @@ export class StatsService {
       q(`SELECT ${cols} FROM leads l ${lastViewing}
           WHERE l.status IN ('NEW', 'CONFIRMED') AND v.status = 'NEW' AND p.status = 'RESERVED'
           ORDER BY v.viewing_time ASC LIMIT 20`),
-      q(`SELECT ${cols}, e.note, e.created_at AS "requestedAt" FROM leads l
-           JOIN LATERAL (SELECT * FROM lead_events WHERE lead_id = l.id AND type = 'CUSTOMER_RESCHEDULE_REQUESTED'
-                          AND created_at > now() - interval '7 days' ORDER BY id DESC LIMIT 1) e ON true
-           ${lastViewing}
-          WHERE l.status IN ('NEW', 'CONFIRMED')
-            -- nhân viên đã đổi giờ sau yêu cầu thì coi như đã xử lý
-            AND NOT EXISTS (SELECT 1 FROM lead_events r WHERE r.lead_id = l.id AND r.type = 'VIEWING_RESCHEDULED'
-                             AND r.created_at > e.created_at)
-          ORDER BY e.created_at DESC LIMIT 20`),
+      q(`SELECT ${cols}, rt.id AS "rescheduleTaskId", rt.viewing_id AS "viewingId",
+                rt.assigned_user_id AS "assignedUserId", u.name AS "assigneeName",
+                rt.due_at AS "dueAt", rt.request_count AS "requestCount",
+                rt.note, rt.last_requested_at AS "requestedAt"
+           FROM viewing_reschedule_tasks rt
+           JOIN leads l ON l.id = rt.lead_id
+           JOIN viewings v ON v.id = rt.viewing_id
+           LEFT JOIN properties p ON p.id = v.property_id
+           LEFT JOIN users u ON u.id = rt.assigned_user_id
+          WHERE rt.status = 'OPEN' AND l.status IN ('NEW', 'CONFIRMED') AND v.status = 'NEW'
+          ORDER BY rt.due_at ASC, rt.id ASC LIMIT 20`),
     ]);
 
     return { pendingAttendance, wantsDeposit, notInterested, reservedBackups, customerRequests };

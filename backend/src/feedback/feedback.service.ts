@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as crypto from 'crypto';
@@ -11,6 +11,8 @@ import { N8nService } from '../n8n/n8n.service';
 import { Lead } from '../leads/entities/lead.entity';
 import { LeadEvent } from '../leads/entities/lead-event.entity';
 import { FeedbackWorkService } from './feedback-work.service';
+import { FeedbackOutboxEvent } from './feedback-outbox.entity';
+import { FeedbackOutboxService } from './feedback-outbox.service';
 import { feedbackViewing } from './feedback-scope';
 
 @Injectable()
@@ -27,6 +29,7 @@ export class FeedbackService {
     private readonly leadsService: LeadsService,
     private readonly n8nService: N8nService,
     private readonly work: FeedbackWorkService,
+    @Optional() private readonly outbox?: FeedbackOutboxService,
   ) {}
 
   private urlFor(token: string): string {
@@ -77,7 +80,7 @@ export class FeedbackService {
 
   async submit(token: string, dto: SubmitFeedbackDto): Promise<{ ok: true }> {
     const initial = await this.findByToken(token);
-    const feedback = await this.feedbackRepository.manager.transaction(async m => {
+    const { feedback, outboxEvent } = await this.feedbackRepository.manager.transaction(async m => {
       await m.query('SELECT id FROM leads WHERE id=$1 FOR UPDATE', [initial.leadId]);
       const f = await m.getRepository(Feedback).findOneOrFail({ where: { id: initial.id }, lock: { mode: 'pessimistic_write' } });
       if (f.submittedAt) throw new ConflictException('Anh/chị đã gửi cảm nhận rồi, cảm ơn anh/chị');
@@ -86,13 +89,23 @@ export class FeedbackService {
       await m.getRepository(LeadEvent).save({ leadId: f.leadId, type: 'FEEDBACK_RECEIVED',
         note: `${dto.rating}/5 sao, ${dto.interest}${dto.comment ? ': ' + dto.comment.slice(0,120) : ''}` });
       await this.work.create(m, f);
-      return f;
+      let outboxEvent: FeedbackOutboxEvent | null = null;
+      if (this.outbox && m.connection?.hasMetadata?.(FeedbackOutboxEvent)) {
+        outboxEvent = await this.outbox.enqueue(m, f);
+      }
+      return { feedback: f, outboxEvent };
     });
 
-    // Luồng 5 phân tích bất đồng bộ; n8n lỗi không làm hỏng việc lưu cảm nhận của khách
-    this.n8nService
-      .callWebhook('feedback-submitted', { feedbackId: feedback.id, leadId: feedback.leadId })
-      .catch((err) => this.logger.error(`Không gọi được luồng 5 cho feedback ${feedback.id}: ${err.message}`));
+    // Luồng 5 phát qua outbox bền vững sau commit; nếu n8n tắt, poller tự phát lại với cùng eventId.
+    if (this.outbox && outboxEvent) {
+      this.outbox
+        .dispatchOne(outboxEvent.id)
+        .catch((err) => this.logger.error(`Không phát được outbox L5 cho feedback ${feedback.id}: ${err?.message ?? err}`));
+    } else {
+      this.n8nService
+        .callWebhook('feedback-submitted', { eventId: `feedback-submitted:${feedback.id}`, feedbackId: feedback.id, leadId: feedback.leadId })
+        .catch((err) => this.logger.error(`Không gọi được luồng 5 cho feedback ${feedback.id}: ${err.message}`));
+    }
 
     return { ok: true };
   }

@@ -45,7 +45,6 @@ interface Values {
   note: string;
   // null = chưa chọn tay, dùng mặc định (người đang nhập nếu đang nhận khách)
   owner: string | null;
-  consent: boolean;
   propertyIds: number[];
 }
 
@@ -78,7 +77,6 @@ const EMPTY: Values = {
   budget: "",
   note: "",
   owner: null,
-  consent: false,
   propertyIds: [],
 };
 
@@ -118,7 +116,7 @@ export default function AddCustomerForm() {
   const dirty = useMemo(
     () =>
       Boolean(
-        values.source || values.phone || values.name || values.email || values.budget || values.note || values.consent || values.propertyIds.length,
+        values.source || values.phone || values.name || values.email || values.budget || values.note || values.propertyIds.length,
       ),
     [values],
   );
@@ -237,7 +235,6 @@ export default function AddCustomerForm() {
       phone: values.phone.trim(),
       source: values.source,
       assignedUserId: Number(owner),
-      consentMarketing: values.consent,
     };
     if (values.email.trim()) input.email = values.email.trim();
     if (values.budget.trim()) input.budget = Number(values.budget);
@@ -518,17 +515,6 @@ export default function AddCustomerForm() {
               Chỉ hiện người đang nhận khách và quản lý.
             </p>
             <ErrorText id="err-owner" message={showError("owner")} />
-          </div>
-          <div className="flex min-w-0 items-start sm:pt-7">
-            <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={values.consent}
-                onChange={(e) => set("consent", e.target.checked)}
-                className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-              />
-              <span>Khách đồng ý nhận bản tin và gợi ý bất động sản</span>
-            </label>
           </div>
         </div>
       </fieldset>

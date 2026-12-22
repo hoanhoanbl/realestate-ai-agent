@@ -28,16 +28,25 @@ export default function ReportsPage() {
 
 const ROWS: { key: string; label: string }[] = [
   { key: "new_leads", label: "Khách mới" },
-  { key: "confirmed", label: "Đã chốt lịch" },
+  { key: "confirmed", label: "Đã chốt lịch (trong kỳ)" },
   { key: "viewed", label: "Đã xem nhà" },
   { key: "no_show", label: "Khách không đến" },
-  { key: "deposits", label: "Tạo hợp đồng cọc" },
-  { key: "signed", label: "Đã ký" },
+  { key: "deposits", label: "Lập hợp đồng cọc" },
+  { key: "signed", label: "Hợp đồng đã ký" },
+  { key: "deposits_confirmed", label: "Xác nhận thu cọc" },
   { key: "lost", label: "Không mua" },
   { key: "expired", label: "Quá hạn không xử lý" },
 ];
 
-const FUNNEL: { key: string; label: string }[] = [
+const COHORT_STEPS: { key: "approved" | "viewed" | "contractCreated" | "signed" | "depositConfirmed"; label: string }[] = [
+  { key: "approved", label: "Khách mới → duyệt lịch (7 ngày)" },
+  { key: "viewed", label: "Khách mới → đã xem nhà (7 ngày)" },
+  { key: "contractCreated", label: "Khách mới → lập hợp đồng (7 ngày)" },
+  { key: "signed", label: "Khách mới → ký hợp đồng (7 ngày)" },
+  { key: "depositConfirmed", label: "Khách mới → xác nhận thu cọc (7 ngày)" },
+];
+
+const LEGACY_FUNNEL: { key: string; label: string }[] = [
   { key: "leadToConfirmed", label: "Khách mới → chốt lịch" },
   { key: "confirmedToViewed", label: "Chốt lịch → đã xem" },
   { key: "viewedToDeposit", label: "Đã xem → đặt cọc" },
@@ -133,16 +142,30 @@ function ReportsContent() {
         cur: Record<string, unknown>;
         prev: Record<string, unknown>;
         delta: Record<string, number>;
-        funnel: Record<string, number | null>;
+        funnel?: Record<string, number | null>;
+        cohort?: {
+          status: "READY" | "NO_DATA" | "INCOMPLETE_WINDOW";
+          cohortSize: number;
+          matureLeads: number;
+          statusLabel: string;
+          approved: { count: number; rate: number | null };
+          viewed: { count: number; rate: number | null };
+          contractCreated: { count: number; rate: number | null };
+          signed: { count: number; rate: number | null };
+          depositConfirmed: { count: number; rate: number | null };
+        };
         period: string;
         sources?: Record<string, { current: number; previous: number; delta: number; rate: number | null }>;
         assignees?: Record<string, { current: number; previous: number; delta: number }>;
         breakdowns?: ReportBreakdownData;
-        campaigns?: { warm_nurtured: number; cold_nurtured: number; hot_nudged: number };
       }
     | undefined;
   const analysis = detail?.analysis as { headline: string; insights: string[]; recommendations: string[]; aiUsed: boolean } | undefined;
-  const reportRows = ROWS.filter(r => r.key !== "expired" || metrics?.cur?.expired != null);
+  const reportRows = ROWS.filter(
+    (r) =>
+      (r.key !== "expired" || metrics?.cur?.expired != null) &&
+      (r.key !== "deposits_confirmed" || metrics?.cur?.deposits_confirmed != null),
+  );
 
   return (
     <section>
@@ -255,9 +278,15 @@ function ReportsContent() {
                         );
                       })}
                       <tr className="bg-slate-50">
-                        <td className="px-4 py-2.5">Tiền cọc đã ký</td>
+                        <td className="px-4 py-2.5">Tiền cọc theo hợp đồng đã ký (chứng từ ký)</td>
                         <td className="px-4 py-2.5 text-right font-semibold" colSpan={3}>
                           {formatVnd(num(metrics.cur.signed_amount))}
+                        </td>
+                      </tr>
+                      <tr className="bg-emerald-50/60">
+                        <td className="px-4 py-2.5 font-medium text-emerald-900">Tiền cọc ghi nhận thực thu (hệ thống)</td>
+                        <td className="px-4 py-2.5 text-right font-semibold text-emerald-900" colSpan={3}>
+                          {formatVnd(num(metrics.cur.confirmed_deposit_amount))}
                         </td>
                       </tr>
                     </tbody>
@@ -266,79 +295,88 @@ function ReportsContent() {
                 </div>
 
                 <div className={`p-5 ${CARD}`}>
-                  <h3 className="font-semibold text-slate-900">Tỉ lệ chuyển đổi</h3>
-                  <ul className="mt-3 space-y-3">
-                    {FUNNEL.map((f) => {
-                      const v = metrics.funnel[f.key];
-                      return (
-                        <li key={f.key}>
-                          <div className="flex justify-between text-sm">
-                            <span>{f.label}</span>
-                            <span className="font-semibold">{v === null || v === undefined ? "-" : `${v}%`}</span>
-                          </div>
-                          <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
-                            <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.min(100, v ?? 0)}%` }} />
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  <h3 className="font-semibold text-slate-900">Tỉ lệ chuyển đổi cùng nhóm khách (cửa sổ 7 ngày)</h3>
+                  {metrics.cohort ? (
+                    <>
+                      <p className="mt-1 text-xs text-slate-500">{metrics.cohort.statusLabel}</p>
+                      {metrics.cohort.status !== "READY" ? (
+                        <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700 ring-1 ring-slate-200">
+                          {metrics.cohort.status === "NO_DATA"
+                            ? "Chưa có dữ liệu khách mới trong kỳ nên chưa tính tỷ lệ cuối."
+                            : `Nhóm khách mới (${metrics.cohort.cohortSize} khách) chưa đủ 7 ngày quan sát — không hiển thị tỷ lệ cuối sớm.`}
+                        </p>
+                      ) : (
+                        <ul className="mt-3 space-y-3">
+                          {COHORT_STEPS.map((step) => {
+                            const item = metrics.cohort![step.key];
+                            const v = item?.rate;
+                            return (
+                              <li key={step.key}>
+                                <div className="flex justify-between text-sm">
+                                  <span>{step.label}</span>
+                                  <span className="font-semibold">
+                                    {v === null || v === undefined ? "-" : `${v}% (${item.count}/${metrics.cohort!.cohortSize})`}
+                                  </span>
+                                </div>
+                                <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
+                                  <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.min(100, v ?? 0)}%` }} />
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </>
+                  ) : (
+                    <ul className="mt-3 space-y-3">
+                      {LEGACY_FUNNEL.map((f) => {
+                        const v = metrics.funnel?.[f.key];
+                        return (
+                          <li key={f.key}>
+                            <div className="flex justify-between text-sm">
+                              <span>{f.label}</span>
+                              <span className="font-semibold">{v === null || v === undefined ? "-" : `${v}%`}</span>
+                            </div>
+                            <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
+                              <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.min(100, v ?? 0)}%` }} />
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </div>
 
                 <ReportBreakdowns data={metrics.breakdowns} />
-                {/* FE-23: Cơ cấu nguồn khách & Chiến dịch nuôi dưỡng */}
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div className={`p-5 ${CARD}`}>
-                    <h3 className="font-semibold text-slate-900">Cơ cấu nguồn khách</h3>
-                    {metrics.sources && Object.keys(metrics.sources).length > 0 ? (
-                      <div className="mt-3 space-y-3">
-                        {Object.entries(metrics.sources).map(([src, val]) => (
-                          <div key={src}>
-                            <div className="flex justify-between text-sm">
-                              <span className="font-medium text-slate-700">{sourceLabel(src)}</span>
-                              <span className="font-semibold text-slate-900">
-                                {val.current} khách ({val.rate ?? 0}%)
-                                {val.delta !== 0 && (
-                                  <span className={`ml-2 text-xs font-normal ${val.delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                                    {val.delta > 0 ? `+${val.delta}` : val.delta}
-                                  </span>
-                                )}
-                              </span>
-                            </div>
-                            <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
-                              <div
-                                className="h-full rounded-full bg-indigo-500"
-                                style={{ width: `${Math.min(100, val.rate ?? 0)}%` }}
-                              />
-                            </div>
+                <div className={`p-5 ${CARD}`}>
+                  <h3 className="font-semibold text-slate-900">Cơ cấu nguồn khách</h3>
+                  {metrics.sources && Object.keys(metrics.sources).length > 0 ? (
+                    <div className="mt-3 space-y-3">
+                      {Object.entries(metrics.sources).map(([src, val]) => (
+                        <div key={src}>
+                          <div className="flex justify-between text-sm">
+                            <span className="font-medium text-slate-700">{sourceLabel(src)}</span>
+                            <span className="font-semibold text-slate-900">
+                              {val.current} khách ({val.rate ?? 0}%)
+                              {val.delta !== 0 && (
+                                <span className={`ml-2 text-xs font-normal ${val.delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                                  {val.delta > 0 ? `+${val.delta}` : val.delta}
+                                </span>
+                              )}
+                            </span>
                           </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="mt-2 text-sm text-slate-500">Chưa có dữ liệu nguồn khách trong kỳ.</p>
-                    )}
-                  </div>
-
-                  <div className={`p-5 ${CARD}`}>
-                    <h3 className="font-semibold text-slate-900">Chiến dịch nuôi dưỡng (Mautic)</h3>
-                    <div className="mt-4 grid grid-cols-3 gap-3 text-center">
-                      <div className="rounded-lg bg-amber-50 p-3 ring-1 ring-amber-200">
-                        <div className="text-2xl font-bold text-amber-700">{metrics.campaigns?.warm_nurtured ?? 0}</div>
-                        <div className="mt-1 text-xs font-medium text-amber-900">Nuôi WARM</div>
-                      </div>
-                      <div className="rounded-lg bg-sky-50 p-3 ring-1 ring-sky-200">
-                        <div className="text-2xl font-bold text-sky-700">{metrics.campaigns?.cold_nurtured ?? 0}</div>
-                        <div className="mt-1 text-xs font-medium text-sky-900">Bản tin COLD</div>
-                      </div>
-                      <div className="rounded-lg bg-rose-50 p-3 ring-1 ring-rose-200">
-                        <div className="text-2xl font-bold text-rose-700">{metrics.campaigns?.hot_nudged ?? 0}</div>
-                        <div className="mt-1 text-xs font-medium text-rose-900">Nhắc chốt HOT</div>
-                      </div>
+                          <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
+                            <div
+                              className="h-full rounded-full bg-indigo-500"
+                              style={{ width: `${Math.min(100, val.rate ?? 0)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                    <p className="mt-4 text-xs text-slate-500">
-                      Khách hàng đủ điều kiện theo quy tắc L2 được đưa vào phân khúc Mautic hoặc chuyển sang sale gọi điện trực tiếp.
-                    </p>
-                  </div>
+                  ) : (
+                    <p className="mt-2 text-sm text-slate-500">Chưa có dữ liệu nguồn khách trong kỳ.</p>
+                  )}
                 </div>
 
                 <div className="grid gap-4 md:grid-cols-2">

@@ -24,7 +24,6 @@ import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
 import { CreateLeadEventDto } from './dto/create-lead-event.dto';
 import { AdminStatusDto } from './dto/admin-status.dto';
 import { ContactAttemptDto } from './dto/contact-attempt.dto';
-import { UpdateMauticDto } from './dto/update-mautic.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthUser } from '../auth/auth.types';
 import { WebhookSecretGuard } from '../auth/webhook-secret.guard';
@@ -138,12 +137,6 @@ export class LeadsController {
 
   // --- Cho n8n (header X-Webhook-Secret) ---
 
-  @Get(':id/mautic-context')
-  @UseGuards(WebhookSecretGuard)
-  mauticContext(@Param('id', ParseIntPipe) id: number) {
-    return this.leadsService.findMauticContext(id);
-  }
-
   @Put(':id/ai-result')
   @UseGuards(WebhookSecretGuard)
   updateAiResult(
@@ -169,24 +162,6 @@ export class LeadsController {
     @Body() data: UpdateLeadStatusDto,
   ): Promise<Lead> {
     return this.leadsService.updateStatus(id, data);
-  }
-
-  @Get('by-mautic/:contactId')
-  @UseGuards(WebhookSecretGuard)
-  findByMautic(
-    @Param('contactId', ParseIntPipe) contactId: number,
-    @Query('email') email?: string,
-  ): Promise<Lead | null> {
-    return this.leadsService.findByMauticId(contactId, email);
-  }
-
-  @Put(':id/mautic')
-  @UseGuards(WebhookSecretGuard)
-  updateMautic(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() data: UpdateMauticDto,
-  ): Promise<Lead> {
-    return this.leadsService.updateMautic(id, data);
   }
 
   @Post(':id/events')

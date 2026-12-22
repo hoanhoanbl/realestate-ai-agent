@@ -10,6 +10,7 @@ import { IsNull, Repository } from 'typeorm';
 import { Lead } from './entities/lead.entity';
 import { LeadEvent } from './entities/lead-event.entity';
 import { Viewing } from '../viewings/entities/viewing.entity';
+import { ViewingRescheduleTask } from '../viewings/entities/viewing-reschedule-task.entity';
 import { Property } from '../properties/entities/property.entity';
 import { N8nService } from '../n8n/n8n.service';
 import type { AuthUser } from '../auth/auth.types';
@@ -71,12 +72,6 @@ export class LeadsService {
     }
 
     return lead;
-  }
-
-  async findMauticContext(id: number) {
-    const lead = await this.findOne(id);
-    const { name, email, phone, phoneNormalized, level, status, source, score, mauticContactId } = lead;
-    return { leadId: id, name, email, phone, phoneNormalized, level, status, source, score, mauticContactId };
   }
 
   // Cho GET /leads/:id: tra them viewing va property
@@ -149,9 +144,7 @@ export class LeadsService {
     // Ghi riêng cột AI; không save bản ghi cũ có thể đè trạng thái LOST vừa được L2 đóng.
     await this.leadRepository.update(id, { ...scores, automationStatus: 'COMPLETED' });
     if (approvalUrl !== undefined) await this.leadRepository.update({ id, status: 'NEW' }, { approvalUrl });
-    const saved = await this.findOne(id);
-    this.fireLeadChanged(saved, 'ai_result');
-    return saved;
+    return this.findOne(id);
   }
 
   async updateAutomationStatus(
@@ -190,6 +183,12 @@ export class LeadsService {
       if (data.status === 'LOST') {
         lead.lostReason = reason!;
         await em.getRepository(Viewing).update({ leadId: id, status: 'NEW' }, { status: 'CANCELLED' });
+        if (em.connection?.hasMetadata?.(ViewingRescheduleTask)) {
+          await em.getRepository(ViewingRescheduleTask).update(
+            { leadId: id, status: 'OPEN' },
+            { status: 'CANCELLED', resolvedAt: new Date(), resolvedBy: 'Hệ thống', resolutionNote: 'Khách đã đóng' },
+          );
+        }
       }
       const saved = await repo.save(lead);
       if (['LOST', 'SIGNED'].includes(data.status)) await closeFeedbackWork(em, id, 'Khách đã đóng hoặc đã ký');
@@ -197,7 +196,6 @@ export class LeadsService {
         note: `${oldStatus} -> ${data.status}${data.note ? `: ${data.note}` : ''}` });
       return { saved, changed: true };
     });
-    if (result.changed) this.fireLeadChanged(result.saved, 'status_changed');
     return result.saved;
   }
 
@@ -207,34 +205,6 @@ export class LeadsService {
   async restoreBaseStatus(id: number, note: string): Promise<Lead> {
     const attended = await this.viewingRepository.countBy({ leadId: id, status: 'ATTENDED' });
     return this.updateStatus(id, { status: attended > 0 ? 'VIEWED' : 'CONSULTING', note });
-  }
-
-  async findByMauticId(contactId: number, email?: string): Promise<Lead | null> {
-    let lead = await this.leadRepository.findOne({
-      where: { mauticContactId: contactId },
-    });
-    if (!lead && email) {
-      lead = await this.leadRepository.findOne({
-        where: { email: email.trim().toLowerCase() },
-      });
-      if (lead && !lead.mauticContactId) {
-        await this.leadRepository.update(lead.id, { mauticContactId: contactId });
-        return this.findOne(lead.id);
-      }
-    }
-    return lead;
-  }
-
-  async updateMautic(
-    id: number,
-    data: { mauticContactId?: number; mauticPoints?: number },
-  ): Promise<Lead> {
-    const patch = {
-      ...(data.mauticContactId !== undefined ? { mauticContactId: data.mauticContactId } : {}),
-      ...(data.mauticPoints !== undefined ? { mauticPoints: data.mauticPoints } : {}),
-    };
-    if (Object.keys(patch).length) await this.leadRepository.update(id, patch);
-    return this.findOne(id);
   }
 
   async addEvent(
@@ -296,9 +266,18 @@ export class LeadsService {
       }
     }
 
-    // Cách 2: luồng chốt lịch thủ công của n8n (nhân viên bỏ quá 24 giờ, hoặc đã bấm "Đổi giờ" trong email)
+    // Cách 2: luồng chốt lịch thủ công của n8n (gắn với đúng buổi xem đang mở)
+    const openViewing = await this.viewingRepository.findOne({
+      where: { leadId: id, status: 'NEW' },
+      order: { id: 'DESC' },
+    });
     try {
-      await this.n8nService.callWebhook('viewing-admin-action', { event: 'approved', leadId: id, by: user.name });
+      await this.n8nService.callWebhook('viewing-admin-action', {
+        event: 'approved',
+        leadId: id,
+        ...(openViewing ? { viewingId: openViewing.id } : {}),
+        by: user.name,
+      });
     } catch {
       throw new BadGatewayException('Không gọi được n8n để chốt lịch');
     }
@@ -328,8 +307,6 @@ export class LeadsService {
       if (plan.event) await em.getRepository(LeadEvent).save({ leadId: id, ...plan.event });
       return { saved: lead, changed: Object.keys(plan.patch).length > 0 || plan.event !== null };
     });
-    // Notify only after commit; a rolled-back write must never trigger downstream work.
-    if (result.changed) this.fireLeadChanged(result.saved, action.kind === 'mark' ? 'contacted' : 'contact_attempted');
     return result.saved;
   }
 
@@ -357,13 +334,18 @@ export class LeadsService {
       lead.status = 'LOST'; lead.lostReason = reason;
       if (!lead.firstResponseAt && (user.role === 'MANAGER' || user.id === lead.assignedUserId)) lead.firstResponseAt = new Date();
       await em.getRepository(Viewing).update({ leadId: id, status: 'NEW' }, { status: 'CANCELLED' });
+      if (em.connection?.hasMetadata?.(ViewingRescheduleTask)) {
+        await em.getRepository(ViewingRescheduleTask).update(
+          { leadId: id, status: 'OPEN' },
+          { status: 'CANCELLED', resolvedAt: new Date(), resolvedBy: user.name, resolutionNote: 'Khách không mua' },
+        );
+      }
       await repo.save(lead);
       await closeFeedbackWork(em, id, 'Khách không mua');
       await em.getRepository(LeadEvent).save({ leadId: id, type: 'STATUS_CHANGED', actorUserId: user.id,
         note: `${old} -> LOST: ${reason}${data.note ? ` - ${data.note}` : ''} (bởi ${user.name})` });
       return lead;
     });
-    this.fireLeadChanged(saved, 'status_changed');
     return saved;
   }
 
@@ -393,7 +375,6 @@ export class LeadsService {
         note: `CONFIRMED -> VIEWED${note ? `: ${note}` : ''} (bởi ${user.name})` });
       return current;
     });
-    this.fireLeadChanged(saved, 'status_changed');
     return saved;
   }
 
@@ -402,35 +383,8 @@ export class LeadsService {
       ...(user.role === 'MANAGER' ? {} : { assignedUserId: user.id }) }, { firstResponseAt: new Date() });
   }
 
-  // Called only after the follow-up transaction has committed its status/event changes.
-  async notifyFollowupStatusChanged(id: number): Promise<void> {
-    this.fireLeadChanged(await this.findOne(id), 'status_changed');
-  }
-
-  // Gọi webhook lead-changed cho n8n (L7 đồng bộ sang Mautic). Không có URL thì bỏ qua.
-  private fireLeadChanged(lead: Lead, trigger: string): void {
-    const url = process.env.N8N_LEAD_CHANGED_URL;
-    if (!url) return;
-    // Luồng 7 tìm và tạo Contact Mautic theo email; lead nhập tay hoặc từ bot chưa có email thì chưa đồng bộ được (FE-40)
-    if (!lead.email) return;
-
-    const payload = {
-      event: 'lead_changed',
-      trigger,
-      leadId: lead.id,
-      name: lead.name,
-      email: lead.email,
-      phone: lead.phone,
-      phoneNormalized: lead.phoneNormalized,
-      mauticContactId: lead.mauticContactId,
-      level: lead.level,
-      status: lead.status,
-      source: lead.source,
-      score: lead.score,
-    };
-
-    this.n8nService.callWebhook(url.replace(/.*\/webhook\//, ''), payload).catch((err) => {
-      this.logger.warn(`Webhook lead-changed cho lead ${lead.id} thất bại: ${err.message}`);
-    });
+  // Tích hợp Mautic/L7 đã gỡ bỏ (harden-core-n8n-workflows 4.1); giữ hàm no-op cho caller cũ không phát sinh gọi Mautic.
+  async notifyFollowupStatusChanged(_id: number): Promise<void> {
+    return undefined;
   }
 }

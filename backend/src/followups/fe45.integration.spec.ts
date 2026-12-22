@@ -6,6 +6,7 @@ import { LeadEvent } from '../leads/entities/lead-event.entity';
 import { User } from '../users/entities/user.entity';
 import { Property } from '../properties/entities/property.entity';
 import { Viewing } from '../viewings/entities/viewing.entity';
+import { ViewingRescheduleTask } from '../viewings/entities/viewing-reschedule-task.entity';
 import { ChatLog } from '../chat-logs/chat-log.entity';
 import { Contract } from '../contracts/entities/contract.entity';
 import { Feedback } from '../feedback/entities/feedback.entity';
@@ -32,7 +33,7 @@ const url=process.env.FE33_TEST_DATABASE_URL;
   beforeAll(async()=>{
     const target=new URL(url!);
     if(!['localhost','127.0.0.1'].includes(target.hostname)||target.port!=='55433'||target.pathname!=='/fe33_test')throw new Error('Chỉ dùng PostgreSQL disposable localhost:55433/fe33_test');
-    db=new DataSource({type:'postgres',url,synchronize:true,entities:[Lead,LeadEvent,User,Property,Viewing,ChatLog,Contract,Feedback,FeedbackWork,FollowupTask]});await db.initialize();
+    db=new DataSource({type:'postgres',url,synchronize:true,entities:[Lead,LeadEvent,User,Property,Viewing,ViewingRescheduleTask,ChatLog,Contract,Feedback,FeedbackWork,FollowupTask]});await db.initialize();
     ladder=new LadderService(db,n8n as any,notify as any);worker=new FollowupsService(db,notify as any,ladder);
     process.env.WEBHOOK_SECRET=secret;
     process.env.LADDER_LINK_SECRET=linkSecret;
@@ -43,9 +44,10 @@ const url=process.env.FE33_TEST_DATABASE_URL;
     if(previousLink===undefined)delete process.env.LADDER_LINK_SECRET;else process.env.LADDER_LINK_SECRET=previousLink;});
   beforeEach(async()=>{
     n8n.callWebhook.mockReset().mockResolvedValue(undefined);notify.notifyFollowupStatusChanged.mockClear();
-    await db.query('TRUNCATE followup_tasks,feedback_work,contracts,feedbacks,viewings,lead_events,leads,users,properties,chat_logs RESTART IDENTITY CASCADE');
+    await db.query('TRUNCATE followup_tasks,feedback_work,contracts,feedbacks,viewing_reschedule_tasks,viewings,lead_events,leads,users,properties,chat_logs RESTART IDENTITY CASCADE');
     owner=await db.getRepository(User).save({name:'An',email:'an@example.test',role:'SALE',passwordHash:'test'});
-    lead=await db.getRepository(Lead).save({name:'Khách',phone:'0900000001',email:'customer@example.test',status:'CONSULTING',consentMarketing:true,
+    lead=await db.getRepository(Lead).save({name:'Khách',phone:'0900000001',email:'customer@example.test',status:'CONSULTING',consentMarketing:false,
+      careEmailConsent:true,careEmailConsentEmail:'customer@example.test',careEmailConsentAt:ago(2),careEmailConsentSource:'booking_form',careEmailConsentVersion:'care-email-v1',
       assignedUserId:owner.id,assignedAt:ago(1.1),createdAt:ago(1.1)});
     property=await db.getRepository(Property).save({name:'Nhà A',address:'Đà Nẵng',price:3_000_000_000,area:80,type:'HOUSE',status:'AVAILABLE'});
   });
@@ -172,13 +174,13 @@ const url=process.env.FE33_TEST_DATABASE_URL;
     expect((await db.getRepository(FollowupTask).findOneByOrFail({id:r.id})).result).toMatchObject({approval:{text:'Original approved'}});
   });
   it('SKIP handles the link without an email task, including without consent',async()=>{
-    const r=await reminder();await db.getRepository(Lead).update(lead.id,{consentMarketing:false});
+    const r=await reminder();await db.getRepository(Lead).update(lead.id,{careEmailConsent:false});
     expect(await ladder.preview(r.linkToken)).toMatchObject({canSend:false,refusal:'NO_CONSENT'});
     await ladder.confirm(r.linkToken,{decision:'SKIP'});expect(await ladder.confirm(r.linkToken,{decision:'SKIP'})).toMatchObject({already:true});expect(n8n.callWebhook).not.toHaveBeenCalled();
   });
   it.each(['consent','email','closed','owner','WAIT','newer'])('rejects SEND when %s changes',async change=>{
     const r=await reminder(change==='WAIT'?'WAIT':'CALL');
-    if(change==='consent')await db.getRepository(Lead).update(lead.id,{consentMarketing:false});
+    if(change==='consent')await db.getRepository(Lead).update(lead.id,{careEmailConsent:false});
     if(change==='email')await db.getRepository(Lead).update(lead.id,{email:null});
     if(change==='closed')await db.getRepository(Lead).update(lead.id,{status:'LOST'});
     if(change==='owner')await db.getRepository(Lead).update(lead.id,{assignedUserId:null});
@@ -192,7 +194,7 @@ const url=process.env.FE33_TEST_DATABASE_URL;
     const r=await reminder();await ladder.confirm(r.linkToken,{decision:'SEND',text:'Hello'});
     const p=await db.getRepository(FollowupTask).findOneByOrFail({id:r.id});
     const c=await worker.claim({type:'LADDER_EMAIL',ladderTaskId:r.id,leadId:lead.id,viewingId:0,viewingTime:p.viewingTime.toISOString(),owner:'email'});
-    await db.getRepository(Lead).update(lead.id,{consentMarketing:false});expect(await worker.start(c.taskId!,c.token!)).toMatchObject({allowed:false});
+    await db.getRepository(Lead).update(lead.id,{careEmailConsent:false});expect(await worker.start(c.taskId!,c.token!)).toMatchObject({allowed:false});
   });
   it('approval and email task roll back together if event insert fails',async()=>{
     const r=await reminder();await db.query("ALTER TABLE lead_events ADD CONSTRAINT fe45_approval_reject CHECK(type<>'LADDER_APPROVED')");
@@ -204,7 +206,7 @@ const url=process.env.FE33_TEST_DATABASE_URL;
   it('email recovery selector excludes revoked consent but still finalizes ACTION_DONE',async()=>{
     const r=await reminder();await ladder.confirm(r.linkToken,{decision:'SEND',text:'Hello'});
     expect(await ladder.emailDue()).toHaveLength(1);
-    await db.getRepository(Lead).update(lead.id,{consentMarketing:false});expect(await ladder.emailDue()).toHaveLength(0);
+    await db.getRepository(Lead).update(lead.id,{careEmailConsent:false});expect(await ladder.emailDue()).toHaveLength(0);
     await db.getRepository(FollowupTask).update({type:'LADDER_EMAIL'},{state:'ACTION_DONE',leaseUntil:new Date(0)});
     expect(await ladder.emailDue()).toHaveLength(1);
   });
@@ -293,7 +295,7 @@ const url=process.env.FE33_TEST_DATABASE_URL;
     const c=await worker.claim({leadId:lead.id,type:'LADDER_EMAIL',ladderTaskId:r.id,viewingId:0,viewingTime:parent.viewingTime.toISOString(),owner:'email-worker'});
     expect((await ladder.context(c.taskId!,c.token!)).email).toBe('customer@example.test');
     await db.getRepository(Lead).update(lead.id,{email:'current@example.test'});
-    expect(await worker.start(c.taskId!,c.token!)).toMatchObject({allowed:true,delivery:{email:'current@example.test',text:'Approved message'}});
+    expect(await worker.start(c.taskId!,c.token!)).toMatchObject({allowed:false,reasonCode:'NO_CONSENT'});
   });
   it.each([{suggestion:[]},{suggestion:[{action:'CALL',reason:'Valid-looking item',emailDraft:null}]}])('FE45 extra: array is not a suggestion object ($suggestion)',async({suggestion})=>{
     const c=await claim();

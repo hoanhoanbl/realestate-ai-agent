@@ -4,20 +4,20 @@ Vế **Lead follow-up** của đề tài. Theo thông lệ của các CRM bất 
 
 Thuộc hành trình: **giai đoạn 3 (cố liên hệ)**, phần sau của **6 (hỏi cảm nhận, theo dõi phản hồi)**, **7 (tìm tiếp, làm sau)** và **12 (nuôi hoặc đóng)**. Bản đồ hành trình và cách đọc nhãn: [vai-tro-va-trang-thai.md](vai-tro-va-trang-thai.md) mục 1. Kế hoạch đầy đủ: [../ke-hoach-hanh-trinh-va-luong-n8n.md](../ke-hoach-hanh-trinh-va-luong-n8n.md); thiết kế và đặc tả: change OpenSpec `journey-followup-ladder`.
 
-Cập nhật lần cuối: 20/11/2026 (FE-45 local, chưa phát hành).
+Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
 
 ## Tóm tắt các giai đoạn
 
-| | GĐ3. Cố liên hệ | GĐ6b. Cảm nhận và theo dõi | GĐ12. Lead im lặng, đóng | Nuôi dài hạn |
-|---|---|---|---|---|
-| Mục tiêu | Nói chuyện được với khách | Biết khách nghĩ gì sau buổi xem, gọi lại đúng hạn | Lead nguội được nhắc; lead bị bỏ quên được đóng | Giữ liên lạc với khách chưa cần mua |
-| Bắt đầu khi | Lead được giao, chưa "đã liên hệ được" | Khách đã đến xem 2 giờ | Lead "Đang tư vấn" hoặc "Đã xem nhà" đã liên hệ được, im 7 ngày | Khách đồng ý nhận tin |
-| Kết thúc khi | Sale bấm "Đã liên hệ được", hoặc hết bậc nhắc | Việc chăm sóc hoàn tất | Có hoạt động mới, hoặc đóng `STALE` sau 14 ngày | Khách mua, đóng, hoặc huỷ nhận tin |
-| Khách làm | Nghe máy | Chấm sao, chọn mong muốn | Nhận thư sale đã duyệt (nếu đồng ý nhận tin) | Nhận bản tin |
-| Sale, quản lý làm | Sale gọi, ghi kết quả từng lần | Sale ghi kết quả gọi. Quản lý nhận báo khi quá hạn, khi cảm nhận tiêu cực | Sale đọc gợi ý AI, sửa và duyệt thư. Quản lý nhận báo khi lead bị đóng | |
-| Hệ thống tự động | Nhắc sale ngày 1, 3, 7 kèm gợi ý AI | Gửi link cảm nhận, AI phân tích, tạo việc có hạn, nhắc sale, báo quản lý | Nhắc sale kèm gợi ý AI và nháp thư; tự đóng `STALE` | Mautic gửi chuỗi email |
-| Luồng n8n | L9 | L2, L5, L5b | L9 | L7, L8 |
-| Tình trạng | **[FE-43 có nền; FE-44/45 triển khai local, chưa phát hành]** | **[Đang chạy]** | **[FE-45 triển khai local, chưa phát hành]**; chưa bật server | **[Mở rộng]** |
+| | GĐ3. Cố liên hệ | GĐ6b. Cảm nhận và theo dõi | GĐ12. Lead im lặng, đóng |
+|---|---|---|---|
+| Mục tiêu | Nói chuyện được với khách | Biết khách nghĩ gì sau buổi xem, gọi lại đúng hạn | Lead nguội được nhắc; lead bị bỏ quên được đóng |
+| Bắt đầu khi | Lead được giao, chưa "đã liên hệ được" | Khách đã đến xem 2 giờ | Lead "Đang tư vấn" hoặc "Đã xem nhà" đã liên hệ được, im 7 ngày |
+| Kết thúc khi | Sale bấm "Đã liên hệ được", hoặc hết bậc nhắc | Việc chăm sóc hoàn tất | Có hoạt động mới, hoặc đóng `STALE` sau 14 ngày |
+| Khách làm | Nghe máy | Chấm sao, chọn mong muốn | Nhận thư sale đã duyệt (chỉ khi đã bật quyền nhận thư L9 gắn với email hiện tại) |
+| Sale, quản lý làm | Sale gọi, ghi kết quả từng lần | Sale ghi kết quả gọi. Quản lý nhận báo khi quá hạn, khi cảm nhận tiêu cực | Sale đọc gợi ý AI, sửa và duyệt thư tại `/duyet-thu/[token]`. Quản lý nhận báo khi lead bị đóng |
+| Hệ thống tự động | Nhắc sale ngày 1, 3, 7 kèm gợi ý AI | Gửi link cảm nhận, outbox L5 phát lại bền vững, tách song song AI / L5b / cảnh báo quản lý / thư cảm ơn | Nhắc sale kèm gợi ý AI và nháp thư; kiểm tra hiệu lực thống nhất ở mở link, duyệt, nhận việc và bắt đầu gửi; tự đóng `STALE` |
+| Luồng n8n | L9 | L2, L5, L5b | L9 |
+| Tình trạng | **[Đã hoàn thiện & kiểm thử tích hợp]** | **[Đang chạy + đã củng cố outbox/tách nhánh]** | **[Đã hoàn thiện & tích hợp FE-56]** |
 
 ```
            Lead được giao (GĐ1)

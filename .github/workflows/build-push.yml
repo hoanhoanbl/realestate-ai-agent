@@ -41,7 +41,6 @@ jobs:
             context: web
             build_args: |
               NEXT_PUBLIC_API_URL=https://${{ vars.PUBLIC_HOST }}/api
-              NEXT_PUBLIC_MAUTIC_URL=https://mautic.${{ vars.PUBLIC_HOST }}
     env:
       DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
       PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}

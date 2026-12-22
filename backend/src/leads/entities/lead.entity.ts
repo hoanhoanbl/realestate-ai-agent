@@ -98,6 +98,25 @@ export class Lead {
   @Column({ name: 'consent_marketing', type: 'boolean', default: false })
   consentMarketing: boolean;
 
+  // Quyền nhận email chăm sóc hồ sơ của L9 (tách biệt hoàn toàn với consent_marketing lịch sử).
+  @Column({ name: 'care_email_consent', type: 'boolean', default: false })
+  careEmailConsent: boolean;
+
+  @Column({ name: 'care_email_consent_email', type: 'varchar', length: 254, nullable: true })
+  careEmailConsentEmail: string | null;
+
+  @Column({ name: 'care_email_consent_at', type: 'timestamptz', nullable: true })
+  careEmailConsentAt: Date | null;
+
+  @Column({ name: 'care_email_consent_source', type: 'varchar', length: 50, nullable: true })
+  careEmailConsentSource: string | null;
+
+  @Column({ name: 'care_email_consent_version', type: 'varchar', length: 30, nullable: true })
+  careEmailConsentVersion: string | null;
+
+  @Column({ name: 'care_email_revoked_at', type: 'timestamptz', nullable: true })
+  careEmailRevokedAt: Date | null;
+
   @Column({ name: 'approval_url', type: 'text', nullable: true, select: false })
   approvalUrl: string | null;
 

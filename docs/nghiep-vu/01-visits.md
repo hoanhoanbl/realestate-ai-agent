@@ -6,7 +6,7 @@ Thuộc hành trình: **giai đoạn 5 (hẹn xem)** và phần đầu của **6
 
 Mỗi quy tắc ghi: khi nào áp dụng, hệ thống làm gì, người dùng thấy gì, ai xử lý ở đâu. Thông báo lỗi trong dấu ngoặc kép là chữ người dùng thấy thật.
 
-Cập nhật lần cuối: 18/11/2026.
+Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
 
 ## Tóm tắt các giai đoạn
 
@@ -54,7 +54,7 @@ Cập nhật lần cuối: 18/11/2026.
 | Giới hạn đặt lịch mỗi IP | 5 lần / 10 phút | Biến môi trường `BOOKING_RATE_LIMIT`, `BOOKING_RATE_TTL_MS` |
 | Nút Duyệt / Đổi giờ trong thông báo dùng được | Tới giờ hẹn | Link do backend cấp, kiểm tra lại lúc bấm |
 | Nhắc lịch cho khách | Trong vòng 24 giờ trước giờ hẹn, một lần cho mỗi giờ hẹn | Luồng 2 (chạy mỗi giờ) |
-| Bỏ nhắc lịch khi thư chốt lịch vừa gửi | Thư chốt lịch hoặc thư báo giờ mới gửi khi giờ hẹn còn **dưới 24 giờ** thì không gửi nhắc nữa **[Sắp làm FE-54]** (đề xuất, chờ chốt) | `followup-policy.ts`, `followup-sql.ts` |
+| Bỏ nhắc lịch khi thư chốt lịch vừa gửi | Thư chốt lịch hoặc thư báo giờ mới gửi khi giờ hẹn còn **dưới 24 giờ** thì không gửi nhắc nữa (FE-54); ngoài ra chặn nhắc khi căn đã `SOLD`, lịch đã huỷ/đổi giờ hoặc có yêu cầu đổi giờ đang mở (`viewing_reschedule_tasks.status = 'OPEN'`) **[Đang chạy]** | `followup-policy.ts`, `followup-sql.ts`, `viewing-reschedule-task.entity.ts` |
 | Được điểm danh | Từ 30 phút trước giờ hẹn | `ATTENDANCE_GRACE_MS` trong `viewing-time.ts` |
 | Nhắc sale điểm danh | 2 giờ sau giờ hẹn | Luồng 2 |
 | Báo quản lý khi vẫn chưa điểm danh | 24 giờ sau lời nhắc | Luồng 2 |
@@ -89,7 +89,7 @@ Khách chọn **ngày rồi khung 1 tiếng** (08:00, 09:00, …, 19:00) trên t
 | Ngân sách | Có | Số nguyên từ 0 |
 | Nhu cầu | Không | Chữ tự do |
 | Giờ xem | Có | Một khung còn trống. Bot gửi giờ tròn. Không ghi múi giờ thì hiểu là giờ Việt Nam |
-| Đồng ý nhận tin | Không | Ô tick; không tick thì không gửi nội dung marketing (Nghị định 13/2023) |
+| Quyền nhận thư chăm sóc L9 | Không | Ô tick riêng (mặc định tắt, tách biệt hoàn toàn với dữ liệu marketing cũ). Gắn với địa chỉ email lúc đồng ý; khách có thể tự bật/tắt bất cứ lúc nào trên `/lich/<mã>` |
 | Nguồn khách | Tự động | Lấy từ `?utm_source=` |
 
 ### 1.3. Điều kiện nhận lịch

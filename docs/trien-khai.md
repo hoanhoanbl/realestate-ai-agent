@@ -513,7 +513,78 @@ Chỉ đổi ba file JSON của n8n, không có SQL, không có biến `.env` m�
    - Gây lỗi một luồng (ví dụ tắt SMTP rồi duyệt lịch): quản lý nhận email `[LỖI]` và nhóm Telegram nhận tin cùng nội dung.
 5. Hoàn tác: import lại ba file bản trước từ git.
 
-## 9h. Giá thoả thuận và nền lưu file đã ký (FE-48, bản `v0.5.0`)
+## 9h. Chăm khách theo bậc FE-45 (chưa phát hành)
+
+Code và JSON L9 mới chỉ nghiệm thu local. Chưa thực hiện bước nào dưới đây trên VPS.
+
+1. Sao lưu theo mục 6; nền FE-43 và bảng feedback_work phải có trước backend FE-45. Nhánh FE-45 hiện kế thừa FE-44, cần tích hợp đúng base trước release.
+2. Deploy backend có API ladder và kiểm tra `PUBLIC_WEB_URL`, `WEBHOOK_SECRET`. Tạo `LADDER_LINK_SECRET` riêng ngẫu nhiên >=32 byte, khác WEBHOOK_SECRET; Compose local/prod chỉ truyền key này vào backend. Không đưa key thật vào repo; env example để trống. Có thể tạo mỗi key bằng `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` rồi điền riêng tại môi trường triển khai. Nếu dùng WEBHOOK_SECRET mẫu đã công khai thì thay key webhook và credential Header Auth của n8n. Không thêm SQL/schema mới cho FE-45. Token ladder cũ bị vô hiệu; link mới có hạn 7 ngày, cấp lại qua API secret khi cần.
+3. Import `luong-9-follow-up-bac.json` ở trạng thái **tắt**. Chọn lại Header Auth, Gemini, SMTP, sub-workflow `thongBaoNhanVien` và Error workflow `errorWfRealestat` nếu ID trên server khác repo.
+4. Import L2 với selector FE-45 (hoặc bản FE-46 đã tích hợp). Bản FE-45 giữ nguyên các node và connection khác, gồm lời gọi worker phản hồi; chỉ loại HOT_NUDGE/WARM_NUDGE/COLD_NURTURE và checkpoint L9 khỏi SQL chọn việc. Không bật L9 khi L2 cũ vẫn chọn lead im lặng.
+5. Kiểm thử bằng lead demo/hộp thư test: các bậc, QUIET, STALE, FE-56 chỉnh thư/hai tab, rút consent, SMTP hỏng, REVIEW/resolve và khôi phục ACTION_DONE. Sau đó mới publish L9. Lịch là 08h–20h giờ Việt Nam.
+6. Rollback luồng: tắt L9, khôi phục JSON L2 trước release. Không hạ backend về image trước FE-43 tùy tiện: cảnh báo mất cột ở mục 9f vẫn áp dụng. Tác vụ REVIEW phải đối chiếu lịch sử gửi trước resolve, không xóa checkpoint để gửi lại.
+
+Kết quả local: 350 test backend PASS; n8n 2.42.4 cô lập + DB thật + SMTP giả đã đạt các ca chính và lỗi SMTP/Error workflow. Gemini và sub-workflow thông báo dùng fixture; chưa nghiệm thu Gemini/Telegram thật, UI FE-56 tích hợp hoặc VPS. Chi tiết: [FE-45](fe-45-cham-khach-theo-bac.md), [luồng 9](luong/luong-9-follow-up-bac.md).
+
+## 9i. Củng cố 12 workflow lõi và gỡ tích hợp marketing (`harden-core-n8n-workflows`)
+
+Bản nâng cấp này chốt hệ thống còn đúng **12 workflow n8n lõi** (`error-workflow`, `thong-bao-nhan-vien`, `luong-5-theo-doi-phan-hoi`, `L1`, `L1b`, `L2`, `L3`, `L4`, `L5`, `L6`, `L6b`, `L9`), gỡ bỏ toàn bộ tích hợp marketing/Mautic và bổ sung cơ chế bảo vệ gửi/đối soát/phễu chuẩn.
+
+### 1. Bước tắt hoàn toàn marketing/Mautic
+
+1. **Sao lưu trước khi đụng hệ thống:** chạy `/root/realestate-backup.sh` và xuất riêng bản sao các workflow n8n hiện hành.
+2. **Tắt và xoá L7/L8 trên n8n:** vào giao diện n8n (hoặc CLI), tắt và gỡ hai workflow `luong7Realestat0` (L7) và `luong8Realestat0` (L8); xoá credential `mautic_api_credential` sau khi xác nhận không còn workflow nào tham chiếu.
+3. **Dừng stack Mautic và gỡ khỏi lệnh Compose:**
+   ```bash
+   docker stop realestate-mautic-web realestate-mautic-db realestate-mautic-cron realestate-mautic-worker 2>/dev/null || true
+   ```
+   Cập nhật alias `DC` trên server bỏ `-f docker-compose.mautic.yml`:
+   ```bash
+   DC() { docker compose -p realestate-ai-agent -f docker-compose.prod.yml -f docker-compose.server.yml --env-file .env "$@"; }
+   ```
+4. **Dọn biến môi trường marketing:** gỡ `N8N_LEAD_CHANGED_URL`, `MAUTIC_URL`, `MAUTIC_API_USER`, `MAUTIC_API_PASSWORD`, `MAUTIC_WEBHOOK_SECRET`, `MAUTIC_DB_*`, `MAUTIC_MYSQL_ROOT_PASSWORD`, `NEXT_PUBLIC_MAUTIC_URL` khỏi `.env` trên server; tạo mới `LADDER_LINK_SECRET` (ngẫu nhiên ≥32 byte, khác `WEBHOOK_SECRET`).
+5. **Chạy script nâng cấp SQL cộng thêm (idempotent, giữ nguyên dữ liệu lịch sử):**
+   ```bash
+   docker cp backend/sql/harden-core-n8n.sql realestate-db:/tmp/harden-core-n8n.sql
+   docker exec realestate-db psql -U realestate -d realestate -v ON_ERROR_STOP=1 -f /tmp/harden-core-n8n.sql
+   ```
+   Script tạo cột quyền nhận thư L9 (mặc định `care_email_consent = false` ngay cả với hồ sơ cũ từng có `consent_marketing = true`), tạo bảng `viewing_reschedule_tasks`, `delivery_actions`, `feedback_outbox_events` và dừng an toàn các tác vụ marketing cũ còn dang dở (`WARM_NUDGE`/`HOT_NUDGE`/`COLD_NURTURE`) mà **không xoá** các bản ghi `COMPLETED`/`REVIEW` lịch sử.
+
+### 2. Thứ tự triển khai và import 12 workflow (sub-workflow trước)
+
+1. Deploy `backend` và `web` trước (đảm bảo API mới như `/api/viewings/:id/l1b-prepare`, `/api/contracts/:id/l3-state`, `/api/feedback/:id/l5-ack`, `/api/delivery-actions/*`, `/api/reports/funnel-metrics`, trang `/duyet-thu/[token]` đã sẵn sàng). Chạy lại `backend/sql/harden-core-n8n.sql` một lần nữa sau deploy để đối chiếu bảng tổng hợp.
+2. Import và publish **3 workflow con trước** (để ID và đích gọi có sẵn):
+   1. `error-workflow.json` (`errorWfRealestat`)
+   2. `thong-bao-nhan-vien.json` (`thongBaoNhanVien`)
+   3. `luong-5-theo-doi-phan-hoi.json` (`feedbackWorkNotifications`)
+3. Import và publish **8 workflow nghiệp vụ lõi**:
+   4. `luong-1-dat-lich.json` (`prt5invo7qugQx74`)
+   5. `luong-1b-chot-lich-thu-cong.json` (`luong1bRealestat`)
+   6. `luong-2-follow-up.json` (`luong2Realestat0`)
+   7. `luong-3-hop-dong.json` (`luong3Realestat0`)
+   8. `luong-4-bao-cao.json` (`luong4Realestat0`)
+   9. `luong-5-cam-nhan.json` (`luong5Realestat0`)
+   10. `luong-6-telegram-agent.json` (`luong6Realestat0`)
+   11. `luong-6b-nap-tri-thuc.json` (`luong6bRagNap001`)
+4. Import **riêng** `luong-9-follow-up-bac.json` (`luong9FollowupLadder`) ở trạng thái **tắt** cho tới khi hoàn tất kiểm tra kênh thật bên dưới.
+5. Chạy `docker restart realestate-n8n` và kiểm tra `docker exec realestate-n8n n8n list:workflow --active=true` chỉ còn đúng danh mục lõi (không có L7/L8).
+
+### 3. Điều kiện bắt buộc trước khi mở kênh thật và bật L9
+
+- Đã cấu hình đúng `PUBLIC_WEB_URL`, `WEBHOOK_SECRET`, `LADDER_LINK_SECRET` và kiểm tra tất cả credential n8n (`SMTP`, `Gemini`, `Header Auth`, `Postgres`, `Postgres readonly`).
+- Chạy thử luồng đặt lịch → duyệt L1b → điểm danh → phản hồi L5/L5b → hợp đồng L3 → báo cáo L4 trên tài khoản test nội bộ (`nhadn2457+test...@gmail.com`) và xác nhận mỗi mốc chỉ gửi đúng 1 email, `delivery_actions` có `status = 'SENT'` kèm biên nhận SMTP.
+- Với L9: kiểm tra link `/duyet-thu/[token]` ở màn hình 375px cho các trạng thái còn hiệu lực, hết hiệu lực, thiếu quyền nhận thư L9, và tự rút quyền ở `/lich/[token]`. Chỉ publish L9 sau khi xác nhận thư thử đến đúng hộp thư test và không phát sinh gửi khi rút quyền.
+
+### 4. Đối soát trước khi rollback và quy trình phục hồi
+
+- **Không xoá hàng trong `delivery_actions`, `followup_tasks` hay `feedback_outbox_events` khi có sự cố.**
+- Trước bất kỳ thao tác rollback workflow hoặc hạ phiên bản nào:
+  1. Kiểm tra `GET /api/delivery-actions/review`, `GET /api/followups/review` và truy vấn `SELECT * FROM feedback_outbox_events WHERE status IN ('PENDING','FAILED','DISPATCHED')`.
+  2. Đối chiếu nhật ký SMTP/Telegram thực tế với các dòng ở trạng thái `REVIEW`/`CLAIMED` quá hạn và dùng endpoint `/resolve` để đánh dấu `SENT` (đã gửi ngoài thực tế) hoặc `FAILED_BEFORE_SEND` (chưa gửi).
+  3. Tắt L9 và L2 trước khi import lại JSON workflow cũ từ thư mục sao lưu `$B` (mục 5).
+  4. Không hạ image backend về trước bản có `leads.care_email_consent` khi `synchronize: true` đang bật vì TypeORM có thể xoá cột/bảng mới; nếu bắt buộc quay lại bản cũ, phải xuất dump riêng các bảng mới hoặc phục hồi toàn bộ DB từ bản sao lưu bước 1 (`pg_restore`).
+
+## 9j. Giá thoả thuận và nền lưu file đã ký (FE-48, bản `v0.5.0`)
 
 Phát hành cùng lô `v0.5.0`, **sau FE-43** (cần cột `agreed_price` và các cột `signed_file_*`, mục 9f). FE-48 đổi: backend nhận giá thoả thuận, luồng 3 soạn hợp đồng theo giá thoả thuận, web có ô giá và khối "Bản lưu trữ", backend có thư mục lưu file đã ký. **Chưa hợp đồng nào được lưu tự động**: phần dựng PDF và gọi lưu từ luồng 3 là FE-49.
 
@@ -537,7 +608,7 @@ Không có biến `.env` mới. `docker-compose.prod.yml` đã thêm volume `con
 
 5. Kiểm tra: lập một hợp đồng thử có giá thoả thuận (ví dụ niêm yết 3 tỷ, thoả thuận 2,85 tỷ); văn bản hợp đồng ở trang chi tiết có hai dòng "Giá thoả thuận" và "Giá niêm yết (đối chiếu)"; trang ký của khách hiện giá thoả thuận. Hợp đồng không nhập giá thoả thuận soạn như trước.
 
-**Sao lưu volume `contract_files`.** Script `/root/realestate-backup.sh` hiện **chưa** sao lưu thư mục này (script chỉ gồm database, dữ liệu n8n, cấu hình Mautic và `.env`). Thêm dòng sau vào script, hoặc chạy tay trước mỗi lần phát hành khi đã có hợp đồng được lưu (từ FE-49):
+**Sao lưu volume `contract_files`.** Script `/root/realestate-backup.sh` hiện **chưa** sao lưu thư mục này (script chỉ gồm database, dữ liệu n8n, cấu hình và `.env`). Thêm dòng sau vào script, hoặc chạy tay trước mỗi lần phát hành khi đã có hợp đồng được lưu (từ FE-49):
 
 ```bash
 B=/root/backups/realestate/$(date +%Y%m%d-%H%M); mkdir -p "$B"

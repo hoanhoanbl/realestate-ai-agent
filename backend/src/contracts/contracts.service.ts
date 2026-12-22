@@ -336,9 +336,24 @@ export class ContractsService {
     return saved;
   }
 
-  // Quản lý đã duyệt: cấp link ký cho khách (hạn 7 ngày)
-  async issueToken(id: number): Promise<{ token: string; signUrl: string; expiresAt: Date }> {
+  // Quản lý đã duyệt: cấp link ký cho khách (hạn 7 ngày).
+  // Idempotent: nếu hợp đồng đã ở trạng thái SENT với liên kết còn hiệu lực (thử gửi lại sau lỗi gửi rõ ràng), dùng lại cùng liên kết.
+  async issueToken(id: number): Promise<{ token: string; signUrl: string; expiresAt: Date; reused?: boolean }> {
     const contract = await this.findOneOrFail(id);
+    const base = (process.env.PUBLIC_WEB_URL || 'http://localhost:3000').replace(/\/$/, '');
+    if (
+      contract.status === 'SENT' &&
+      contract.signToken &&
+      contract.expiresAt &&
+      contract.expiresAt.getTime() > Date.now()
+    ) {
+      return {
+        token: contract.signToken,
+        signUrl: `${base}/ky/${contract.signToken}`,
+        expiresAt: contract.expiresAt,
+        reused: true,
+      };
+    }
     if (contract.status !== 'PENDING_APPROVAL') throw new BadRequestException('Hợp đồng không ở trạng thái chờ duyệt');
     const token = crypto.randomBytes(24).toString('hex');
     const expiresAt = new Date(Date.now() + SIGN_VALID_DAYS * 86400000);
@@ -348,8 +363,35 @@ export class ContractsService {
     contract.approvedBy = contract.approvedBy ?? 'Quản lý (qua email)';
     await this.contractRepository.save(contract);
     await this.leadsService.addEvent(contract.leadId, { type: 'CONTRACT_SENT', note: `Hợp đồng #${id} đã được duyệt (${contract.approvedBy}) và gửi khách ký` });
+    return { token, signUrl: `${base}/ky/${token}`, expiresAt, reused: false };
+  }
+
+  // Luồng 3 đọc lại trạng thái hợp đồng mới nhất trước khi nhắc ký hoặc xử lý hết hạn (harden-core-n8n-workflows 3.3).
+  async getL3State(id: number) {
+    const contract = await this.findOneOrFail(id);
+    const lead = await this.leadRepository.findOne({ where: { id: contract.leadId } });
+    const property = await this.propertyRepository.findOne({ where: { id: contract.propertyId } });
     const base = (process.env.PUBLIC_WEB_URL || 'http://localhost:3000').replace(/\/$/, '');
-    return { token, signUrl: `${base}/ky/${token}`, expiresAt };
+    const now = Date.now();
+    const linkExpired = contract.expiresAt !== null && contract.expiresAt.getTime() <= now;
+    return {
+      id: contract.id,
+      status: contract.status,
+      leadId: contract.leadId,
+      propertyId: contract.propertyId,
+      depositAmount: Number(contract.depositAmount),
+      propertyPrice: Number(contract.propertyPrice),
+      signedAt: contract.signedAt,
+      signerName: contract.signerName,
+      expiresAt: contract.expiresAt,
+      linkExpired,
+      canRemind: contract.status === 'SENT' && !linkExpired && !!contract.signToken,
+      shouldExpire: contract.status === 'SENT' && linkExpired,
+      isSigned: contract.status === 'SIGNED',
+      signUrl: contract.status === 'SENT' && contract.signToken && !linkExpired ? `${base}/ky/${contract.signToken}` : null,
+      lead: lead ? { id: lead.id, name: lead.name, email: lead.email, phone: lead.phone, status: lead.status } : null,
+      property: property ? { id: property.id, name: property.name, address: property.address, status: property.status } : null,
+    };
   }
 
   private async rollbackLead(leadId: number, note: string): Promise<void> {
@@ -371,6 +413,9 @@ export class ContractsService {
 
   async markExpired(id: number, reason?: string): Promise<Contract> {
     const contract = await this.findOneOrFail(id);
+    if (contract.status === 'SIGNED') {
+      throw new ConflictException('Hợp đồng đã được ký, không thể đánh dấu hết hạn');
+    }
     if (contract.status !== 'PENDING_APPROVAL' && contract.status !== 'SENT') {
       throw new BadRequestException('Hợp đồng không còn ở trạng thái có thể hết hạn');
     }

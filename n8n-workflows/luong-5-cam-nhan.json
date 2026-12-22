@@ -81,13 +81,16 @@
     },
     {
       "parameters": {
-        "method": "GET",
-        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/feedback-work/context/{{ $json.feedbackId }}",
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/feedback/{{ $json.feedbackId }}/l5-ack",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
           "timeout": 15000
-        }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { executionId: String($execution.id) } }}"
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -347,7 +350,8 @@
           "name": "SMTP account"
         }
       },
-      "retryOnFail": false
+      "retryOnFail": false,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -387,7 +391,7 @@
         "fromEmail": "nhadn2457@gmail.com",
         "toEmail": "={{ $('Cấu hình').first().json.managerEmail }}",
         "subject": "=[KHÁCH KHÔNG HÀI LÒNG] {{ $('Kiểm tra AI').first().json.name }} - {{ $('Kiểm tra AI').first().json.rating }}/5 sao",
-        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#dc2626;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Khách không hài lòng sau buổi xem</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><table style=\"width:100%;border-collapse:collapse;background:#f3f4f6\"><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Khách hàng</td><td style=\"padding:10px\"><b>{{ $('Kiểm tra AI').first().json.nameHtml }}</b></td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Số điện thoại</td><td style=\"padding:10px\">{{ $('Kiểm tra AI').first().json.phoneHtml }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Căn nhà</td><td style=\"padding:10px\">{{ $('Kiểm tra AI').first().json.propertyNameHtml }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Đánh giá</td><td style=\"padding:10px\">{{ '★'.repeat($('Kiểm tra AI').first().json.rating) + '☆'.repeat(5 - $('Kiểm tra AI').first().json.rating) }} ({{ $('Kiểm tra AI').first().json.rating }}/5)</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Lựa chọn</td><td style=\"padding:10px\">{{ $('Kiểm tra AI').first().json.interest === 'DEPOSIT' ? '<b>Muốn đặt cọc</b>' : $('Kiểm tra AI').first().json.interestText }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Góp ý</td><td style=\"padding:10px\">{{ $('Kiểm tra AI').first().json.commentHtml || '(không ghi)' }}</td></tr></table><p style=\"margin-top:16px\"><b>AI tóm tắt ({{ $('Kiểm tra AI').first().json.sentiment }}):</b> {{ $('Kiểm tra AI').first().json.summaryHtml }}</p><p><b>Gợi ý cho bạn:</b> {{ $('Kiểm tra AI').first().json.nextActionHtml }}</p><p style=\"margin-top:20px\"><a href=\"{{ $('Cấu hình').first().json.webUrl }}/admin/leads/{{ $('Kiểm tra AI').first().json.leadId }}\" style=\"background:#2563eb;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold\">Mở hồ sơ khách</a></p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
+        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#dc2626;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Khách không hài lòng sau buổi xem</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><table style=\"width:100%;border-collapse:collapse;background:#f3f4f6\"><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Khách hàng</td><td style=\"padding:10px\"><b>{{ $('Kiểm tra AI').first().json.nameHtml }}</b></td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Số điện thoại</td><td style=\"padding:10px\">{{ $('Kiểm tra AI').first().json.phoneHtml }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Căn nhà</td><td style=\"padding:10px\">{{ $('Kiểm tra AI').first().json.propertyNameHtml }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Đánh giá</td><td style=\"padding:10px\">{{ '★'.repeat($('Kiểm tra AI').first().json.rating) + '☆'.repeat(5 - $('Kiểm tra AI').first().json.rating) }} ({{ $('Kiểm tra AI').first().json.rating }}/5)</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Lựa chọn</td><td style=\"padding:10px\">{{ $('Kiểm tra AI').first().json.interest === 'DEPOSIT' ? '<b>Muốn đặt cọc</b>' : $('Kiểm tra AI').first().json.interestText }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Góp ý</td><td style=\"padding:10px\">{{ $('Kiểm tra AI').first().json.commentHtml || '(không ghi)' }}</td></tr></table><p style=\"margin-top:16px\"><b>AI tóm tắt ({{ $('Kiểm tra AI').first().json.sentiment }}):</b> {{ (($('Kiểm tra AI').isExecuted && $('Kiểm tra AI').first()?.json?.summary) || 'Chưa có tóm tắt AI')Html }}</p><p><b>Gợi ý cho bạn:</b> {{ (($('Kiểm tra AI').isExecuted && $('Kiểm tra AI').first()?.json?.nextAction) || 'Quản lý kiểm tra và gọi lại cho khách ngay')Html }}</p><p style=\"margin-top:20px\"><a href=\"{{ $('Cấu hình').first().json.webUrl }}/admin/leads/{{ $('Kiểm tra AI').first().json.leadId }}\" style=\"background:#2563eb;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold\">Mở hồ sơ khách</a></p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
         "options": {
           "appendAttribution": false
         }
@@ -406,7 +410,8 @@
           "name": "SMTP account"
         }
       },
-      "retryOnFail": false
+      "retryOnFail": false,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -536,6 +541,387 @@
         },
         "options": {}
       }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/begin",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { actionKey: 'L5_ANALYZE:' + $('Chuẩn bị').first().json.feedbackId, workflow: 'L5', actionType: 'ANALYZE', entityType: 'FEEDBACK', entityId: Number($('Chuẩn bị').first().json.feedbackId), leadId: Number($('Chuẩn bị').first().json.leadId), executionId: String($execution.id), channel: 'AI' } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l5-begin-ai",
+      "name": "Bắt đầu phân tích L5",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        80
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "harden-l5-should-ai-cond",
+              "leftValue": "={{ $('Bắt đầu phân tích L5').first().json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "harden-l5-should-ai",
+      "name": "Cần phân tích AI?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1500,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/{{ $('Bắt đầu phân tích L5').first().json.actionId }}/complete",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { executionId: String($execution.id) } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l5-done-ai",
+      "name": "Hoàn tất phân tích L5",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2520,
+        80
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/begin",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { actionKey: 'L5_MANAGER_ALERT:' + $('Chuẩn bị').first().json.feedbackId, workflow: 'L5', actionType: 'MANAGER_ALERT', entityType: 'FEEDBACK', entityId: Number($('Chuẩn bị').first().json.feedbackId), leadId: Number($('Chuẩn bị').first().json.leadId), executionId: String($execution.id), channel: 'EMAIL', recipientMasked: 'manager' } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l5-begin-alert",
+      "name": "Bắt đầu cảnh báo L5",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1640,
+        360
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "harden-l5-should-alert-cond",
+              "leftValue": "={{ $('Bắt đầu cảnh báo L5').first().json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "harden-l5-should-alert",
+      "name": "Được báo quản lý?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1840,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/{{ $('Bắt đầu cảnh báo L5').first().json.actionId }}/complete",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { receipt: String($json.messageId || $json.response || '').slice(0, 255) || undefined, executionId: String($execution.id) } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l5-done-alert",
+      "name": "Hoàn tất cảnh báo L5",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2300,
+        320
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/{{ $('Bắt đầu cảnh báo L5').first().json.actionId }}/fail",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { phase: 'AFTER_SEND', executionId: String($execution.id), reason: String($json.error?.message || $json.error || 'Lỗi gửi email cảnh báo quản lý L5').slice(0, 500) } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l5-fail-alert",
+      "name": "Lỗi cảnh báo L5",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2300,
+        460
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/begin",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { actionKey: 'L5_THANK_YOU:' + $('Chuẩn bị').first().json.feedbackId, workflow: 'L5', actionType: 'THANK_YOU', entityType: 'FEEDBACK', entityId: Number($('Chuẩn bị').first().json.feedbackId), leadId: Number($('Chuẩn bị').first().json.leadId), executionId: String($execution.id), channel: 'EMAIL' } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l5-begin-thanks",
+      "name": "Bắt đầu cảm ơn L5",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1640,
+        620
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "harden-l5-should-thanks-cond",
+              "leftValue": "={{ $('Bắt đầu cảm ơn L5').first().json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "harden-l5-should-thanks",
+      "name": "Được gửi cảm ơn?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1840,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/{{ $('Bắt đầu cảm ơn L5').first().json.actionId }}/complete",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { receipt: String($json.messageId || $json.response || '').slice(0, 255) || undefined, executionId: String($execution.id) } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l5-done-thanks",
+      "name": "Hoàn tất cảm ơn L5",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2300,
+        600
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/{{ $('Bắt đầu cảm ơn L5').first().json.actionId }}/fail",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { phase: 'AFTER_SEND', executionId: String($execution.id), reason: String($json.error?.message || $json.error || 'Lỗi gửi email cảm ơn khách L5').slice(0, 500) } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l5-fail-thanks",
+      "name": "Lỗi cảm ơn L5",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2300,
+        740
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/feedback/{{ $('Chuẩn bị').first().json.feedbackId }}/l5-complete",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {} }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l5-outbox-done",
+      "name": "Hoàn tất outbox L5",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2760,
+        360
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     }
   ],
   "pinData": {},
@@ -606,7 +992,22 @@
       "main": [
         [
           {
-            "node": "Basic LLM Chain",
+            "node": "Bắt đầu phân tích L5",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Nhắc việc sau phản hồi",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Cần báo quản lý?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Có email khách?",
             "type": "main",
             "index": 0
           }
@@ -672,7 +1073,7 @@
       "main": [
         [
           {
-            "node": "Nhắc việc sau phản hồi",
+            "node": "Hoàn tất phân tích L5",
             "type": "main",
             "index": 0
           }
@@ -683,7 +1084,14 @@
       "main": [
         [
           {
-            "node": "Cần báo quản lý?",
+            "node": "Hoàn tất cảm ơn L5",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lỗi cảm ơn L5",
             "type": "main",
             "index": 0
           }
@@ -691,6 +1099,86 @@
       ]
     },
     "Cần báo quản lý?": {
+      "main": [
+        [
+          {
+            "node": "Bắt đầu cảnh báo L5",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Nhắc việc sau phản hồi": {
+      "main": [
+        []
+      ]
+    },
+    "Có email khách?": {
+      "main": [
+        [
+          {
+            "node": "Bắt đầu cảm ơn L5",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Hoàn tất outbox L5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bắt đầu phân tích L5": {
+      "main": [
+        [
+          {
+            "node": "Cần phân tích AI?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cần phân tích AI?": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Hoàn tất phân tích L5": {
+      "main": [
+        [
+          {
+            "node": "Hoàn tất outbox L5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bắt đầu cảnh báo L5": {
+      "main": [
+        [
+          {
+            "node": "Được báo quản lý?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Được báo quản lý?": {
       "main": [
         [
           {
@@ -702,18 +1190,58 @@
         []
       ]
     },
-    "Nhắc việc sau phản hồi": {
+    "Email cảnh báo quản lý": {
       "main": [
         [
           {
-            "node": "Có email khách?",
+            "node": "Hoàn tất cảnh báo L5",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lỗi cảnh báo L5",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Có email khách?": {
+    "Hoàn tất cảnh báo L5": {
+      "main": [
+        [
+          {
+            "node": "Hoàn tất outbox L5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lỗi cảnh báo L5": {
+      "main": [
+        [
+          {
+            "node": "Hoàn tất outbox L5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bắt đầu cảm ơn L5": {
+      "main": [
+        [
+          {
+            "node": "Được gửi cảm ơn?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Được gửi cảm ơn?": {
       "main": [
         [
           {
@@ -722,9 +1250,25 @@
             "index": 0
           }
         ],
+        []
+      ]
+    },
+    "Hoàn tất cảm ơn L5": {
+      "main": [
         [
           {
-            "node": "Cần báo quản lý?",
+            "node": "Hoàn tất outbox L5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lỗi cảm ơn L5": {
+      "main": [
+        [
+          {
+            "node": "Hoàn tất outbox L5",
             "type": "main",
             "index": 0
           }

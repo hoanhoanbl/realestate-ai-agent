@@ -116,6 +116,12 @@ export class ContractsController {
     return this.contractsService.saveDraft(id, dto);
   }
 
+  @Get(':id/l3-state')
+  @UseGuards(WebhookSecretGuard)
+  l3State(@Param('id', ParseIntPipe) id: number) {
+    return this.contractsService.getL3State(id);
+  }
+
   @Post(':id/issue-token')
   @UseGuards(WebhookSecretGuard)
   issueToken(@Param('id', ParseIntPipe) id: number) {

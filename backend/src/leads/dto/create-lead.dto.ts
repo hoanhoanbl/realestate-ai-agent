@@ -2,7 +2,6 @@ import { Transform } from 'class-transformer';
 import {
   ArrayUnique,
   IsArray,
-  IsBoolean,
   IsEmail,
   IsInt,
   IsNotEmpty,
@@ -50,10 +49,6 @@ export class CreateLeadDto {
   @IsNotEmpty()
   @MaxLength(50)
   source: string;
-
-  @IsOptional()
-  @IsBoolean()
-  consentMarketing?: boolean;
 
   @IsOptional()
   @IsInt()

@@ -4,6 +4,7 @@ import { LeadEvent } from '../leads/entities/lead-event.entity';
 import { User } from '../users/entities/user.entity';
 import { Property } from '../properties/entities/property.entity';
 import { Viewing } from '../viewings/entities/viewing.entity';
+import { ViewingRescheduleTask } from '../viewings/entities/viewing-reschedule-task.entity';
 import { ChatLog } from '../chat-logs/chat-log.entity';
 import { Feedback } from '../feedback/entities/feedback.entity';
 import { FollowupTask } from './followup-task.entity';
@@ -47,6 +48,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
           User,
           Property,
           Viewing,
+          ViewingRescheduleTask,
           ChatLog,
           Feedback,
           FollowupTask,

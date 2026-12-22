@@ -64,6 +64,11 @@ export const LEAD_EVENT_TYPES = [
   'CONTRACT_PRICE_AGREED',
   'CONTRACT_ARCHIVED',
   'VIEWING_CONFIRMATION_SENT',
+  // harden-core-n8n-workflows: quyền nhận thư chăm sóc L9 riêng, chặn gửi L9 hết căn cứ và xử lý yêu cầu đổi giờ
+  'CARE_EMAIL_CONSENT_GRANTED',
+  'CARE_EMAIL_CONSENT_REVOKED',
+  'LADDER_BLOCKED',
+  'RESCHEDULE_TASK_RESOLVED',
 ];
 
 // Sự kiện tính là "có hoạt động" cho bộ đếm im lặng của luồng 9 (design D3). Là danh sách cho phép:
@@ -127,6 +132,31 @@ export function buildViewingConfirmationNote(viewingId: number, viewingTime: Dat
     throw new Error('Cần mã buổi xem nguyên dương và giờ hẹn hợp lệ');
   }
   return `viewing=${viewingId};time=${time.toISOString()}`;
+}
+
+// Quyền nhận thư chăm sóc L9 riêng (harden-core-n8n-workflows): gắn với email hiện tại, mặc định tắt.
+export const CARE_EMAIL_CONSENT_VERSION = 'care-email-v1';
+
+export function maskEmailAddress(email: string | null | undefined): string | null {
+  const clean = email?.trim().toLowerCase();
+  if (!clean || !clean.includes('@')) return null;
+  const [local, domain] = clean.split('@');
+  if (!local || !domain) return null;
+  const shown = local.length <= 2 ? local[0] : local.slice(0, 2);
+  return `${shown}***@${domain}`;
+}
+
+export function hasValidCareEmailConsent(input: {
+  email?: string | null;
+  careEmailConsent?: boolean | null;
+  careEmailConsentEmail?: string | null;
+  care_email_consent?: boolean | null;
+  care_email_consent_email?: string | null;
+}): boolean {
+  const consented = input.careEmailConsent ?? input.care_email_consent ?? false;
+  const currentEmail = input.email?.trim().toLowerCase() ?? '';
+  const consentedEmail = (input.careEmailConsentEmail ?? input.care_email_consent_email)?.trim().toLowerCase() ?? '';
+  return consented === true && currentEmail.length > 0 && consentedEmail.length > 0 && currentEmail === consentedEmail;
 }
 
 // Ngược lại với buildViewingConfirmationNote. Trả null khi ghi chú không đúng dạng (bỏ qua, không ném lỗi).

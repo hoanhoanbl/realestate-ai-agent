@@ -39,11 +39,6 @@ services:
       # Bot Telegram cho khach (luong 6), tach rieng bot sale. Secret de Telegram ky webhook
       TELEGRAM_KHACH_BOT_TOKEN: ${TELEGRAM_KHACH_BOT_TOKEN:-}
       TELEGRAM_KHACH_WEBHOOK_SECRET: ${TELEGRAM_KHACH_WEBHOOK_SECRET:-}
-      # Tai khoan API Mautic cho luong 7 (Basic auth)
-      MAUTIC_API_USER: ${MAUTIC_API_USER:-}
-      MAUTIC_API_PASSWORD: ${MAUTIC_API_PASSWORD:-}
-      # Token Mautic gui kem khi goi webhook luong 8 (?token=...), it nhat 24 ky tu. Trong thi luong 8 tra 403
-      MAUTIC_WEBHOOK_SECRET: ${MAUTIC_WEBHOOK_SECRET:-}
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
     volumes:
       - n8n_data:/home/node/.n8n
@@ -61,9 +56,9 @@ services:
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
       N8N_WEBHOOK_URL: http://n8n:5678/webhook/viewing-requested
-      N8N_LEAD_CHANGED_URL: ${N8N_LEAD_CHANGED_URL:-http://n8n:5678/webhook/lead-changed}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET}
       JWT_SECRET: ${JWT_SECRET}
+      LADDER_LINK_SECRET: ${LADDER_LINK_SECRET:-}
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:3000}
       SEED_USER_PASSWORD: ${SEED_USER_PASSWORD}
       BOOKING_RATE_LIMIT: ${BOOKING_RATE_LIMIT:-5}
@@ -84,14 +79,12 @@ services:
       context: ./web
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8081/api}
-        NEXT_PUBLIC_MAUTIC_URL: ${NEXT_PUBLIC_MAUTIC_URL:-http://localhost:8082}
     container_name: realestate-web
     restart: unless-stopped
     ports:
       - "3000:3000"
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8081/api}
-      NEXT_PUBLIC_MAUTIC_URL: ${NEXT_PUBLIC_MAUTIC_URL:-http://localhost:8082}
     depends_on:
       - backend
 

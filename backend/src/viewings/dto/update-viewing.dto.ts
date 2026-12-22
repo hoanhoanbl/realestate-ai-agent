@@ -1,4 +1,4 @@
-import { IsIn, IsISO8601, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
 
 export class UpdateViewingDto {
   @IsISO8601()
@@ -31,4 +31,54 @@ export class RescheduleRequestDto {
   @IsString()
   @MaxLength(500)
   note?: string;
+}
+
+// Khách tự cấp hoặc rút quyền nhận email chăm sóc L9 qua link quản lý lịch
+export class UpdateCareEmailConsentDto {
+  @IsBoolean()
+  consent: boolean;
+}
+
+// Nhân viên đóng yêu cầu đổi giờ (ví dụ khách đồng ý giữ giờ cũ sau khi trao đổi)
+export class ResolveRescheduleTaskDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class L1bPrepareDto {
+  @IsIn(['approved', 'rescheduled', 'reschedule_requested'])
+  event: 'approved' | 'rescheduled' | 'reschedule_requested';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  by?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  executionId?: string;
+}
+
+export class L1bFinalizeDto {
+  @IsIn(['approved', 'rescheduled', 'reschedule_requested'])
+  event: 'approved' | 'rescheduled' | 'reschedule_requested';
+
+  @IsISO8601()
+  viewingTime: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  by?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  receipt?: string;
+
+  @IsOptional()
+  actionId?: number;
 }

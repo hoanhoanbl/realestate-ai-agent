@@ -4,7 +4,7 @@ Vế **Sales analytics** của đề tài. Phân tích không phải một giai 
 
 Bản đồ hành trình và cách đọc nhãn: [vai-tro-va-trang-thai.md](vai-tro-va-trang-thai.md) mục 1.
 
-Cập nhật lần cuối: 18/11/2026.
+Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
 
 ## Tóm tắt
 
@@ -38,8 +38,10 @@ Cập nhật lần cuối: 18/11/2026.
 
 **Hệ thống làm:**
 
-1. Luồng 4 lấy số liệu tuần này và tuần trước: khách mới, đã chốt lịch, đã xem, không đến, hợp đồng tạo, đã ký, không mua, thời gian duyệt trung bình, điểm hài lòng. Đếm theo khách (một lead là một khách), không theo buổi xem.
-2. Tính phễu chuyển đổi và **cảnh báo theo quy tắc cố định** (không nhờ AI đoán, để lần nào cũng nhất quán):
+1. Luồng 4 lấy số liệu tuần này và tuần trước kết hợp API `POST /api/reports/funnel-metrics` và `POST /api/reports/breakdowns`:
+   - **Sản lượng xử lý trong kỳ (`activity`):** khách mới, đã duyệt, đã xem, không đến, quá hạn không xử lý, cùng **3 mốc hợp đồng tách biệt**: lập hợp đồng (`contractsCreated`), ký hợp đồng (`contractsSigned`, kèm giá trị cọc ghi trên hợp đồng ký), và **xác nhận thực thu cọc** (`depositsConfirmed`, căn cứ vào `deposit_received_at`, kèm số tiền cọc thực thu). Không còn chỉ số chiến dịch Mautic.
+   - **Tỷ lệ chuyển đổi cùng nhóm khách (`cohort`, cửa sổ 7 ngày):** chỉ tính trên nhóm khách tạo mới trong kỳ báo cáo nên không bao giờ vượt quá 100%; hiển thị rõ trạng thái `NO_DATA` (kỳ trống), `INCOMPLETE_WINDOW` (chưa đủ 7 ngày quan sát) hoặc `READY`.
+2. Tính **cảnh báo theo quy tắc cố định** (không nhờ AI đoán, để lần nào cũng nhất quán):
    - Khách mới giảm hơn 30% so với tuần trước (khi tuần trước có từ 3 khách).
    - Có hợp đồng tạo trong tuần nhưng chưa hợp đồng nào được ký.
    - Thời gian duyệt lịch trung bình vượt 24 giờ.

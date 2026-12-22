@@ -63,7 +63,9 @@ assert.throws(() => normalize({ leadId: 3, event: 'approved', viewingId: 'x' }),
 assert.throws(() => normalize({ leadId: 3, event: 'bogus' }), /event/);
 assert(/\$2::int = 0 OR v\.id = \$2::int/.test(get(flow1b, 'Lấy dữ liệu lịch').parameters.query));
 assert(/latest_viewing_id/.test(get(flow1b, 'Lấy dữ liệu lịch').parameters.query));
-assert.equal(edges(flow1b, 'Chuẩn bị')[0][0], 'Yêu cầu đổi giờ?');
+assert.equal(edges(flow1b, 'Chuẩn bị')[0][0], 'Chuẩn bị gửi L1b');
+assert.equal(edges(flow1b, 'Chuẩn bị gửi L1b')[0][0], 'Cần gửi thư L1b?');
+assert.equal(edges(flow1b, 'Cần gửi thư L1b?')[0][0], 'Yêu cầu đổi giờ?');
 const [yes, no] = edges(flow1b, 'Yêu cầu đổi giờ?');
 assert.equal(yes[0], 'Còn chờ đổi giờ?'); assert.equal(no[0], 'Duyệt hay đổi giờ?');
 assert.equal(edges(flow1b, 'Còn chờ đổi giờ?')[0][0], 'Email báo hẹn lại giờ');

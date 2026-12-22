@@ -1,20 +1,34 @@
 import {
   BadGatewayException,
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import * as crypto from 'crypto';
 import { Viewing } from './entities/viewing.entity';
+import { ViewingRescheduleTask } from './entities/viewing-reschedule-task.entity';
 import { Lead } from '../leads/entities/lead.entity';
+import { LeadEvent } from '../leads/entities/lead-event.entity';
 import { Property } from '../properties/entities/property.entity';
+import { User } from '../users/entities/user.entity';
 import { CreateViewingDto } from './dto/create-viewing.dto';
-import { AttendanceDto, UpdateViewingDto } from './dto/update-viewing.dto';
+import { AttendanceDto, L1bFinalizeDto, L1bPrepareDto, ResolveRescheduleTaskDto, UpdateViewingDto } from './dto/update-viewing.dto';
+import { addWorkingHours } from '../leads/intake-rules';
+import {
+  buildViewingConfirmationNote,
+  CARE_EMAIL_CONSENT_VERSION,
+  hasValidCareEmailConsent,
+  maskEmailAddress,
+} from '../leads/lead.constants';
+import { DeliveryAction } from '../delivery/delivery-action.entity';
+import { DeliveryActionsService } from '../delivery/delivery-actions.service';
 import {
   assertCustomerSlot,
   assertStaffTime,
@@ -57,6 +71,7 @@ export class ViewingsService {
     private readonly leadsService: LeadsService,
     private readonly n8nService: N8nService,
     private readonly intake: LeadIntakeService,
+    @Optional() private readonly deliveryActions?: DeliveryActionsService,
   ) {}
 
   async create(createViewingDto: CreateViewingDto): Promise<{ viewing: Viewing; lead: Lead }> {
@@ -69,7 +84,7 @@ export class ViewingsService {
       propertyId,
       viewingTime,
       source,
-      consentMarketing,
+      careEmailConsent,
       website,
     } = createViewingDto;
 
@@ -103,10 +118,17 @@ export class ViewingsService {
       }
       await assertNoBookingConflict(em, propertyId, viewingDate);
 
+      const isTelegramBot = (source || '').trim().toLowerCase() === 'telegram';
       const { lead: savedLead } = await this.intake.receive(em, {
-        name, email, phone, budget, needs, source: source || 'direct', consentMarketing,
+        name, email, phone, budget, needs, source: source || 'direct',
         interestedPropertyIds: [propertyId],
-      }, { status: 'NEW', booking: true, slot: { time: viewingDate, propertyId } });
+      }, {
+        status: 'NEW',
+        booking: true,
+        slot: { time: viewingDate, propertyId },
+        careEmailConsent: !isTelegramBot && careEmailConsent === true,
+        careEmailConsentSource: 'booking_form',
+      });
       const savedViewing = await em.save(
         em.create(Viewing, {
           propertyId,
@@ -307,7 +329,9 @@ export class ViewingsService {
       oldTime = currentViewing.viewingTime;
       lead.status = currentLead.status;
       currentViewing.viewingTime = date;
-      return em.save(currentViewing);
+      const updated = await em.save(currentViewing);
+      await this.closeOpenRescheduleTasks(em, currentViewing.id, 'RESOLVED', user.name, 'Đã đổi sang giờ xem mới');
+      return updated;
     });
 
     if (noShowNote) {
@@ -364,6 +388,7 @@ export class ViewingsService {
     }
 
     await this.viewingRepository.update(viewing.id, { status: 'NO_SHOW' });
+    await this.closeOpenRescheduleTasks(this.viewingRepository.manager, viewing.id, 'CANCELLED', user.name, 'Khách không đến buổi xem');
     await this.leadsService.addEvent(lead.id, {
       type: 'VIEWING_NO_SHOW',
       note: `Khách không đến buổi xem ${fmt(viewing.viewingTime)} ${by}`,
@@ -400,8 +425,23 @@ export class ViewingsService {
     }
   }
 
+  private async closeOpenRescheduleTasks(
+    em: EntityManager,
+    viewingId: number,
+    status: 'RESOLVED' | 'CANCELLED',
+    resolvedBy: string,
+    resolutionNote: string,
+  ): Promise<void> {
+    if (!em.connection?.hasMetadata?.(ViewingRescheduleTask)) return;
+    await em.getRepository(ViewingRescheduleTask).update(
+      { viewingId, status: 'OPEN' },
+      { status, resolvedAt: new Date(), resolvedBy, resolutionNote },
+    );
+  }
+
   async getManageInfo(token: string) {
     const { viewing, lead, property } = await this.findByManageToken(token);
+    const consented = hasValidCareEmailConsent(lead);
     return {
       leadName: lead.name,
       propertyName: property?.name ?? null,
@@ -410,13 +450,65 @@ export class ViewingsService {
       leadStatus: lead.status,
       viewingStatus: viewing.status,
       canChange: this.canCustomerChange(viewing, lead),
+      hasEmail: !!lead.email?.trim(),
+      emailMasked: maskEmailAddress(lead.email),
+      careEmailConsent: consented,
+      careEmailConsentAt: consented ? lead.careEmailConsentAt : null,
+      careEmailConsentVersion: CARE_EMAIL_CONSENT_VERSION,
     };
+  }
+
+  async updateCustomerCareEmailConsent(token: string, consent: boolean) {
+    const { viewing } = await this.findByManageToken(token);
+    return this.viewingRepository.manager.transaction(async (em) => {
+      const lead = await em.getRepository(Lead).findOne({
+        where: { id: viewing.leadId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!lead) throw new NotFoundException('Liên kết không hợp lệ');
+      const now = new Date();
+      const normalizedEmail = lead.email?.trim().toLowerCase() || null;
+      if (consent) {
+        if (!normalizedEmail) {
+          throw new BadRequestException('Hồ sơ chưa có địa chỉ email để đăng ký nhận thư chăm sóc.');
+        }
+        lead.careEmailConsent = true;
+        lead.careEmailConsentEmail = normalizedEmail;
+        lead.careEmailConsentAt = now;
+        lead.careEmailConsentSource = 'manage_link';
+        lead.careEmailConsentVersion = CARE_EMAIL_CONSENT_VERSION;
+        lead.careEmailRevokedAt = null;
+        await em.getRepository(Lead).save(lead);
+        await em.getRepository(LeadEvent).save({
+          leadId: lead.id,
+          type: 'CARE_EMAIL_CONSENT_GRANTED',
+          note: `Khách tự xác nhận qua link quản lý lịch (${CARE_EMAIL_CONSENT_VERSION})`,
+        });
+      } else {
+        lead.careEmailConsent = false;
+        lead.careEmailRevokedAt = now;
+        await em.getRepository(Lead).save(lead);
+        await em.getRepository(LeadEvent).save({
+          leadId: lead.id,
+          type: 'CARE_EMAIL_CONSENT_REVOKED',
+          note: 'Khách tự rút quyền nhận email chăm sóc qua link quản lý lịch',
+        });
+      }
+      const active = hasValidCareEmailConsent(lead);
+      return {
+        ok: true as const,
+        careEmailConsent: active,
+        emailMasked: maskEmailAddress(lead.email),
+        careEmailConsentAt: active ? lead.careEmailConsentAt : null,
+      };
+    });
   }
 
   async customerCancel(token: string): Promise<{ ok: true }> {
     const { viewing, lead } = await this.findByManageToken(token);
     this.assertCustomerCanChange(viewing, lead);
     await this.viewingRepository.update(viewing.id, { status: 'CANCELLED' });
+    await this.closeOpenRescheduleTasks(this.viewingRepository.manager, viewing.id, 'CANCELLED', 'Khách hàng', 'Khách tự huỷ lịch');
     // Bỏ link duyệt đang chờ để web admin không duyệt nhầm lịch đã huỷ
     await this.leadRepository.update(lead.id, { approvalUrl: null });
     await this.leadsService.addEvent(lead.id, {
@@ -427,21 +519,161 @@ export class ViewingsService {
     return { ok: true };
   }
 
-  async customerRescheduleRequest(token: string, note?: string): Promise<{ ok: true }> {
-    const { viewing, lead } = await this.findByManageToken(token);
-    this.assertCustomerCanChange(viewing, lead);
-    // Bấm lại nhiều lần trong 10 phút chỉ ghi một yêu cầu
-    const recent: unknown[] = await this.leadRepository.query(
-      `SELECT 1 FROM lead_events WHERE lead_id = $1 AND type = 'CUSTOMER_RESCHEDULE_REQUESTED'
-          AND created_at > now() - interval '10 minutes' LIMIT 1`,
-      [lead.id],
-    );
-    if (recent.length > 0) return { ok: true };
-    await this.leadsService.addEvent(lead.id, {
-      type: 'CUSTOMER_RESCHEDULE_REQUESTED',
-      note: `Khách xin đổi lịch ${fmt(viewing.viewingTime)}${note ? ': ' + note.trim() : ''}`,
+  async customerRescheduleRequest(token: string, note?: string) {
+    const { viewing: initialViewing } = await this.findByManageToken(token);
+    return this.viewingRepository.manager.transaction(async (em) => {
+      const lead = await em.getRepository(Lead).findOne({
+        where: { id: initialViewing.leadId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const viewing = await em.getRepository(Viewing).findOne({
+        where: { id: initialViewing.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!lead || !viewing) throw new NotFoundException('Liên kết không hợp lệ');
+      this.assertCustomerCanChange(viewing, lead);
+
+      const now = new Date();
+      let assigneeId = lead.assignedUserId ?? null;
+      if (assigneeId === null && em.connection?.hasMetadata?.(User)) {
+        const manager = await em.getRepository(User).findOne({ where: { role: 'MANAGER' }, order: { id: 'ASC' } });
+        assigneeId = manager?.id ?? null;
+      }
+
+      const trimmedNote = note?.trim() || null;
+      let task: ViewingRescheduleTask | null = null;
+      if (em.connection?.hasMetadata?.(ViewingRescheduleTask)) {
+        const taskRepo = em.getRepository(ViewingRescheduleTask);
+        task = await taskRepo.findOne({
+          where: { viewingId: viewing.id, status: 'OPEN' },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (task) {
+          task.requestCount += 1;
+          task.lastRequestedAt = now;
+          task.requestedViewingTime = viewing.viewingTime;
+          if (assigneeId !== null) task.assignedUserId = assigneeId;
+          if (trimmedNote) task.note = trimmedNote;
+          task = await taskRepo.save(task);
+        } else {
+          task = await taskRepo.save(
+            taskRepo.create({
+              viewingId: viewing.id,
+              leadId: lead.id,
+              requestedViewingTime: viewing.viewingTime,
+              status: 'OPEN',
+              assignedUserId: assigneeId,
+              dueAt: addWorkingHours(now, 2),
+              note: trimmedNote,
+              requestCount: 1,
+              lastRequestedAt: now,
+            }),
+          );
+        }
+      }
+
+      // Bấm lại nhiều lần trong 10 phút chỉ ghi một sự kiện lịch sử (công việc mở vẫn cập nhật requestCount)
+      const recent: unknown[] = await em.query(
+        `SELECT 1 FROM lead_events WHERE lead_id = $1 AND type = 'CUSTOMER_RESCHEDULE_REQUESTED'
+            AND created_at > now() - interval '10 minutes' LIMIT 1`,
+        [lead.id],
+      );
+      if (recent.length === 0) {
+        await em.getRepository(LeadEvent).save({
+          leadId: lead.id,
+          type: 'CUSTOMER_RESCHEDULE_REQUESTED',
+          note: `Khách xin đổi lịch ${fmt(viewing.viewingTime)}${trimmedNote ? ': ' + trimmedNote : ''}`,
+        });
+      }
+      return {
+        ok: true as const,
+        ...(task
+          ? {
+              taskId: task.id,
+              assignedUserId: task.assignedUserId,
+              dueAt: task.dueAt,
+              requestCount: task.requestCount,
+            }
+          : {}),
+      };
     });
-    return { ok: true };
+  }
+
+  async listRescheduleTasks(user: AuthUser) {
+    const qb = this.viewingRepository.manager
+      .getRepository(ViewingRescheduleTask)
+      .createQueryBuilder('rt')
+      .innerJoin(Lead, 'l', 'l.id = rt.lead_id')
+      .innerJoin(Viewing, 'v', 'v.id = rt.viewing_id')
+      .leftJoin(Property, 'p', 'p.id = v.property_id')
+      .leftJoin(User, 'u', 'u.id = rt.assigned_user_id')
+      .select([
+        'rt.id AS id',
+        'rt.viewing_id AS "viewingId"',
+        'rt.lead_id AS "leadId"',
+        'rt.status AS status',
+        'rt.assigned_user_id AS "assignedUserId"',
+        'u.name AS "assigneeName"',
+        'rt.due_at AS "dueAt"',
+        'rt.requested_viewing_time AS "requestedViewingTime"',
+        'rt.note AS note',
+        'rt.request_count AS "requestCount"',
+        'rt.last_requested_at AS "lastRequestedAt"',
+        'l.name AS "leadName"',
+        'l.status AS "leadStatus"',
+        'v.viewing_time AS "viewingTime"',
+        'v.status AS "viewingStatus"',
+        'p.name AS "propertyName"',
+      ])
+      .where("rt.status = 'OPEN'")
+      .orderBy('rt.due_at', 'ASC')
+      .addOrderBy('rt.id', 'ASC');
+    if (user.role !== 'MANAGER') {
+      qb.andWhere('rt.assigned_user_id = :uid', { uid: user.id });
+    }
+    return qb.getRawMany();
+  }
+
+  async resolveRescheduleTask(viewingId: number, dto: ResolveRescheduleTaskDto, user: AuthUser) {
+    return this.viewingRepository.manager.transaction(async (em) => {
+      const viewing = await em.getRepository(Viewing).findOne({
+        where: { id: viewingId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!viewing) throw new NotFoundException(`Viewing with id ${viewingId} not found`);
+      const lead = await em.getRepository(Lead).findOne({
+        where: { id: viewing.leadId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!lead) throw new NotFoundException(`Lead with id ${viewing.leadId} not found`);
+      const taskRepo = em.getRepository(ViewingRescheduleTask);
+      const task = await taskRepo.findOne({
+        where: { viewingId, status: 'OPEN' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!task) throw new NotFoundException('Buổi xem này không có yêu cầu đổi giờ đang mở');
+      const isOwner = task.assignedUserId === user.id || lead.assignedUserId === user.id;
+      if (user.role !== 'MANAGER' && !isOwner) {
+        throw new ForbiddenException('Chỉ người phụ trách hoặc quản lý được đóng yêu cầu đổi giờ');
+      }
+      const now = new Date();
+      task.status = 'RESOLVED';
+      task.resolvedAt = now;
+      task.resolvedBy = user.name;
+      task.resolutionNote = dto.note?.trim() || 'Đã xử lý yêu cầu đổi giờ';
+      await taskRepo.save(task);
+      if (!lead.firstResponseAt && (user.role === 'MANAGER' || lead.assignedUserId === user.id)) {
+        lead.firstResponseAt = now;
+        await em.getRepository(Lead).save(lead);
+      }
+      await em.getRepository(LeadEvent).save({
+        leadId: lead.id,
+        type: 'RESCHEDULE_TASK_RESOLVED',
+        actorUserId: user.id,
+        note: `Buổi xem #${viewing.id}: ${task.resolutionNote} (bởi ${user.name})`,
+      });
+      return task;
+    });
   }
 
   // ---- Link Duyệt / Đổi giờ cho nhân viên (FE-35) ----
@@ -531,5 +763,252 @@ export class ViewingsService {
       });
     }
     return { ok: true, action: parsed.action };
+  }
+
+  // ---- Phục hồi và bù trạng thái L1b theo buổi xem & giờ hẹn (harden-core-n8n-workflows 3.2) ----
+
+  async l1bPrepare(viewingId: number, dto: L1bPrepareDto) {
+    const viewing = await this.viewingRepository.findOne({ where: { id: viewingId } });
+    if (!viewing) throw new NotFoundException(`Viewing with id ${viewingId} not found`);
+    const lead = await this.leadRepository.findOne({ where: { id: viewing.leadId } });
+    if (!lead) throw new NotFoundException(`Lead with id ${viewing.leadId} not found`);
+    const property = await this.propertyRepository.findOne({ where: { id: viewing.propertyId } });
+    const latest = await this.viewingRepository.findOne({ where: { leadId: lead.id }, order: { id: 'DESC' } });
+    const viewingTimeIso = viewing.viewingTime.toISOString();
+    const actionKey = `L1B_${dto.event.toUpperCase()}:${viewing.id}:${viewingTimeIso}`;
+
+    // Nếu trước đó thư cho chính buổi + giờ hẹn này đã được SMTP tiếp nhận (DELIVERED), cho phép bù trạng thái ngay cả khi một phần DB đã cập nhật.
+    const existingAction = this.deliveryActions
+      ? await this.deliveryActions.findByKey(actionKey)
+      : await this.viewingRepository.manager.getRepository(DeliveryAction).findOneBy({ actionKey });
+
+    if (existingAction?.status === 'DELIVERED') {
+      return {
+        action: 'FINALIZE_ONLY' as const,
+        actionId: existingAction.id,
+        actionKey,
+        receipt: existingAction.receipt,
+        viewingId: viewing.id,
+        viewingTime: viewingTimeIso,
+        leadId: lead.id,
+        leadName: lead.name,
+        email: lead.email,
+        propertyName: property?.name ?? null,
+        propertyAddress: property?.address ?? null,
+        manageToken: viewing.manageToken,
+      };
+    }
+
+    // Chặn click link của buổi xem cũ, lịch đã huỷ, hoặc sai trạng thái.
+    const isLatestViewing = latest?.id === viewing.id;
+    const stateValid =
+      viewing.status === 'NEW' &&
+      isLatestViewing &&
+      ((dto.event === 'approved' && lead.status === 'NEW') ||
+        (dto.event === 'rescheduled' && lead.status === 'CONFIRMED') ||
+        (dto.event === 'reschedule_requested' && lead.status === 'NEW'));
+
+    if (!stateValid) {
+      return {
+        action: 'SKIP' as const,
+        actionId: existingAction?.id ?? null,
+        actionKey,
+        reason: !isLatestViewing
+          ? 'Buổi xem này không còn là buổi xem hiện hành'
+          : 'Lịch đã huỷ hoặc đã được xử lý ở trạng thái khác',
+      };
+    }
+
+    if (!lead.email?.trim()) {
+      return {
+        action: 'SKIP' as const,
+        actionId: existingAction?.id ?? null,
+        actionKey,
+        reason: 'Khách không có địa chỉ email',
+      };
+    }
+
+    const deliverySvc = this.deliveryActions ?? new DeliveryActionsService(this.viewingRepository.manager.connection);
+    const began = await deliverySvc.begin({
+      actionKey,
+      workflow: 'L1B',
+      actionType: dto.event.toUpperCase(),
+      entityType: 'VIEWING',
+      entityId: viewing.id,
+      leadId: lead.id,
+      executionId: dto.executionId,
+      channel: 'EMAIL',
+      recipientMasked: maskEmailAddress(lead.email) ?? undefined,
+      metadata: { event: dto.event, viewingTime: viewingTimeIso, by: dto.by ?? null },
+    });
+
+    if (began.needsFinalize) {
+      return {
+        action: 'FINALIZE_ONLY' as const,
+        actionId: began.actionId,
+        actionKey,
+        receipt: began.receipt,
+        viewingId: viewing.id,
+        viewingTime: viewingTimeIso,
+        leadId: lead.id,
+        leadName: lead.name,
+        email: lead.email,
+        propertyName: property?.name ?? null,
+        propertyAddress: property?.address ?? null,
+        manageToken: viewing.manageToken,
+      };
+    }
+
+    if (!began.proceed) {
+      return {
+        action: began.state === 'REVIEW' ? ('REVIEW' as const) : ('SKIP' as const),
+        actionId: began.actionId,
+        actionKey,
+        reason: began.reason ?? began.state,
+      };
+    }
+
+    return {
+      action: 'SEND' as const,
+      actionId: began.actionId,
+      actionKey,
+      viewingId: viewing.id,
+      viewingTime: viewingTimeIso,
+      leadId: lead.id,
+      leadName: lead.name,
+      email: lead.email,
+      phone: lead.phone,
+      propertyName: property?.name ?? null,
+      propertyAddress: property?.address ?? null,
+      manageToken: viewing.manageToken,
+    };
+  }
+
+  async l1bFinalize(viewingId: number, dto: L1bFinalizeDto) {
+    const expectedTime = new Date(dto.viewingTime);
+    if (Number.isNaN(expectedTime.getTime())) {
+      throw new BadRequestException('viewingTime không hợp lệ');
+    }
+    const viewingTimeIso = expectedTime.toISOString();
+    const actionKey = `L1B_${dto.event.toUpperCase()}:${viewingId}:${viewingTimeIso}`;
+
+    return this.viewingRepository.manager.transaction(async (em) => {
+      const viewing = await em.getRepository(Viewing).findOne({
+        where: { id: viewingId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!viewing) throw new NotFoundException(`Viewing with id ${viewingId} not found`);
+      const lead = await em.getRepository(Lead).findOne({
+        where: { id: viewing.leadId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!lead) throw new NotFoundException(`Lead with id ${viewing.leadId} not found`);
+
+      const actionRepo = em.getRepository(DeliveryAction);
+      let action = dto.actionId
+        ? await actionRepo.findOne({ where: { id: dto.actionId }, lock: { mode: 'pessimistic_write' } })
+        : await actionRepo.findOne({ where: { actionKey }, lock: { mode: 'pessimistic_write' } });
+
+      if (action) {
+        if (dto.receipt) action.receipt = dto.receipt;
+        if (action.status === 'STARTED') action.status = 'DELIVERED';
+      }
+
+      // Kiểm tra phiên bản lịch: nếu lịch đã đổi giờ hoặc bị huỷ trong lúc gửi, đưa kết quả cũ vào REVIEW để đối soát, không đè lịch mới.
+      if (viewing.status !== 'NEW' || viewing.viewingTime.getTime() !== expectedTime.getTime()) {
+        if (action) {
+          action.status = 'REVIEW';
+          action.reason = 'Buổi xem đã đổi giờ hoặc bị huỷ trong lúc gửi thư L1b; cần đối soát kết quả cũ';
+          await actionRepo.save(action);
+        }
+        return {
+          ok: false,
+          status: 'REVIEW' as const,
+          reason: 'Buổi xem đã đổi giờ hoặc bị huỷ trong lúc gửi thư L1b',
+        };
+      }
+
+      const eventRepo = em.getRepository(LeadEvent);
+      const by = dto.by?.trim() || 'nhân viên';
+      let confirmed = false;
+      let approvedEvent = false;
+      let confirmationSentEvent = false;
+
+      if (dto.event === 'approved') {
+        if (lead.status === 'NEW') {
+          const now = new Date();
+          lead.status = 'CONFIRMED';
+          lead.approvalUrl = null;
+          if (!lead.firstResponseAt) lead.firstResponseAt = now;
+          await em.getRepository(Lead).save(lead);
+          await eventRepo.save({
+            leadId: lead.id,
+            type: 'STATUS_CHANGED',
+            note: `NEW -> CONFIRMED: Nhân viên ${by} duyệt lịch xem #${viewing.id}`,
+          });
+          confirmed = true;
+        }
+        const approvedNote = `Nhân viên ${by} duyệt lịch xem (viewing=${viewing.id};time=${viewingTimeIso})`;
+        const hasApproved = await eventRepo
+          .createQueryBuilder('e')
+          .where('e.lead_id = :leadId AND e.type = :type AND e.note LIKE :pat', {
+            leadId: lead.id,
+            type: 'APPROVED',
+            pat: `%viewing=${viewing.id};time=${viewingTimeIso}%`,
+          })
+          .getExists();
+        if (!hasApproved) {
+          await eventRepo.save({ leadId: lead.id, type: 'APPROVED', note: approvedNote });
+          approvedEvent = true;
+        }
+      }
+
+      if (dto.event === 'approved' || dto.event === 'rescheduled') {
+        const confirmNote = buildViewingConfirmationNote(viewing.id, expectedTime);
+        const hasConfirmSent = await eventRepo.existsBy({
+          leadId: lead.id,
+          type: 'VIEWING_CONFIRMATION_SENT',
+          note: confirmNote,
+        });
+        if (!hasConfirmSent) {
+          await eventRepo.save({
+            leadId: lead.id,
+            type: 'VIEWING_CONFIRMATION_SENT',
+            note: confirmNote,
+          });
+          confirmationSentEvent = true;
+        }
+      }
+
+      if (dto.event === 'reschedule_requested') {
+        const reqNote = `Nhân viên ${by} yêu cầu đổi giờ (viewing=${viewing.id};time=${viewingTimeIso})`;
+        const hasReq = await eventRepo.existsBy({
+          leadId: lead.id,
+          type: 'RESCHEDULE_REQUESTED',
+          note: reqNote,
+        });
+        if (!hasReq) {
+          await eventRepo.save({ leadId: lead.id, type: 'RESCHEDULE_REQUESTED', note: reqNote });
+        }
+      }
+
+      if (action) {
+        action.status = 'COMPLETED';
+        action.reason = null;
+        action.metadata = {
+          ...action.metadata,
+          confirmed,
+          approvedEvent,
+          confirmationSentEvent,
+        };
+        await actionRepo.save(action);
+      }
+
+      return {
+        ok: true,
+        status: 'COMPLETED' as const,
+        backfilled: { confirmed, approvedEvent, confirmationSentEvent },
+      };
+    });
   }
 }

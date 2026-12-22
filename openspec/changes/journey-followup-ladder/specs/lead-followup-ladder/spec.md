@@ -113,14 +113,14 @@ For each due reminder the system SHALL ask the AI for a structured suggestion: t
 - **THEN** the sale gets a plain reminder with no suggestion and the failure is recorded
 
 ### Requirement: The customer is emailed only after the sale approves
-The system SHALL send a ladder email to the customer only when the assigned sale approves it from the reminder, and only if the customer has an email and consented to marketing messages. The sale SHALL be able to edit the draft before approving. An approval link SHALL work once, only while the lead is still open and the step is the current one.
+The system SHALL send a ladder email to the customer only when the assigned sale approves it from the reminder, and only if the customer has an email and granted dedicated L9 customer follow-up email permission for their current email address (aligned with `harden-core-n8n-workflows`; legacy marketing consent does not grant this permission). The sale SHALL be able to edit the draft before approving. An approval link SHALL work once, only while the lead is still open, the step is the current one, and the underlying REACH/QUIET basis remains valid.
 #### Scenario: Sale approves an edited draft
 - **WHEN** the sale opens the link, changes the text and approves
 - **THEN** the customer receives the edited text
 - **AND** the lead history records who approved and what was sent
 
 #### Scenario: No consent
-- **WHEN** the customer has not consented to marketing messages
+- **WHEN** the customer has not granted L9 customer follow-up email permission for their current email address (even if they had legacy marketing consent)
 - **THEN** the reminder offers no send option and the sale is told to contact the customer directly
 
 #### Scenario: Link used twice or lead closed

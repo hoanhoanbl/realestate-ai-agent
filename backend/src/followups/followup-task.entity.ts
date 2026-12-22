@@ -1,11 +1,11 @@
 import { Column, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
 export const FOLLOWUP_TYPES = ['REMINDER', 'FEEDBACK', 'WARM_NUDGE', 'STAFF_NUDGE', 'ATTENDANCE_CHECK', 'ATTENDANCE_ESCALATE', 'HOT_NUDGE', 'COLD_NURTURE', 'EXPIRE_LEAD',
-  // FE-43: bậc nhắc của luồng 9 và thư mời hẹn lại. Chưa có đường mã nào nhận các loại này (claim() vẫn chặn
-  // viewingId = 0); FE-45 làm ladder, FE-46 làm REBOOK_INVITE.
+  // FE-43: bậc nhắc của luồng 9 và thư mời hẹn lại. Các loại marketing cũ (WARM_NUDGE/HOT_NUDGE/COLD_NURTURE)
+  // chỉ giữ trong enum để đọc lịch sử, không còn được chọn hay gửi mới.
   'LADDER_REACH', 'LADDER_QUIET', 'LADDER_STALE', 'LADDER_EMAIL', 'REBOOK_INVITE'] as const;
 export type FollowupType = typeof FOLLOWUP_TYPES[number];
-export const MAUTIC_FOLLOWUPS: FollowupType[] = ['WARM_NUDGE', 'COLD_NURTURE'];
+export const LEGACY_MARKETING_FOLLOWUPS: FollowupType[] = ['WARM_NUDGE', 'HOT_NUDGE', 'COLD_NURTURE'];
 
 export const SCHEDULED_FOLLOWUPS: FollowupType[] = ['REMINDER', 'FEEDBACK', 'ATTENDANCE_CHECK', 'ATTENDANCE_ESCALATE', 'EXPIRE_LEAD', 'STAFF_NUDGE'];
 // Gợi ý của AI cho một bậc nhắc, lưu ở result.suggestion (design D5). emailDraft là null khi AI lỗi hoặc nháp bị guardrail bỏ.
@@ -14,7 +14,21 @@ export interface LadderSuggestion {
   reason: string;
   emailDraft: string | null;
 }
-export interface FollowupResult { mauticContactId?: number; suggestion?: LadderSuggestion }
+export interface DeliveryEvidence {
+  executionId?: string | null;
+  channel?: string | null;
+  recipientMasked?: string | null;
+  receipt?: string | null;
+  attemptedAt?: string | null;
+  resolutionNote?: string | null;
+  resolvedBy?: string | null;
+  resolvedAt?: string | null;
+}
+export interface FollowupResult {
+  mauticContactId?: number;
+  suggestion?: LadderSuggestion;
+  delivery?: DeliveryEvidence;
+}
 export type TaskState = 'CLAIMED' | 'ACTION_STARTED' | 'ACTION_DONE' | 'COMPLETED' | 'FAILED' | 'REVIEW';
 
 @Entity('followup_tasks')

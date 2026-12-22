@@ -82,9 +82,10 @@ Các webhook khác backend gọi sang n8n (cùng header `X-Webhook-Secret`):
 |---|---|---|
 | `viewing-admin-action` | [1b](luong/luong-1b-chot-lich-thu-cong.md) | Duyệt, đổi giờ hoặc yêu cầu hẹn lại: `{event: approved \| rescheduled \| reschedule_requested, leadId, viewingId?, by}` |
 | `contract-requested` | [3](luong/luong-3-hop-dong.md) | Nhân viên lập hợp đồng: `{contractId}` |
-| `feedback-submitted` | [5](luong/luong-5-cam-nhan.md) | Khách gửi cảm nhận: `{feedbackId, leadId}` |
+| `feedback-submitted` | [5](luong/luong-5-cam-nhan.md) | Khách gửi cảm nhận (qua outbox bền vững): `{eventId, feedbackId, leadId}` |
 | `report-requested` | [4](luong/luong-4-bao-cao.md) | Quản lý bấm "Tạo báo cáo ngay" |
-| `lead-changed` | [7](luong/luong-7-dong-bo-mautic.md) | Lead đổi kết quả AI hoặc trạng thái: `{leadId}` |
+
+> **Lưu ý (`harden-core-n8n-workflows`):** Webhook `lead-changed` (L7) và các endpoint riêng của Mautic (`GET /leads/:id/mautic-context`, `GET /leads/by-mautic/:mauticId`, `PUT /leads/:id/mautic`) đã được gỡ bỏ hoàn toàn. Các cột lịch sử (`consent_marketing`, `mautic_contact_id`, `mautic_points`) chỉ được giữ lại trong database để không mất dữ liệu cũ.
 
 ## 2. n8n → Backend (callback)
 
@@ -143,6 +144,7 @@ Chung cho mọi callback:
 
 - `status`: `CONSULTING` | `NEW` | `CONFIRMED` | `VIEWED` | `DEPOSIT` | `SIGNED` | `LOST`. Giá trị khác: `400`.
 - `note`: tùy chọn.
+- FE-44 (đã triển khai local, chưa merge): khi đóng `LOST`, nhận `lostReason?` và chỉ chấp nhận `MANUAL_LOST_REASONS`; bỏ trống là `OTHER`. `STALE`, `NO_SHOW`, `EXPIRED`, `CUSTOMER_CANCELLED`, mã cũ `NOT_INTERESTED` và giá trị lạ trả `400` trước khi đổi lead/lịch. Các đường xử lý hệ thống tự ghi lý do của chúng trong transaction riêng.
 - Backend lưu `leads.status` và **tự ghi** một dòng `lead_events` với `type = STATUS_CHANGED`, `note = "<cũ> -> <mới>: <note>"`.
 - Nếu trạng thái mới **trùng** trạng thái cũ: không đổi gì, không ghi `STATUS_CHANGED`, vẫn trả `200`.
 - Lead đang `DEPOSIT` không chuyển thẳng sang `LOST` được: trả `400` (BF-06). Quản lý phải từ chối hợp đồng trước, lead tự về `VIEWED`. Áp dụng cả cho `PUT /api/leads/{leadId}/admin-status` của web admin.
@@ -307,6 +309,8 @@ Quy tắc nghiệp vụ: [nghiep-vu/00-tiep-nhan.md](nghiep-vu/00-tiep-nhan.md).
 | GET | `/api/leads/lookup?phone=` | JWT | Tra khách theo số điện thoại; trả `{lead}` (`null` nếu chưa có) |
 | PUT | `/api/leads/{id}/assignee` | Quản lý | `{assignedUserId, note?}`: chuyển khách sang sale khác |
 | POST | `/api/leads/{id}/notes` | JWT | `{note}`: ghi chú kết quả liên hệ vào dòng thời gian |
+| POST | `/api/leads/{id}/contacted` | JWT, người phụ trách hoặc quản lý | FE-44 local: body rỗng, trả lead có `contactedAt`; lặp lại giữ mốc và không thêm `CONTACTED` lần nữa |
+| POST | `/api/leads/{id}/contact-attempts` | JWT, người phụ trách hoặc quản lý | FE-44 local: `{result: NO_ANSWER \| BUSY \| CALL_BACK \| WRONG_NUMBER}`; trả lead, ghi `CONTACT_ATTEMPTED`, không đặt `contactedAt` |
 | POST | `/api/leads/{id}/approve` | JWT | Duyệt lịch từ web admin (gọi luồng 1b) |
 | PUT | `/api/leads/{id}/admin-status` | JWT | Đổi trạng thái từ web admin; cùng quy tắc mục 2.3 |
 | GET | `/api/users` | Quản lý | Danh sách tài khoản |
@@ -316,6 +320,8 @@ Quy tắc nghiệp vụ: [nghiep-vu/00-tiep-nhan.md](nghiep-vu/00-tiep-nhan.md).
 | PUT | `/api/users/{id}/routing` | JWT | `{acceptingLeads?, telegramChatId?}`; chỉ sửa được của mình, quản lý sửa được của người khác (FE-39) |
 | POST | `/api/users/me/push-token` | JWT | Lưu push token của app (trả `200`) |
 | DELETE | `/api/users/me/push-token` | JWT | Xoá push token (trả `200`) |
+
+**Ghi nhận liên hệ FE-44 (local, chưa merge):** hai route mới trả `201`; thiếu JWT `401`, sale khác người phụ trách `403`, lead không tồn tại `404`, kết quả không hợp lệ hoặc lead `LOST`/`SIGNED` trả `400`. Actor và thời điểm lấy ở server, không nhận từ body. Cả hai ghi `firstResponseAt` khi đang trống. Khoá dòng lead và lưu mốc/event trong cùng transaction. Điểm danh `ATTENDED` tự ghi mốc liên hệ nếu chưa có, cùng transaction đổi trạng thái buổi xem; `NO_SHOW` không đánh dấu đã liên hệ. `admin-status` dùng trường `reason`, cũng chỉ chấp nhận sáu lý do thủ công như `lostReason` của `PUT status`; lịch đang mở được huỷ trong cùng transaction khi đóng lead, và giữ chặn `DEPOSIT -> LOST`.
 
 ### 3.6. Hợp đồng đặt cọc (luồng 3)
 
@@ -391,7 +397,7 @@ Trạng thái căn (`properties.status`): `AVAILABLE` (mở bán), `RESERVED` (�
 - `SOLD` chỉ đặt được khi căn đang `RESERVED` và hợp đồng đã `SIGNED`; sai thì `400` `Chỉ đánh dấu "đã bán" được khi căn đang giữ cọc và hợp đồng đã ký`. Thành công thì ghi sự kiện `PROPERTY_SOLD` cho lead của hợp đồng.
 - Những lịch xem đã đặt trước khi căn thành `RESERVED` vẫn giữ nguyên; nhân viên gọi báo khách.
 
-### 3.10. Link duyệt thư của luồng 9 (FE-45, FE-56) **[Sắp làm]**
+### 3.10. Link duyệt thư của luồng 9 (FE-45, FE-56) **[Đã triển khai local, chưa phát hành]**
 
 Chốt ở DC-16 để trang `/duyet-thu/<mã>` (FE-56) làm song song với backend (FE-45, việc 4.4). Quy tắc nghiệp vụ: [lead follow-up mục 4.3](nghiep-vu/03-lead-follow-up.md); thiết kế: change `journey-followup-ladder`, design D5.
 
@@ -401,7 +407,7 @@ Chốt ở DC-16 để trang `/duyet-thu/<mã>` (FE-56) làm song song với bac
 | GET | `/api/followups/ladder-links/{token}` | Công khai (token có chữ ký) | Tóm tắt, không đổi gì (bảng dưới). Token sai: 404 |
 | POST | `/api/followups/ladder-links/{token}/confirm` | Công khai (token có chữ ký) | Body `{decision: "SEND" \| "SKIP", text?}`. Trả `{ok, decision, already?}` |
 
-Token là `base64url({t: taskId}).HMAC-SHA256(WEBHOOK_SECRET)`, giống link của FE-35 (mục 3.2). Token không chứa hành động: một link, hai nút trên trang.
+Token là `base64url({t: taskId, p: "ladder-email-approval", exp: unixSeconds}).HMAC-SHA256(LADDER_LINK_SECRET)`. Khóa backend riêng ngẫu nhiên ít nhất 32 byte và phải khác WEBHOOK_SECRET; không fallback sang khóa webhook. Link có hạn 7 ngày từ lúc cấp; hết hạn/sai chữ ký/sai purpose trả 404, không cho xem hay confirm. Token không chứa hành động: một link, hai nút trên trang. Token cũ định dạng `{t}`/ký bằng WEBHOOK_SECRET bị vô hiệu; cấp lại qua endpoint secret nếu cần. FE-56 dùng token như chuỗi opaque nên không đổi helper web.
 
 **Tóm tắt trả về** (`GET`):
 
@@ -431,7 +437,7 @@ Token là `base64url({t: taskId}).HMAC-SHA256(WEBHOOK_SECRET)`, giống link c�
 | `kind`, `step` | `REACH` kèm `step` 1, 3 hoặc 7; `QUIET` thì `step` là `null` |
 | `propertyName` | Căn của buổi xem gần nhất, `null` nếu khách chưa đặt lịch |
 | `suggestion` | `action` là `CALL`, `SEND_EMAIL`, `OFFER_VIEWING` hoặc `WAIT`. `emailDraft` là `null` khi AI lỗi hoặc nháp bị guardrail bỏ |
-| `canSend` | `true` khi `state = OPEN` và `refusal = null`. `false` thì trang chỉ hiện gợi ý và nút "Bỏ qua" |
+| `canSend` | `true` khi `state = OPEN`, `refusal = null` và action khác `WAIT`. `false` thì trang chỉ hiện gợi ý và nút "Bỏ qua" |
 
 Không trả số điện thoại, email của khách hay token việc.
 
@@ -444,7 +450,24 @@ Không trả số điện thoại, email của khách hay token việc.
 | Bấm lại sau khi đã gửi hoặc đã bỏ qua, kể cả hai tab cùng lúc | `{ok: true, decision, already: true}`; không gửi thêm thư |
 | `text` rỗng sau khi bỏ khoảng trắng, hoặc dài quá 1500 ký tự (chỉ xét với `SEND`) | 400 |
 | Lead đã đóng, đã có việc nhắc mới hơn, khách chưa đồng ý nhận tin, khách không có email | 400 kèm lý do, cùng mã với `state`/`refusal` ở trên |
-| Gọi n8n lỗi | 502. Trang báo "Chưa gửi được, thử lại sau". Khoá `LADDER_EMAIL:{taskId}` bảo đảm bấm lại không gửi trùng; cách thử lại do FE-45 chốt |
+| Gọi n8n lỗi | 502. Trang báo "Chưa gửi được, thử lại sau". Preview còn OPEN để thử dispatch lại cùng LADDER_EMAIL, giữ nội dung đã duyệt lần đầu. Worker định kỳ khôi phục thư chưa bắt đầu; gửi ngoài không rõ thành công vào REVIEW, không tự gửi trùng |
+
+Link cũng hết hiệu lực khi đổi sale/phiên nhận khách hoặc lead sang DEPOSIT. SEND với action WAIT trả 400. SKIP không đòi consent hay email vì không gửi gì. Preview có `Cache-Control: no-store`, chỉ SELECT và không lấy khóa ghi; confirm/claim/start vẫn đọc lại có khóa trước thay đổi dữ liệu hoặc cho gửi.
+
+Sau lỗi dispatch, sale có thể SKIP nếu worker chưa nhận thư: email task được đóng với `result.cancelled=true`, không gửi hoặc ghi log gửi thư. SKIP và claim dùng cùng khóa lead; nếu worker đã nhận/gửi hoặc đang REVIEW thì trả quyết định SEND đã xử lý, không báo huỷ thành công. Preview kiểm cả checkpoint thư để tránh hiện OPEN khi phản hồi webhook bị mất. Email/điện thoại được ẩn cả trong reason/emailDraft của phản hồi public, kể cả thông tin cũ trong gợi ý; context secret của worker giữ recipient thật.
+
+Với LADDER_EMAIL, `POST /api/followups/{id}/start` trả `{allowed:true,delivery:{email,text}}` sau khi kiểm lại điều kiện và đọc recipient/nội dung dưới khóa lead. Worker chỉ dùng `delivery` này để dựng thư, không dùng email từ context đọc trước đó. Đây là mốc chốt dữ liệu trước bước gửi ngoài, không phải cam kết hủy được thư sau khi start đã cho phép. Suggestion phải là một object; array (kể cả array rỗng) bị từ chối 400 trước khi lưu.
+
+**API worker FE-45** (đều Header Secret, chưa phát hành):
+
+| Method | Route | Body/kết quả |
+|---|---|---|
+| GET | `/api/followups/ladder-due` | Tối đa 50 `{leadId,kind,step,anchor,assigneeId,taskId?}`; REACH/QUIET/STALE; có cả checkpoint cần hoàn tất/khôi phục |
+| GET | `/api/followups/ladder-email-due` | Tối đa 50 `{taskId,leadId,ladderTaskId,viewingTime}` để khôi phục thư được duyệt; start vẫn kiểm điều kiện |
+| POST | `/api/followups/{id}/ladder-context` | `{token}` của worker; ngữ cảnh lead, 12 sự kiện cuối, tên sale/căn; với LADDER_EMAIL trả text đã duyệt |
+| POST | `/api/followups/{id}/ladder-suggestion` | `{token,suggestion:{action,reason,emailDraft}}`; chỉ sửa trong lease CLAIMED/ACTION_STARTED; WAIT luôn lưu nháp null |
+
+Ladder dùng lifecycle claim/start/action-done/complete/fail/resolve hiện có. Claim: `viewingId=0`, `viewingTime=anchor`, `type=LADDER_REACH/QUIET/STALE`, `step=1/3/7` chỉ cho REACH. LADDER_EMAIL cần `ladderTaskId` (task cha); backend chỉ cho claim email đã được confirm tạo trước. action-done giữ suggestion. STALE đóng lead trong claim cùng transaction với sự kiện; ACTION_STARTED hết lease sang REVIEW để người vận hành đối chiếu trước resolve.
 
 `text` là chữ thường (không HTML); web và thư đều escape khi hiển thị.
 
@@ -529,6 +552,33 @@ Danh sách trả `id,feedbackId,leadId,viewingId,version,status,dueAt,completedA
 
 Thông báo NEW chỉ cho phiên bản đầu trước hạn; REMIND từ hạn tới mốc escalateAt; ESCALATE sau thêm 2 giờ làm việc. Mỗi `(workId,version,kind,assigneeId)` chỉ một checkpoint. STARTED có lease 30 phút; hết lease giữ REVIEW, không nhận lại để gửi. Finish lặp lại sau SENT trả ok; token sai trả 409. Khi khách được đóng/ký, việc dừng và các lần gửi chưa bắt đầu bị chặn. Thông báo đã bắt đầu giao dịch ngoài trước thao tác đóng/chuyển sale có thể đang trên đường giao, không thể thu hồi bằng DB.
 
+## 9. Củng cố 12 workflow lõi (`harden-core-n8n-workflows`)
+
+Các endpoint bổ sung phục vụ quyền nhận thư L9, việc đổi giờ, dấu kết quả gửi & đối soát, outbox L5 và phễu L4:
+
+| Method | Đường dẫn | Quyền | Hợp đồng tóm tắt |
+|---|---|---|---|
+| POST | `/api/viewings/manage/{token}/care-email-consent` | Công khai (token lịch) | `{granted: boolean}`; khách tự cấp hoặc rút quyền nhận thư chăm sóc L9 gắn với địa chỉ email hiện tại của hồ sơ (mặc định tắt, tách biệt `consent_marketing`) |
+| GET | `/api/viewings/reschedule-tasks` | JWT | Danh sách việc xử lý yêu cầu đổi giờ (`status=OPEN\|RESOLVED\|ALL`), sale chỉ thấy việc của khách mình phụ trách |
+| POST | `/api/viewings/{id}/reschedule-task/resolve` | JWT | `{note}`; đóng việc đổi giờ đang mở sau khi sale xử lý; L2 tiếp tục xét nhắc lịch hiện hành |
+| POST | `/api/viewings/{id}/l1b-prepare` | Secret | `{event, executionId}`; kiểm tra dấu gửi theo buổi & giờ hẹn, trả `{shouldSend, actionKey, reason?}` |
+| POST | `/api/viewings/{id}/l1b-finalize` | Secret | `{event, outcome, executionId, receipt?, reason?}`; cập nhật `delivery_actions` và bù `CONFIRMED`, `APPROVED`, `VIEWING_CONFIRMATION_SENT` còn thiếu |
+| GET | `/api/contracts/{id}/l3-state` | Secret | Đọc trạng thái hiện tại của hợp đồng trước khi L3 nhắc ký hoặc đóng hết hạn (`{status, canRemind, canExpire, tokenExpired, ...}`) |
+| POST | `/api/feedback/{id}/l5-ack` | Secret | `{eventId, executionId}`; xác nhận n8n L5 đã tiếp nhận sự kiện từ `feedback_outbox_events` |
+| POST | `/api/feedback/{id}/l5-complete` | Secret | `{eventId, executionId}`; đánh dấu outbox L5 hoàn tất |
+| POST | `/api/feedback/outbox/process` | Secret | Chủ động chạy bộ phát lại các sự kiện phản hồi đang chờ (`PENDING`/`FAILED`) |
+| POST | `/api/delivery-actions/begin` | Secret | Giữ khóa hành động gửi duy nhất theo `actionKey` (trả `{proceed, needsFinalize, state, actionId, receipt?}`) |
+| POST | `/api/delivery-actions/{id}/delivered` | Secret | Ghi nhận nhà cung cấp đã tiếp nhận (kèm `receipt`) trước khi cập nhật DB phụ |
+| POST | `/api/delivery-actions/{id}/complete` | Secret | Hoàn tất hành động gửi (kèm `receipt`) |
+| POST | `/api/delivery-actions/{id}/fail` | Secret | Ghi kết quả lỗi `BEFORE_SEND` (cho phép thử lại) hoặc `AFTER_SEND` (đưa sang `REVIEW` để đối soát) |
+| GET | `/api/delivery-actions/review` | Quản lý (JWT) | Danh sách hành động cần đối soát (`REVIEW` hoặc `STARTED` quá hạn) |
+| POST | `/api/delivery-actions/review/{id}/resolve` | Quản lý (JWT) | `{resolution, receipt?, note}`; đối soát thủ công trước khi thử lại hay rollback |
+| GET | `/api/followups/review` | Quản lý (JWT) | Danh sách tác vụ `followup_tasks` ở trạng thái `REVIEW` (kèm biên nhận và thông tin đối soát) |
+| POST | `/api/followups/review/{id}/resolve` | Quản lý (JWT) | `{resolution: 'delivered' \| 'not-delivered', note?}`; đối soát tác vụ L2/L9 |
+| POST | `/api/reports/funnel-metrics` | Secret | `{periodStart, periodEnd}`; trả chỉ số L4 `version: 2` tách sản lượng trong kỳ (`activity`), tỷ lệ chuyển đổi cùng nhóm 7 ngày (`cohort`: `READY`/`NO_DATA`/`INCOMPLETE_WINDOW`) và 3 mốc hợp đồng (lập, ký, xác nhận thực thu cọc theo `deposit_received_at`) |
+
+Các event mới trên `lead_events`: `CARE_EMAIL_CONSENT_GRANTED`, `CARE_EMAIL_CONSENT_REVOKED`, `LADDER_BLOCKED`, `RESCHEDULE_TASK_RESOLVED`.
+
 ## Lịch sử thay đổi
 
 | Ngày | Ai sửa | Nội dung |
@@ -549,3 +599,4 @@ Thông báo NEW chỉ cho phiên bản đầu trước hạn; REMIND từ hạn 
 | 18/11/2026 | Hoàng (Hậu duyệt) | DC-16: thêm mục 3.10, hình dạng API link duyệt thư của luồng 9 (chưa có code, FE-45 làm backend, FE-56 làm trang) |
 | 20/11/2026 | Hoàng | FE-49: thêm `POST /api/contracts/{id}/archive` (luồng 3, secret) và `POST /api/contracts/{id}/archive-retry` (quản lý) |
 | 20/11/2026 | Hoàng | FE-48: `POST /api/contracts` nhận `agreedPrice?`; `GET /api/contracts/{id}` thêm `agreedPrice`, khối `archive` và bỏ đường dẫn file; `GET /api/sign/{token}` thêm `agreedPrice`; thêm `GET /api/contracts/{id}/signed-file`; `Content-Disposition` và `X-Archive-Verified` được expose cho CORS |
+| 21/12/2026 | Nhóm phát triển | `harden-core-n8n-workflows`: thêm mục 9 (quyền nhận thư L9, `viewing_reschedule_tasks`, `delivery_actions`, `feedback_outbox_events`, `l1b-prepare/finalize`, `contracts/:id/l3-state`, `reports/funnel-metrics`) và gỡ toàn bộ endpoint/webhook Mautic |

@@ -16,6 +16,10 @@ const MAILS = ['Email xác nhận đã ký', 'Email báo đã ký'];
 const CHECK = 'Báo lỗi lưu trữ?';
 const STOP = 'Dừng vì lưu lỗi';
 const SIGNED_IFS = ['Đã ký lần 1?', 'Đã ký lần 2?'];
+// Chống gửi lặp (harden-core-n8n-workflows): ghi dấu trước hai thư, hoàn tất sau thư cuối.
+const BEGIN = 'Ghi dấu xác nhận ký L3';
+const GUARD = 'Chưa gửi xác nhận ký?';
+const DONE = 'Hoàn tất xác nhận ký L3';
 
 // Cạnh của đồ thị: tên node -> các node đứng ngay sau (mọi đầu ra)
 const next = (name) =>
@@ -48,7 +52,10 @@ assert.equal(save.onError, 'continueRegularOutput', 'Lưu lỗi thì luồng v�
 for (const ifName of SIGNED_IFS) {
   assert.deepEqual(outputTargets(ifName, 0), [SAVE], `${ifName} (đã ký) phải đi vào "${SAVE}"`);
 }
-assert.deepEqual(outputTargets(SAVE, 0), [MAILS[0]], `"${SAVE}" phải nối tới "${MAILS[0]}"`);
+assert.deepEqual(outputTargets(SAVE, 0), [BEGIN], `"${SAVE}" phải nối tới "${BEGIN}"`);
+assert.deepEqual(outputTargets(BEGIN, 0), [GUARD]);
+assert.deepEqual(outputTargets(GUARD, 0), [MAILS[0]], 'Chưa gửi thì mới gửi thư xác nhận');
+assert.deepEqual(outputTargets(GUARD, 1), [CHECK], 'Đã gửi rồi vẫn phải báo nếu lưu lỗi');
 const signedStarts = SIGNED_IFS.flatMap((n) => outputTargets(n, 0));
 const withoutSave = reach(signedStarts, SAVE);
 for (const mail of MAILS) {
@@ -60,7 +67,8 @@ for (const mail of MAILS) assert(withSave.has(mail), `"${mail}" không còn đư
 
 // 3. Thứ tự thư: xác nhận rồi báo sale, sau đó mới kiểm lỗi lưu
 assert.deepEqual(outputTargets(MAILS[0], 0), [MAILS[1]]);
-assert.deepEqual(outputTargets(MAILS[1], 0), [CHECK]);
+assert.deepEqual(outputTargets(MAILS[1], 0), [DONE]);
+assert.deepEqual(outputTargets(DONE, 0), [CHECK]);
 
 // 4. Kiểm lỗi lưu: lưu hỏng thì dừng ở trạng thái lỗi (Stop and Error), lưu tốt thì kết thúc
 assert.deepEqual(outputTargets(CHECK, 0), [STOP], 'Lưu lỗi phải tới node dừng vì lỗi');

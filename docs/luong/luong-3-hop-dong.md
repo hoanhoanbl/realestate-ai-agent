@@ -1,6 +1,6 @@
 # Luồng 3: Hợp đồng đặt cọc
 
-File: `n8n-workflows/luong-3-hop-dong.json` (37 node, không tính ghi chú; id `luong3Realestat0`).
+File: `n8n-workflows/luong-3-hop-dong.json` (43 node, không tính ghi chú; id `luong3Realestat0`).
 Kích hoạt: `POST /webhook/contract-requested`, có header `X-Webhook-Secret` (credential Header Auth). Body chỉ có `{ "contractId": <số> }`.
 
 Khung chung của các tài liệu luồng: [README.md](README.md).
@@ -52,7 +52,7 @@ Backend gọi webhook (contractId)
       |                                          |                       |
       |                                        đã ký              Đã ký lần 2? -- chưa --> Đánh dấu hết hạn ký
       v                                          v                       |                  -> Email báo hết hạn ký
-[7 Lưu và xác nhận] Lưu bản đã ký -> Email xác nhận đã ký -> Email báo đã ký
+[7 Lưu và xác nhận] Lưu bản đã ký -> Ghi dấu xác nhận ký -> Email xác nhận đã ký -> Email báo đã ký -> Hoàn tất xác nhận ký
       ^ (đã ký lần 1 hoặc lần 2)                   |
       +----------------------------------   Báo lỗi lưu trữ? -- lỗi --> Dừng vì lưu lỗi
 ```
@@ -82,7 +82,7 @@ Backend gọi webhook (contractId)
 `Chờ khách ký` chờ 48 giờ. Chưa ký thì `Email nhắc ký`, rồi `Chờ khách ký lần 2` chờ thêm 5 ngày. Vẫn chưa ký thì `Đánh dấu hết hạn ký` (`PUT .../expired`) và `Email báo hết hạn ký` cho nhân viên.
 
 **7. Lưu bản đã ký, xác nhận, hết hạn.**
-Khách ký trong lúc chờ (lần 1 hoặc lần 2) thì `Lưu bản đã ký` (`POST /api/contracts/:id/archive`) chạy **trước**, rồi `Email xác nhận đã ký` gửi khách và `Email báo đã ký` gửi nhân viên, kèm số tiền cọc. Lưu trước để lỗi SMTP không làm hợp đồng đã ký không bao giờ được lưu.
+Khách ký trong lúc chờ (lần 1 hoặc lần 2) thì `Lưu bản đã ký` (`POST /api/contracts/:id/archive`) chạy **trước**. Sau đó `Ghi dấu xác nhận ký L3` hỏi backend (`delivery-actions`) để không gửi lặp; nếu chưa gửi thì `Email xác nhận đã ký` gửi khách và `Email báo đã ký` gửi nhân viên, kèm số tiền cọc, rồi `Hoàn tất xác nhận ký L3` ghi kết quả gửi. Lưu trước để lỗi SMTP không làm hợp đồng đã ký không bao giờ được lưu.
 
 `Lưu bản đã ký` thử 3 lần cách 5 giây và đặt `onError: continueRegularOutput`: lưu lỗi cả 3 lần thì luồng vẫn đi tiếp để khách và nhân viên nhận thư. Cuối nhánh, `Báo lỗi lưu trữ?` kiểm kết quả lưu; lỗi thì `Dừng vì lưu lỗi` kết thúc lần chạy ở trạng thái lỗi để Error workflow báo quản lý. Hợp đồng vẫn "Đã ký"; quản lý bấm "Lưu lại bản đã ký" ở trang chi tiết hợp đồng. Hai email sau ký không bật tiếp tục khi lỗi, nên lỗi SMTP vẫn làm lần chạy thất bại (file đã lưu từ trước). Kiểm thứ tự bằng `node scripts/check-contract-archive-order.cjs`.
 
@@ -95,6 +95,8 @@ Khách ký trong lúc chờ (lần 1 hoặc lần 2) thì `Lưu bản đã ký` 
 | Luồng 3 → backend | `PUT /api/contracts/:id/draft` | Lưu bản nháp và `resumeUrl` |
 | Luồng 3 → backend | `POST /api/contracts/:id/issue-token` | Phát link ký sau khi duyệt |
 | Luồng 3 → backend | `POST /api/contracts/:id/archive` | Lưu bản đã ký thành PDF, ngay sau khi khách ký (FE-49) |
+| Luồng 3 → backend | `GET /api/contracts/:id/l3-state` | Đọc lại hợp đồng sau khi chờ, trước khi nhắc ký hoặc đóng hết hạn |
+| Luồng 3 → backend | `POST /api/delivery-actions/begin`, `/:id/complete` | Chống gửi lặp thư sau ký |
 | Luồng 3 → backend | `PUT /api/contracts/:id/rejected` | Quản lý từ chối |
 | Luồng 3 → backend | `PUT /api/contracts/:id/expired` | Quá hạn duyệt hoặc hết hạn ký |
 | Backend → luồng 3 | Gọi `resumeUrl` kèm `action` | Quản lý duyệt hoặc từ chối trên web admin (`approve`, `reject`); khách ký xong (`signed`) |

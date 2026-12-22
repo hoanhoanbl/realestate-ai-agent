@@ -6,14 +6,16 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { ViewingsController } from './viewings.controller';
 import { ViewingsService } from './viewings.service';
 import { Viewing } from './entities/viewing.entity';
+import { ViewingRescheduleTask } from './entities/viewing-reschedule-task.entity';
 import { Lead } from '../leads/entities/lead.entity';
 import { Property } from '../properties/entities/property.entity';
+import { User } from '../users/entities/user.entity';
 import { ChatLogsModule } from '../chat-logs/chat-logs.module';
 import { LeadsModule } from '../leads/leads.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Viewing, Lead, Property]),
+    TypeOrmModule.forFeature([Viewing, ViewingRescheduleTask, Lead, Property, User]),
     HttpModule,
     LeadsModule,
     ChatLogsModule,

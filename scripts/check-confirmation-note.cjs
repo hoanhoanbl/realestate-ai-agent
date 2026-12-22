@@ -12,11 +12,17 @@ const next = (from) => (flow.connections[from]?.main ?? []).map((group) => group
 
 const EVENT_NODES = ['Ghi log VIEWING_CONFIRMATION_SENT', 'Ghi log VIEWING_CONFIRMATION_SENT (đổi giờ)'];
 
-// ---- Cấu trúc: sự kiện ghi ngay SAU thư thành công, không chặn chốt lịch
-assert.deepEqual(next('Email chốt lịch'), [[EVENT_NODES[0]]], 'Thư chốt lịch phải nối tới node ghi sự kiện');
+// ---- Cấu trúc: sự kiện ghi ngay SAU thư thành công, có nhánh bù trạng thái và nhánh đối soát lỗi gửi L1b
+assert.deepEqual(next('Email chốt lịch')[0], [EVENT_NODES[0]], 'Thư chốt lịch phải nối tới node ghi sự kiện');
+assert.deepEqual(next('Email chốt lịch')[1], ['Ghi lỗi gửi L1b'], 'Lỗi SMTP của thư chốt lịch phải ghi lỗi đối soát REVIEW');
 assert.deepEqual(next(EVENT_NODES[0]), [['Cập nhật CONFIRMED']], 'Ghi sự kiện xong mới cập nhật CONFIRMED');
-assert.deepEqual(next('Email báo giờ mới'), [[EVENT_NODES[1]]], 'Thư báo giờ mới phải nối tới node ghi sự kiện');
-assert.equal(next(EVENT_NODES[1]).flat().length, 0, 'Node ghi sự kiện của nhánh đổi giờ là bước cuối');
+assert.deepEqual(next('Ghi log APPROVED'), [['Hoàn tất L1b']], 'Sau APPROVED phải hoàn tất L1b');
+assert.deepEqual(next('Email báo giờ mới')[0], [EVENT_NODES[1]], 'Thư báo giờ mới phải nối tới node ghi sự kiện');
+assert.deepEqual(next('Email báo giờ mới')[1], ['Ghi lỗi gửi L1b'], 'Lỗi SMTP của thư báo giờ mới phải ghi lỗi đối soát REVIEW');
+assert.deepEqual(next(EVENT_NODES[1]), [['Hoàn tất L1b']], 'Node ghi sự kiện của nhánh đổi giờ phải nối tới Hoàn tất L1b');
+assert(get('Chuẩn bị gửi L1b'), 'Thiếu node Chuẩn bị gửi L1b');
+assert(get('Chỉ cần bù L1b?'), 'Thiếu node Chỉ cần bù L1b?');
+assert(get('Hoàn tất L1b'), 'Thiếu node Hoàn tất L1b');
 for (const name of EVENT_NODES) {
   const n = get(name);
   assert(n, `Thiếu node ${name}`);

@@ -103,7 +103,8 @@ const databaseUrl = process.env.FE33_TEST_DATABASE_URL;
   const events = (type = 'CONTRACT_ARCHIVED') =>
     db.query(`SELECT note FROM lead_events WHERE lead_id = 1 AND type = $1 ORDER BY id`, [type]);
   const files = () => fs.readdir(dir);
-  const sha256sum = (file: string) => execFileSync('sha256sum', [file]).toString().split(' ')[0];
+  // Trên Windows, GNU sha256sum thêm dấu \ trước mã băm khi đường dẫn có dấu \.
+  const sha256sum = (file: string) => execFileSync('sha256sum', [file]).toString().split(' ')[0].replace(/^\\/, '');
 
   describe('ContractArchiveService.store', () => {
     it('lưu lần đầu: có file HD-0001.pdf, mã băm khớp sha256sum, ba cột và một sự kiện CONTRACT_ARCHIVED', async () => {
@@ -116,7 +117,8 @@ const databaseUrl = process.env.FE33_TEST_DATABASE_URL;
       expect(await fs.readFile(onDisk)).toEqual(data);
       expect(res.sha256).toBe(sha256sum(onDisk));
       expect(res.sha256).toMatch(/^[0-9a-f]{64}$/);
-      expect(statSync(onDisk).mode & 0o777).toBe(0o440);
+      // Windows chỉ có cờ chỉ-đọc nên báo 0444 thay vì 0440.
+      expect(statSync(onDisk).mode & 0o777).toBe(process.platform === 'win32' ? 0o444 : 0o440);
       const r = await row(id);
       expect(r).toMatchObject({ path: 'HD-0001.pdf', sha: res.sha256, status: 'SIGNED' });
       expect(r.storedAt).toBeInstanceOf(Date);

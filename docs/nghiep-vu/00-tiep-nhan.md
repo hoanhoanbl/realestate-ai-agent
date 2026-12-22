@@ -4,7 +4,7 @@ Phần nền cho cả 4 vế của đề tài: khách vào hệ thống từ đ�
 
 Thuộc hành trình: **giai đoạn 1 (thu lead)**, **2 (chạm đầu tiên)** và phần máy của **4 (sàng lọc)**. Bản đồ hành trình và cách đọc nhãn: [vai-tro-va-trang-thai.md](vai-tro-va-trang-thai.md) mục 1. Giai đoạn tiếp theo: [01-visits.md](01-visits.md) (hẹn xem) hoặc [03-lead-follow-up.md](03-lead-follow-up.md) (khách chưa liên hệ được).
 
-Cập nhật lần cuối: 18/11/2026.
+Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
 
 ## Tóm tắt các giai đoạn
 
@@ -49,7 +49,7 @@ Cập nhật lần cuối: 18/11/2026.
 Không làm:
 
 - Form "nhờ tư vấn" chung trên web khách: khách chưa chọn được căn thì hỏi bot Telegram.
-- Form đăng ký nhận tin của Mautic (FE-21, **[Mở rộng]**): chỉ tạo contact Mautic, **không** tạo lead.
+- Toàn bộ form đăng ký nhận tin / tracking Mautic đã gỡ bỏ khỏi hệ thống; chỉ giữ các kênh tiếp nhận lõi trên và không thu thập đồng ý marketing khi nhập khách thủ công hay qua bot.
 - Zalo OA, Facebook, các sàn rao vặt **[Làm sau]**: khi làm, các kênh này dùng chung cửa vào như ba kênh trên.
 
 ### 1.1. Nhân viên nhập tay

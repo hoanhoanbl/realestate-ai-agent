@@ -23,7 +23,7 @@ interface FormState {
   // ISO UTC của khung giờ đã chọn (ViewingSlot.start)
   viewingTime: string;
   consentData: boolean;
-  consentMarketing: boolean;
+  careEmailConsent: boolean;
 }
 
 const EMPTY_FORM: FormState = {
@@ -34,7 +34,7 @@ const EMPTY_FORM: FormState = {
   needs: "",
   viewingTime: "",
   consentData: false,
-  consentMarketing: false,
+  careEmailConsent: false,
 };
 
 const INPUT =
@@ -126,7 +126,7 @@ export default function BookingForm({ property }: { property: Property }) {
         propertyId: property.id,
         viewingTime: form.viewingTime,
         source: utmSource,
-        consentMarketing: form.consentMarketing,
+        careEmailConsent: form.careEmailConsent,
         website: website || undefined,
       });
       setCreated(result.lead);
@@ -358,21 +358,20 @@ export default function BookingForm({ property }: { property: Property }) {
 
         <div className="flex items-start gap-2.5 border-t border-slate-200/60 pt-2.5">
           <input
-            id="consentMarketing"
+            id="careEmailConsent"
             type="checkbox"
-            checked={form.consentMarketing}
-            onChange={(e) => update("consentMarketing", e.target.checked)}
+            checked={form.careEmailConsent}
+            onChange={(e) => update("careEmailConsent", e.target.checked)}
             className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
           />
           <label
-            htmlFor="consentMarketing"
+            htmlFor="careEmailConsent"
             className="cursor-pointer select-none leading-relaxed text-slate-600"
           >
             <span className="font-medium text-slate-800">
-              Nhận thông tin thị trường (tuỳ chọn)
+              Nhận email chăm sóc hồ sơ từ nhân viên phụ trách (tuỳ chọn)
             </span>
-            : Tôi đồng ý nhận email bản tin, cập nhật biến động giá và gợi ý bất
-            động sản phù hợp từ hệ thống.
+            : Tôi đồng ý nhận email chăm sóc, trao đổi tiếp về nhu cầu xem nhà từ nhân viên phụ trách tại địa chỉ email này. Tôi có thể rút quyền bất cứ lúc nào qua liên kết quản lý lịch.
           </label>
         </div>
       </div>

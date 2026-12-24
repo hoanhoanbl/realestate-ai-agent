@@ -73,6 +73,36 @@ assert.equal(edges(flow1b, 'Email báo hẹn lại giờ')[0][0], 'Ghi log RESCH
 assert(/isLatest/.test(JSON.stringify(get(flow1b, 'Còn chờ duyệt?').parameters)), 'Duyệt phải kiểm tra đây là buổi xem mới nhất');
 assert(/isLatest/.test(JSON.stringify(get(flow1b, 'Còn chờ đổi giờ?').parameters)));
 
+// "Chuẩn bị gửi L1b" là node HTTP nên $json sau nó là câu trả lời của backend, không có event. Hai nhánh phải đọc event
+// từ "Chuẩn bị"; đọc $json.event thì duyệt lịch lần đầu cũng gửi nhầm thư "đã được đổi giờ".
+const evaluate = (expression, nodes, $json = {}) => {
+  const $ = (name) => ({ isExecuted: nodes[name] !== undefined, first: () => ({ json: nodes[name] }) });
+  return new Function('$', '$json', '$execution', `return (${expression.replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)($, $json, { id: 1 });
+};
+const prepareReply = { action: 'SEND', actionId: 9, receipt: null };
+const branch = (event) => {
+  let node = 'Cần gửi thư L1b?';
+  while (get(flow1b, node).type === 'n8n-nodes-base.if' && !node.startsWith('Còn chờ')) {
+    const { leftValue, rightValue } = get(flow1b, node).parameters.conditions.conditions[0];
+    const left = evaluate(leftValue, { 'Chuẩn bị': { event }, 'Chuẩn bị gửi L1b': prepareReply }, prepareReply);
+    node = edges(flow1b, node)[left === rightValue ? 0 : 1][0];
+  }
+  return node;
+};
+assert.equal(branch('approved'), 'Còn chờ duyệt?', 'Duyệt lịch phải đi nhánh thư chốt lịch');
+assert.equal(branch('rescheduled'), 'Email báo giờ mới', 'Đổi giờ phải đi nhánh thư báo giờ mới');
+assert.equal(branch('reschedule_requested'), 'Còn chờ đổi giờ?', 'Yêu cầu đổi giờ phải đi nhánh thư hẹn lại');
+// Biên nhận SMTP lấy từ node gửi thư đã chạy, vì $json trước "Hoàn tất L1b" là kết quả ghi log
+for (const mail of ['Email chốt lịch', 'Email báo giờ mới', 'Email báo hẹn lại giờ']) {
+  const body = evaluate(get(flow1b, 'Hoàn tất L1b').parameters.jsonBody, { 'Chuẩn bị': { event: 'approved' }, 'Chuẩn bị gửi L1b': prepareReply, [mail]: { messageId: '<bien-nhan>' } });
+  assert.equal(body.receipt, '<bien-nhan>', `${mail}: phải lưu biên nhận`);
+}
+assert.equal(evaluate(get(flow1b, 'Hoàn tất L1b').parameters.jsonBody, { 'Chuẩn bị': { event: 'approved' }, 'Chuẩn bị gửi L1b': { ...prepareReply, receipt: '<cu>' } }).receipt, '<cu>', 'Chỉ bù trạng thái thì giữ biên nhận cũ');
+// Ghi chú phải khớp mẫu l1bFinalize dùng để nhận ra sự kiện đã ghi, nếu không lịch sử có hai dòng trùng
+const prepared = { 'Chuẩn bị': { leadId: 7, viewingId: 12, viewingTimeIso: '2026-11-20T02:00:00.000Z', by: 'Sale A' } };
+assert(evaluate(get(flow1b, 'Ghi log APPROVED').parameters.jsonBody, prepared).note.includes('viewing=12;time=2026-11-20T02:00:00.000Z'), 'APPROVED phải kèm khoá buổi xem');
+assert.equal(evaluate(get(flow1b, 'Ghi log RESCHEDULE_REQUESTED').parameters.jsonBody, prepared).note, 'Nhân viên Sale A yêu cầu đổi giờ (viewing=12;time=2026-11-20T02:00:00.000Z)');
+
 // ---- Mọi tham chiếu node và kết nối đều trỏ tới node có thật
 for (const wf of [flow1, flow1b]) {
   const names = new Set(wf.nodes.map((n) => n.name));

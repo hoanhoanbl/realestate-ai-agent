@@ -19,7 +19,7 @@ Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
 | Sale, quản lý làm | Sale duyệt hoặc đổi giờ | Sale gọi lại khi khách xin đổi | Sale điểm danh. Quản lý nhận báo khi quên điểm danh |
 | Hệ thống tự động | Kiểm tra khung giờ, khoá theo căn, thư "đã nhận", báo sale có nút Duyệt; quá giờ chưa duyệt thì đóng `EXPIRED` | Thư chốt lịch, nhắc lịch trước 24 giờ | Nhắc điểm danh sau 2 giờ, báo quản lý sau 24 giờ; thư mời hẹn lại khi vắng |
 | Luồng n8n | L1, L1b, L6 (đặt hộ), L2 | L1b, L2 | L2 |
-| Tình trạng | **[Đang chạy]**; chống trùng lịch theo sale **[Đang chạy]** | **[Đang chạy]**; bỏ nhắc thừa **[Sắp làm FE-54]** | **[Đang chạy]**; thư mời hẹn lại **[Sắp làm FE-46]** |
+| Tình trạng | **[Đang chạy]**; chống trùng lịch theo sale **[Đang chạy]** | **[Đang chạy]**; bỏ nhắc thừa **[Đã tích hợp FE-54]** | **[Đang chạy]**; thư mời hẹn lại **[FE-46 đã có trong mã nguồn, chờ nghiệm thu]** |
 
 ```
  Khách chọn khung giờ
@@ -59,7 +59,7 @@ Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
 | Nhắc sale điểm danh | 2 giờ sau giờ hẹn | Luồng 2 |
 | Báo quản lý khi vẫn chưa điểm danh | 24 giờ sau lời nhắc | Luồng 2 |
 | Bấm "xin đổi lịch" nhiều lần chỉ ghi một yêu cầu | Trong 10 phút | `backend/src/viewings/viewings.service.ts` |
-| Thư mời hẹn lại khi khách vắng | Trong vòng 2 giờ sau khi điểm danh "không đến" **[Sắp làm FE-46]** | Luồng 2, tác vụ `REBOOK_INVITE` |
+| Thư mời hẹn lại khi khách vắng | Trong vòng 2 giờ sau khi điểm danh "không đến" **[FE-46 đã có trong mã nguồn, chờ nghiệm thu]** | Luồng 2, tác vụ `REBOOK_INVITE` |
 
 ## 1. Đặt lịch **[Đang chạy]**
 
@@ -200,21 +200,18 @@ Ví dụ với sale An:
 
 Lead "Đã chốt lịch" có giờ xem trong 24 giờ tới và khách có email: khách nhận thư nhắc lịch, một lần cho mỗi giờ hẹn. Đổi giờ sau khi đã nhắc thì nhắc lại theo giờ mới. **[Đang chạy]**
 
-**Bỏ nhắc khi thư chốt lịch vừa gửi [Sắp làm FE-54]**. Hiện luồng 2 không xét thư chốt lịch gửi lúc nào, nên khách đặt sát giờ nhận hai thư gần giống nhau trong vòng một giờ:
+**Bỏ nhắc thừa theo FE-54.** Khi L1b đã gửi thư chốt lịch hoặc báo đổi giờ cho đúng buổi và giờ hẹn hiện tại, L2 kiểm tra khoảng cách từ lúc gửi đến giờ hẹn.
 
-| Trường hợp | Đang chạy (code trên `dev`) | Sau khi làm FE-54 (dự kiến, chưa có code) |
-|---|---|---|
-| Đặt trước 3 ngày: chốt lịch thứ Hai, xem 09:00 thứ Năm | Nhắc 09:00 thứ Tư | Như cũ |
-| Đặt sáng xem chiều: chốt 09:30, xem 14:00 | Nhắc lúc 10:00, 30 phút sau thư chốt | Không nhắc: thư chốt đã là lời nhắc |
-| Đặt tối xem sáng mai: chốt 20:00, xem 09:00 | Nhắc lúc 20:00–21:00, ngay sau thư chốt | Không nhắc |
-| Sale đổi giờ lúc 16:00 sang 10:00 sáng mai | Nhắc lúc 17:00, một giờ sau thư báo giờ mới | Không nhắc: thư báo giờ mới đã là lời nhắc |
-| Chốt lịch thứ Hai, thứ Ba sale đổi sang 09:00 thứ Sáu | Nhắc 09:00 thứ Năm theo giờ mới | Như cũ |
-
-Quy tắc: **không nhắc** khi luồng 1b đã gửi thư chốt lịch hay thư báo giờ mới cho **đúng buổi xem và đúng giờ hẹn đó**, vào lúc giờ hẹn còn dưới 24 giờ. Thư đó tự nó đã là lời nhắc. Các trường hợp khác nhắc đúng như hiện tại: một lần, khi giờ hẹn còn dưới 24 giờ.
+| Thời điểm gửi thư xác nhận | Kết quả khi các điều kiện khác đều đạt |
+|---|---|
+| Chốt 09:30, xem 14:00 cùng ngày | Bỏ nhắc vì còn dưới 24 giờ |
+| Chốt đúng 09:00 hôm trước, xem 09:00 hôm sau | Vẫn xét nhắc vì còn đúng 24 giờ |
+| Chốt trước ba ngày | Nhắc một lần trong 24 giờ cuối |
+| Đổi sang giờ mới | Chỉ xét sự kiện ứng với giờ mới |
 
 | Câu hỏi | Trả lời |
 |---|---|
-| Biết thư đã gửi bằng gì | Sự kiện `VIEWING_CONFIRMATION_SENT` ("Đã gửi thư xác nhận lịch"). Luồng 1b ghi sự kiện này **sau khi gửi thư chốt lịch hoặc thư báo giờ mới thành công** (FE-50 **[Đang chạy]**; luồng 1 không ghi vì thư "đã nhận yêu cầu" chưa chốt lịch, nên khách đặt sát giờ vẫn nhận lời nhắc sau khi sale duyệt), ghi chú dạng `viewing=<mã buổi xem>;time=<giờ hẹn ISO UTC>` |
+| Biết thư đã gửi bằng gì | Sự kiện `VIEWING_CONFIRMATION_SENT` ("Đã gửi thư xác nhận lịch"). Luồng 1b ghi sự kiện này **sau khi gửi thư chốt lịch hoặc thư báo giờ mới thành công** (FE-50 **[Đang chạy]**; luồng 1 không ghi vì thư "đã nhận yêu cầu" chưa chốt lịch), ghi chú dạng `viewing=<mã buổi xem>;time=<giờ hẹn ISO UTC>` |
 | Vì sao không dựa vào "Nhân viên duyệt lịch" hay "Đổi giờ xem nhà" | Hai sự kiện này ghi **trước** khi gọi n8n: thư có thể chưa đi hoặc gửi lỗi, khách sẽ không nhận được cả thư chốt lẫn lời nhắc |
 | Thư chốt gửi lỗi | Không có sự kiện, nên khách vẫn nhận lời nhắc như hiện tại |
 | Đổi giờ sau khi đã có sự kiện | Sự kiện cũ ghi giờ cũ nên không còn khớp. Giờ mới được xét lại theo thư báo giờ mới |
@@ -259,9 +256,9 @@ Sau giờ hẹn, sale ghi nhận khách có đến hay không trên trang chi ti
 
 Hệ thống **không** tự chuyển lead sang "Đã xem nhà": chỉ sale biết khách có đến hay không.
 
-### 4.3. Mời hẹn lại khi khách vắng **[Sắp làm FE-46]**
+### 4.3. Mời hẹn lại khi khách vắng **[FE-46 đã có trong mã nguồn, chờ nghiệm thu]**
 
-Khách vắng mặt thường chỉ bận đột xuất; ngành coi đây là khách còn nóng, không phải khách mất.
+Khi chọn `NO_SHOW + CLOSE`, hệ thống ghi `viewings.no_show_at` một lần. Hạn gửi tính từ lúc sale điểm danh, bao gồm đúng mốc 2 giờ. Sau hạn, L2 chỉ ghi lý do bỏ qua một lần. Lịch cũ thiếu mốc này và trường hợp hẹn lại ngay đều không được gửi bù.
 
 | Quy tắc | Nội dung |
 |---|---|
@@ -270,6 +267,6 @@ Khách vắng mặt thường chỉ bận đột xuất; ngành coi đây là kh
 | Không gửi khi | Lead đã "Không mua"; lead "Đang làm hợp đồng cọc" hoặc "Đã ký hợp đồng cọc"; căn của buổi xem không còn "Đang bán"; khách đã có buổi xem mở khác; đã gửi cho buổi xem này rồi; khách không có email (ghi vào nhật ký "không gửi được thư mời") |
 | Kiểm tra lại | Ngay trước lúc gửi, vì lead hoặc căn có thể đổi trong lúc chờ. Bỏ không gửi vì trạng thái lead hoặc căn thì ghi vào nhật ký kèm lý do |
 | Đồng ý nhận tin | Không cần: đây là thư dịch vụ về chính lịch hẹn của khách, không phải marketing |
-| Nhật ký | `REBOOK_INVITE_SENT` |
+| Nhật ký | `REBOOK_INVITE_SENT` khi hoàn tất, `REBOOK_INVITE_SKIPPED` kèm lý do khi bị loại |
 
 Khách không đặt lại thì lead đi tiếp vào quy tắc lead im lặng ở [03-lead-follow-up.md](03-lead-follow-up.md) mục 4.

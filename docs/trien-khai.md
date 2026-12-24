@@ -637,6 +637,12 @@ Phát hành cùng FE-48 (cần volume và biến ở mục 9j). Ảnh backend m�
 
 Hoàn tác: import lại bản trước của `luong-3-hop-dong.json` (mất bước lưu tự động, các bản đã lưu vẫn còn). Các node mới nằm trong luồng 3, nên không có thay đổi cơ sở dữ liệu cần hoàn tác.
 
+## 9l. Thư mời hẹn lại FE-46 (chờ nghiệm thu)
+
+1. Tạm dừng L2, sao lưu dữ liệu và workflow hiện tại. Sau nền 9i, chạy [fe-46-rebook-invite.sql](../backend/sql/fe-46-rebook-invite.sql) trước khi cập nhật backend. Kiểm tra `viewings.no_show_at` có kiểu `timestamptz` và cho phép NULL. Giữ nguyên NULL cho lịch cũ.
+2. Cập nhật backend và web, import [L2](../n8n-workflows/luong-2-follow-up.json) ở trạng thái tắt. Kiểm tra credential, URL web và nhánh gọi L5b.
+3. Chạy [bộ thử L2](luong/luong-2-follow-up.md) với PostgreSQL cô lập và SMTP thử. Kiểm tra chống gửi trùng, đổi lịch sau claim và lỗi SMTP. Chỉ bật một bản L2 sau nghiệm thu.
+
 ## 10. Sự cố thường gặp
 
 | Hiện tượng | Nguyên nhân thường gặp | Cách xử lý |

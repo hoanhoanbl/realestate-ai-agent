@@ -5,7 +5,7 @@ AI Real Estate Agent - dat lich xem nha, cham diem khach tiem nang bang AI, nhac
 ## Luong chinh
 
 - **Luong 1 (dat lich):** khach dang ky xem nha (web) -> Backend luu DB -> webhook sang n8n -> AI cham diem (HOT/WARM/COLD) -> email "da nhan yeu cau" cho khach, email cho nhan vien (moi muc) kem nut Duyet / Doi gio -> n8n goi lai Backend cap nhat ket qua -> nhan vien bam Duyet -> email chot lich, lead `CONFIRMED`.
-- **Luong 2 (follow-up, moi gio):** nhac lich truoc 24h, hoi cam nhan sau buoi xem, nhac khach WARM im lang; chong gui trung nho bang `lead_events`.
+- **Luồng 2 chạy mỗi giờ** để nhắc lịch, hỏi cảm nhận, mời khách vắng hẹn lại và nhắc nhân viên. [Hướng dẫn L2](docs/luong/luong-2-follow-up.md) có bước cập nhật DB cho FE-46. Luồng 9 phụ trách khách im lặng.
 - **Error workflow:** luong nao loi thi gui email bao quan ly.
 
 ## Bản đồ tài liệu

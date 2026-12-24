@@ -9,7 +9,7 @@ import {
   type FollowupType,
 } from './followup-task.entity';
 import { ActionDoneDto, AdminResolveFollowupDto, ClaimFollowupDto, FailFollowupDto, ResolveFollowupDto } from './followup.dto';
-import { isFollowupDue, type FollowupSnapshot } from './followup-policy';
+import { isFollowupDue, rebookBlock, type FollowupSnapshot } from './followup-policy';
 import { Lead } from '../leads/entities/lead.entity';
 import { LeadEvent } from '../leads/entities/lead-event.entity';
 import { LeadsService } from '../leads/leads.service';
@@ -41,6 +41,18 @@ export class FollowupsService {
     return rows[0];
   }
 
+  // Dùng cùng khóa lead và task với claim/start. CANCELLED không được phục hồi như thư đã gửi.
+  private async skipRebooking(m: EntityManager, task: FollowupTask, reason: string) {
+    task.state = 'CANCELLED';
+    task.error = reason;
+    task.leaseUntil = new Date(0);
+    task.availableAt = new Date(0);
+    await m.getRepository(FollowupTask).save(task);
+    await m.getRepository(LeadEvent).save({
+      leadId: task.leadId, type: 'REBOOK_INVITE_SKIPPED', note: `L2 ${task.taskKey} - ${reason}`,
+    });
+  }
+
   async claim(dto: ClaimFollowupDto) {
     if (isLadderType(dto.type)) {
       if (!this.ladder) throw new BadRequestException('Ladder chưa được cấu hình');
@@ -66,7 +78,7 @@ export class FollowupsService {
         const legacy = await repo.findOne({ where: { taskKey: `FEEDBACK:${dto.leadId}` }, lock: { mode: 'pessimistic_write' } });
         if (legacy?.viewingId === dto.viewingId && legacy.viewingTime.getTime() === new Date(dto.viewingTime).getTime()) task = legacy;
       }
-      if (task?.state === 'COMPLETED' || task?.state === 'REVIEW') return { claimed: false, reason: task.state };
+      if (task?.state === 'COMPLETED' || task?.state === 'REVIEW' || task?.state === 'CANCELLED') return { claimed: false, reason: task.state };
       if (task && task.owner !== dto.owner && task.leaseUntil > now) return { claimed: false, reason: 'Tác vụ đang được execution khác xử lý' };
       if (task?.state === 'ACTION_STARTED') {
         task.state = 'REVIEW'; task.error = 'Không xác định dịch vụ ngoài đã nhận tác vụ hay chưa; không tự gửi lại';
@@ -78,6 +90,17 @@ export class FollowupsService {
       if (task?.state !== 'ACTION_DONE' && (!s || s.viewing_id !== dto.viewingId || new Date(s.viewing_time).getTime() !== new Date(dto.viewingTime).getTime()))
         return { claimed: false, reason: 'Lịch đã thay đổi hoặc không tồn tại' };
       // ACTION_DONE resumes only database finalization, even if the lead has progressed meanwhile.
+      if (dto.type === 'REBOOK_INVITE' && task?.state !== 'ACTION_DONE' && s) {
+        if (s.viewing_status !== 'NO_SHOW' || !s.no_show_at || new Date(s.no_show_at) > now || s.rebook_sent)
+          return { claimed: false, reason: 'Không có buổi vắng cần mời lại' };
+        const reason = rebookBlock(s, now);
+        if (reason) {
+          task ??= repo.create({ taskKey: key, type: dto.type, leadId: dto.leadId, viewingId: dto.viewingId,
+            viewingTime: new Date(dto.viewingTime), owner: dto.owner, token: randomUUID(), result: {} });
+          await this.skipRebooking(m, task, reason);
+          return { claimed: false, reason };
+        }
+      }
       if (task?.state !== 'ACTION_DONE' && (!s || !isFollowupDue(s, dto.type, now))) return { claimed: false, reason: 'Không còn đủ điều kiện' };
       let statusChanged = false;
       if (dto.type === 'EXPIRE_LEAD' && s?.status === 'NEW' && task?.state !== 'ACTION_DONE') {
@@ -130,23 +153,33 @@ export class FollowupsService {
       }
       if (task.state !== 'CLAIMED' || task.leaseUntil <= new Date()) return { allowed: false, reason: task.state };
       const s = await this.snapshot(m, task.leadId, task.type, task.viewingId);
-      if (!s || s.viewing_id !== task.viewingId || new Date(s.viewing_time).getTime() !== task.viewingTime.getTime() || !isFollowupDue(s, task.type, new Date()))
+      const now = new Date();
+      const sameVisit = s && s.viewing_id === task.viewingId && new Date(s.viewing_time).getTime() === task.viewingTime.getTime();
+      if (task.type === 'REBOOK_INVITE') {
+        const reason = sameVisit ? rebookBlock(s, now) : 'Lịch đã thay đổi';
+        if (reason) {
+          await this.skipRebooking(m, task, reason);
+          return { allowed: false, skipped: true, reason };
+        }
+      }
+      if (!sameVisit || !isFollowupDue(s, task.type, now))
         return { allowed: false, reason: 'Khách hoặc lịch không còn đủ điều kiện' };
+      const emailTask = ['REMINDER', 'FEEDBACK', 'REBOOK_INVITE'].includes(task.type);
       const prevDelivery: DeliveryEvidence = task.result?.delivery ?? {};
       task.result = {
         ...task.result,
         delivery: {
           ...prevDelivery,
           executionId: executionId ?? prevDelivery.executionId ?? task.owner,
-          channel: ['REMINDER', 'FEEDBACK'].includes(task.type) ? 'EMAIL' : 'INTERNAL',
-          recipientMasked: ['REMINDER', 'FEEDBACK'].includes(task.type) ? maskEmailAddress(s.email) : `user:${s.assigned_user_id ?? 'manager'}`,
+          channel: emailTask ? 'EMAIL' : 'INTERNAL',
+          recipientMasked: emailTask ? maskEmailAddress(s.email) : `user:${s.assigned_user_id ?? 'manager'}`,
           attemptedAt: new Date().toISOString(),
         },
       };
       task.state = 'ACTION_STARTED';
       task.leaseUntil = new Date(Date.now() + LEASE_MS);
       await m.getRepository(FollowupTask).save(task);
-      return { allowed: true };
+      return task.type === 'REBOOK_INVITE' ? { allowed: true, email: s.email!.trim() } : { allowed: true };
     });
   }
 
@@ -197,7 +230,7 @@ export class FollowupsService {
     if (this.ladder && await this.ladder.owns(id)) return this.ladder.fail(id, dto);
     return this.db.transaction(async m => {
       const task = await this.locked(m, id, dto.token);
-      if (task.state === 'COMPLETED') return { state: task.state };
+      if (task.state === 'COMPLETED' || task.state === 'CANCELLED') return { state: task.state };
       const forceBeforeSend = dto.phase === 'BEFORE_SEND' && task.state !== 'ACTION_STARTED' && task.state !== 'REVIEW';
       task.state = forceBeforeSend
         ? 'FAILED'
@@ -207,7 +240,8 @@ export class FollowupsService {
             ? 'ACTION_DONE'
             : 'FAILED';
       task.error = dto.error;
-      task.availableAt = new Date(Date.now() + RETRY_MS); task.leaseUntil = new Date(0);
+      // Lần quét kế tiếp có thể thử lại lỗi trước gửi trong cửa sổ 2 giờ. REVIEW vẫn bị chặn.
+      task.availableAt = new Date(Date.now() + (task.type === 'REBOOK_INVITE' ? 0 : RETRY_MS)); task.leaseUntil = new Date(0);
       await m.getRepository(FollowupTask).save(task);
       await m.getRepository(LeadEvent).save({ leadId: task.leadId, type: 'FOLLOWUP_FAILED', note: `${task.type}: ${task.state}: ${dto.error}` });
       return { state: task.state };
@@ -236,7 +270,7 @@ export class FollowupsService {
       } else {
         // Tác vụ marketing cũ không được chạy lại: đóng lịch sử sau khi đối soát không gửi.
         task.state = LEGACY_MARKETING_FOLLOWUPS.includes(task.type) ? 'COMPLETED' : 'FAILED';
-        task.availableAt = new Date(Date.now() + RETRY_MS);
+        task.availableAt = new Date(Date.now() + (task.type === 'REBOOK_INVITE' ? 0 : RETRY_MS));
       }
       task.leaseUntil = new Date(0);
       await m.getRepository(FollowupTask).save(task);

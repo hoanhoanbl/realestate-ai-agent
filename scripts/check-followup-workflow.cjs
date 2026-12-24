@@ -66,4 +66,48 @@ const saleCheck = code('Kiểm tra gửi sale');
 const getExpired = () => ({ item: { json: { type: 'EXPIRE_LEAD' } } });
 assert.throws(() => new Function('$', '$json', saleCheck)(getExpired, { telegramSent: true, emailSent: false }), /email quản lý/);
 assert.doesNotThrow(() => new Function('$', '$json', saleCheck)(getExpired, { emailSent: true }));
-console.log('PASS: L2 node references, error branches, selector (FE-54/SOLD/reschedule), Mautic removal, L5b link, fallback and summary.');
+// FE-46: thực thi mã của nhánh thư mẫu mà không kết nối SMTP, Gemini hay Postgres.
+function branch(name, item) {
+  const expr = workflow.nodes.find(n => n.name === name).parameters.conditions.conditions[0].leftValue.slice(3, -2);
+  return new Function('$', '$json', 'return (' + expr + ')')(() => ({ item: { json: item } }), item);
+}
+const missed = { type: 'REBOOK_INVITE', lead_id: 4, property_id: 8, propertyName: 'Nhà A & B', name: '<Khách>', email: null };
+assert(branch('Có dữ liệu?', missed));
+assert(branch('Mời hẹn lại?', missed));
+assert(!branch('Cần qua AI?', missed));
+assert(!branch('Là thông báo sale?', missed));
+for (const type of ['REMINDER', 'FEEDBACK']) {
+  assert(!branch('Mời hẹn lại?', { type }));
+  assert(branch('Cần qua AI?', { type }));
+}
+const route = (name, index = 0) => workflow.connections[name].main[index].map(edge => edge.node);
+assert.deepEqual(route('Chuẩn bị ngữ cảnh'), ['Mời hẹn lại?']);
+assert.deepEqual(route('Mời hẹn lại?'), ['Thư mời hẹn lại']);
+assert.deepEqual(route('Mời hẹn lại?', 1), ['Cần qua AI?']);
+assert.deepEqual(route('Thư mời hẹn lại'), ['Bắt đầu gửi']);
+assert.equal(workflow.nodes.find(n => n.name === 'Thư mời hẹn lại').onError, 'continueErrorOutput');
+assert.deepEqual(route('Thư mời hẹn lại', 1), ['Có mã tác vụ?']);
+assert.deepEqual(route('Được phép gửi?'), ['Khôi phục nội dung']);
+assert.deepEqual(route('Là thông báo sale?', 1), ['Email khách']);
+assert.deepEqual(route('Không xác nhận bắt đầu'), ['Gom bỏ qua']);
+const compose = new Function('$', '$json', code('Thư mời hẹn lại'));
+const config = () => ({ first: () => ({ json: { publicWebUrl: 'https://example.invalid/' } }) });
+const letter = compose(config, missed).json;
+assert(letter.bodyHtml.includes('https://example.invalid/nha/8"'));
+assert(letter.bodyHtml.includes('Nhà A &amp; B'));
+assert(!letter.bodyHtml.includes('<Khách>'));
+assert.throws(() => compose(config, { ...missed, property_id: 0 }));
+const getRebook = name => {
+  assert(['Chuẩn bị ngữ cảnh', 'Thư mời hẹn lại'].includes(name), name);
+  return { item: { json: name === 'Thư mời hẹn lại' ? letter : missed } };
+};
+const restoreLetter = new Function('$', '$json', code('Khôi phục nội dung'));
+assert.throws(() => restoreLetter(getRebook, { allowed: true }));
+const delivered = restoreLetter(getRebook, { allowed: true, email: 'current@example.invalid' }).json;
+assert.equal(delivered.email, 'current@example.invalid');
+assert.equal(delivered.bodyHtml, letter.bodyHtml);
+const denied = new Function('$json', code('Không xác nhận bắt đầu'));
+assert(denied({ allowed: false, skipped: true }).json.skipped);
+assert.throws(() => denied({ allowed: false }));
+assert.equal(new Function('$input', code('Tổng hợp'))({ all: () => [{ json: delivered }] })[0].json.rebook, 1);
+console.log('PASS: L2 routes, FE-46 template and start, FE-54/SOLD/reschedule, L5b, fallback and summary.');

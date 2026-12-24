@@ -17,6 +17,28 @@ const snapshot = (overrides = {}): FollowupSnapshot => ({
 });
 
 describe('Follow-up eligibility', () => {
+  const absent = snapshot({
+    status: 'CONSULTING', viewing_status: 'NO_SHOW', property_status: 'AVAILABLE',
+    viewing_time: new Date(now.getTime() - 5 * 3600000), no_show_at: now,
+    consent_marketing: false, has_open_viewing: false, rebook_sent: false,
+  });
+
+  it('FE-46 uses the time of attendance, not the scheduled start or marketing consent', () => {
+    expect(isFollowupDue(absent, 'REBOOK_INVITE', now)).toBe(true);
+    expect(isFollowupDue({ ...absent, status: 'VIEWED' }, 'REBOOK_INVITE', new Date(+now + 7200000))).toBe(true);
+    expect(isFollowupDue(absent, 'REBOOK_INVITE', new Date(+now + 7200001))).toBe(false);
+  });
+
+  it.each([
+    { no_show_at: null }, { no_show_at: 'invalid' }, { no_show_at: new Date(+now + 1) },
+    { viewing_status: 'ATTENDED' }, { viewing_status: 'NEW' }, { viewing_status: 'CANCELLED' },
+    { status: 'LOST' }, { status: 'SIGNED' }, { status: 'DEPOSIT' }, { has_open_viewing: true },
+    { property_status: 'SOLD' }, { property_status: 'RESERVED' }, { property_status: null },
+    { email: null }, { email: '  ' }, { rebook_sent: true }, { cooling_down: true },
+  ])('FE-46 blocks invalid invitations %j', change => {
+    expect(isFollowupDue({ ...absent, ...change }, 'REBOOK_INVITE', now)).toBe(false);
+  });
+
   it.each(['HOT', 'WARM', 'COLD'])('reminds a confirmed %s lead', level => {
     expect(isFollowupDue(snapshot({ level }), 'REMINDER', now)).toBe(true);
   });
@@ -121,6 +143,66 @@ describe('Follow-up task lifecycle', () => {
     service = new FollowupsService({ transaction: async (fn: any) => fn(manager) } as any, { notifyFollowupStatusChanged: notify } as any);
   });
   afterEach(() => jest.useRealTimers());
+
+  const invite = { ...dto, type: 'REBOOK_INVITE' as const, viewingTime: new Date(+now - 5 * 3600000).toISOString() };
+  function prepareAbsent() {
+    current = { ...snapshot(), viewing_id: 6, viewing_time: invite.viewingTime, viewing_status: 'NO_SHOW',
+      status: 'VIEWED', no_show_at: now, property_status: 'AVAILABLE', has_open_viewing: false };
+  }
+
+  it('FE-46 sends once per visit and resumes metadata after expiry without sending twice', async () => {
+    prepareAbsent();
+    const a = await service.claim(invite);
+    expect(a.claimed).toBe(true);
+    expect((await service.claim({ ...invite, owner: 'another' })).claimed).toBe(false);
+    current.email = 'updated@example.invalid';
+    const start = await service.start(a.taskId!, a.token!);
+    expect(start).toMatchObject({ allowed: true, email: current.email });
+    expect(tasks[0].result.delivery).toMatchObject({ channel: 'EMAIL', recipientMasked: 'up***@example.invalid' });
+    await service.actionDone(a.taskId!, { token: a.token!, receipt: 'receipt-1' });
+    jest.setSystemTime(+now + 3 * 3600000);
+    const recovery = await service.claim({ ...invite, owner: 'recovery' });
+    expect(recovery.resume).toBe(true);
+    await service.complete(recovery.taskId!, recovery.token!);
+    await service.complete(recovery.taskId!, recovery.token!);
+    expect((await service.claim(invite)).claimed).toBe(false);
+    expect(events.map(e => e.type)).toEqual(['REBOOK_INVITE_SENT']);
+    current.viewing_id = 7;
+    current.no_show_at = new Date();
+    expect((await service.claim({ ...invite, viewingId: 7 })).claimed).toBe(true);
+    expect(tasks).toHaveLength(2);
+  });
+
+  it.each([{ email: null }, { status: 'LOST' }, { property_status: 'SOLD' }, { has_open_viewing: true }])(
+    'FE-46 records a single skip before claim %j', async change => {
+      prepareAbsent();
+      Object.assign(current, change);
+      expect((await service.claim(invite)).claimed).toBe(false);
+      expect((await service.claim(invite)).claimed).toBe(false);
+      expect(tasks[0].state).toBe('CANCELLED');
+      expect(events.map(e => e.type)).toEqual(['REBOOK_INVITE_SKIPPED']);
+    });
+
+  it.each([{ status: 'DEPOSIT' }, { status: 'SIGNED' }, { has_open_viewing: true },
+    { email: '' }, { property_status: 'RESERVED' }, { no_show_at: new Date(+now - 7200001) }])(
+    'FE-46 rechecks before SMTP and never reopens a skip %j', async change => {
+      prepareAbsent();
+      const a = await service.claim(invite);
+      Object.assign(current, change);
+      expect(await service.start(a.taskId!, a.token!)).toMatchObject({ allowed: false, skipped: true });
+      await service.fail(a.taskId!, { token: a.token!, error: 'late error' });
+      expect((await service.claim(invite)).claimed).toBe(false);
+      expect(events.map(e => e.type)).toEqual(['REBOOK_INVITE_SKIPPED']);
+    });
+
+  it('FE-46 requires review after uncertain delivery', async () => {
+    prepareAbsent();
+    const a = await service.claim(invite);
+    await service.start(a.taskId!, a.token!);
+    expect(await service.fail(a.taskId!, { token: a.token!, error: 'SMTP timeout' })).toEqual({ state: 'REVIEW' });
+    expect((await service.claim(invite)).claimed).toBe(false);
+    expect(events.some(e => e.type === 'REBOOK_INVITE_SENT')).toBe(false);
+  });
 
   it('allows one owner, reuses claim retries and rejects a second execution', async () => {
     const a = await service.claim(dto);

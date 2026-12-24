@@ -82,7 +82,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH snapshots AS MATERIALIZED (SELECT l.id AS lead_id,l.name,l.email,l.phone,l.needs,l.status,l.level,l.created_at,l.lost_reason,\n l.assigned_user_id,l.assigned_at,l.response_due_at,l.first_response_at,\n COALESCE(v.id,0) AS viewing_id,v.property_id,v.viewing_time,v.status AS viewing_status,p.status AS property_status,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='REMINDER' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='REMINDER_SENT'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS reminder_sent,\n EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='VIEWING_CONFIRMATION_SENT'\n AND e.note='viewing='||v.id::text||';time='||to_char(date_trunc('milliseconds',v.viewing_time) AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')\n AND e.created_at>v.viewing_time-interval '24 hours' AND e.created_at<=statement_timestamp()) AS confirmation_covers_reminder,\n EXISTS(SELECT 1 FROM viewing_reschedule_tasks rt WHERE rt.viewing_id=v.id AND rt.status='OPEN') AS has_open_reschedule_request,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='FEEDBACK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='FEEDBACK_ASKED'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS feedback_asked,\n (SELECT max(e.created_at) FROM lead_events e WHERE e.lead_id=l.id AND e.type='FEEDBACK_ASKED' AND (\n (v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id) AND (e.note IS NULL OR e.note NOT LIKE 'L2 %'))\n OR EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='FEEDBACK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time) AND e.note='L2 '||t.task_key))) AS feedback_asked_at,\n EXISTS(SELECT 1 FROM feedbacks f WHERE f.lead_id=l.id AND f.submitted_at IS NOT NULL AND\n (split_part(f.token,'_',1)='v'||v.id::text OR ((f.token IS NULL OR f.token !~ '^v[0-9]+_') AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)))) AS has_feedback,\n EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='STAFF_NUDGE' AND t.state='COMPLETED'\n AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',l.assigned_at)) AS staff_nudged,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='ATTENDANCE_CHECK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='ATTENDANCE_CHECK_SENT'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS attendance_check_sent,\n (SELECT max(e.created_at) FROM lead_events e WHERE e.lead_id=l.id AND e.type='ATTENDANCE_CHECK_SENT' AND (\n (v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE((SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))\n OR EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='ATTENDANCE_CHECK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time) AND e.note='L2 '||t.task_key))) AS attendance_check_at,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='ATTENDANCE_ESCALATE' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='ATTENDANCE_ESCALATED'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS attendance_escalated,\n EXISTS(SELECT 1 FROM followup_tasks t JOIN lead_events e ON e.lead_id=t.lead_id AND e.type='LEAD_EXPIRED' AND e.note='L2 '||t.task_key\n WHERE t.lead_id=l.id AND t.type='EXPIRE_LEAD' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) AS expired_for_schedule\n FROM leads l LEFT JOIN viewings v ON v.lead_id=l.id LEFT JOIN properties p ON p.id=v.property_id), due AS (\n SELECT s.*,k.type FROM snapshots s CROSS JOIN (VALUES ('REMINDER'),('FEEDBACK'),('EXPIRE_LEAD'),('ATTENDANCE_CHECK'),('ATTENDANCE_ESCALATE')) k(type)\n WHERE s.viewing_id>0 AND (k.type IN ('REMINDER','EXPIRE_LEAD','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE')\n OR s.viewing_id=(SELECT max(latest_v.id) FROM viewings latest_v WHERE latest_v.lead_id=s.lead_id)) AND CASE k.type\n WHEN 'REMINDER' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND COALESCE(s.property_status,'AVAILABLE')<>'SOLD' AND s.email IS NOT NULL AND s.viewing_time BETWEEN now() AND now()+interval '24 hours' AND NOT s.reminder_sent AND NOT s.confirmation_covers_reminder AND NOT s.has_open_reschedule_request\n WHEN 'FEEDBACK' THEN s.status='VIEWED' AND s.viewing_status='ATTENDED' AND s.email IS NOT NULL AND s.viewing_time<now()-interval '2 hours' AND NOT s.feedback_asked AND NOT s.has_feedback\n WHEN 'EXPIRE_LEAD' THEN s.status='NEW' AND s.viewing_status='NEW' AND s.viewing_time<now()\n WHEN 'ATTENDANCE_CHECK' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND s.viewing_time<now()-interval '2 hours' AND NOT s.attendance_check_sent\n WHEN 'ATTENDANCE_ESCALATE' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND NOT s.attendance_escalated AND s.attendance_check_at<now()-interval '24 hours'\n END\n), candidates AS (\n SELECT type,lead_id,name,email,phone,needs,level,property_id,viewing_time,viewing_id,assigned_user_id,response_due_at FROM due WHERE NOT EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=due.lead_id AND e.type='FOLLOWUP_FAILED' AND e.note LIKE due.type||':%' AND e.created_at>now()-interval '6 hours')\n UNION ALL\n SELECT 'STAFF_NUDGE',l.id,l.name,l.email,l.phone,l.needs,l.level,NULL::int,l.assigned_at,0,l.assigned_user_id,l.response_due_at\n FROM leads l WHERE l.status IN ('CONSULTING','NEW','CONFIRMED','VIEWED') AND l.assigned_at IS NOT NULL AND l.first_response_at IS NULL AND l.response_due_at<=now()\n AND NOT EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='FOLLOWUP_FAILED' AND e.note LIKE 'STAFF_NUDGE:%' AND e.created_at>now()-interval '6 hours' AND e.created_at>=l.assigned_at)\n), recoverable AS (\n SELECT t.type,l.id AS lead_id,l.name,l.email,l.phone,l.needs,l.level,v.property_id,t.viewing_time,t.viewing_id,l.assigned_user_id,l.response_due_at\n FROM followup_tasks t JOIN leads l ON l.id=t.lead_id LEFT JOIN viewings v ON v.id=t.viewing_id AND v.lead_id=l.id\n WHERE t.type IN ('REMINDER','FEEDBACK','EXPIRE_LEAD','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','STAFF_NUDGE') AND t.available_at<=now() AND t.lease_until<=now() AND (t.state='ACTION_DONE' OR (\n t.type='EXPIRE_LEAD' AND t.state IN ('CLAIMED','FAILED','ACTION_STARTED') AND l.status='LOST' AND l.lost_reason='EXPIRED' AND v.status='CANCELLED'\n AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)\n AND EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='LEAD_EXPIRED' AND e.note='L2 '||t.task_key)))\n), selected AS (\n SELECT * FROM (SELECT * FROM candidates UNION SELECT * FROM recoverable) tasks\n WHERE NOT EXISTS(SELECT 1 FROM followup_tasks f WHERE f.lead_id=tasks.lead_id AND f.type=tasks.type\n AND (f.type NOT IN ('REMINDER','FEEDBACK','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD','STAFF_NUDGE') OR (f.viewing_id=tasks.viewing_id AND date_trunc('milliseconds',f.viewing_time)=date_trunc('milliseconds',tasks.viewing_time)))\n AND (f.state IN ('COMPLETED','REVIEW') OR f.available_at>now() OR f.lease_until>now())) ORDER BY lead_id,type LIMIT 50\n)\nSELECT s.*,NULL::jsonb AS diagnostics FROM selected s UNION ALL\nSELECT 'NO_TASKS',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,\n jsonb_build_object('databaseTime',now(),'totalLeads',(SELECT count(*) FROM leads),'reviewTasks',(SELECT count(*) FROM followup_tasks WHERE state='REVIEW'))\nWHERE NOT EXISTS(SELECT 1 FROM selected);\n"
+        "query": "WITH snapshots AS MATERIALIZED (SELECT l.id AS lead_id,l.name,l.email,l.phone,l.needs,l.status,l.level,l.created_at,l.lost_reason,\n l.assigned_user_id,l.assigned_at,l.response_due_at,l.first_response_at,\n COALESCE(v.id,0) AS viewing_id,v.property_id,v.viewing_time,v.status AS viewing_status,p.status AS property_status,\n v.no_show_at,\n CASE WHEN v.status='NO_SHOW' THEN EXISTS(\n   SELECT 1 FROM viewings other WHERE other.lead_id=l.id AND other.id<>v.id AND other.status='NEW'\n ) ELSE false END AS has_open_viewing,\n CASE WHEN v.status='NO_SHOW' THEN EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='REBOOK_INVITE' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) ELSE false END AS rebook_sent,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='REMINDER' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='REMINDER_SENT'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS reminder_sent,\n EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='VIEWING_CONFIRMATION_SENT'\n AND e.note='viewing='||v.id::text||';time='||to_char(date_trunc('milliseconds',v.viewing_time) AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')\n AND e.created_at>v.viewing_time-interval '24 hours' AND e.created_at<=statement_timestamp()) AS confirmation_covers_reminder,\n EXISTS(SELECT 1 FROM viewing_reschedule_tasks rt WHERE rt.viewing_id=v.id AND rt.status='OPEN') AS has_open_reschedule_request,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='FEEDBACK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='FEEDBACK_ASKED'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS feedback_asked,\n (SELECT max(e.created_at) FROM lead_events e WHERE e.lead_id=l.id AND e.type='FEEDBACK_ASKED' AND (\n (v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id) AND (e.note IS NULL OR e.note NOT LIKE 'L2 %'))\n OR EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='FEEDBACK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time) AND e.note='L2 '||t.task_key))) AS feedback_asked_at,\n EXISTS(SELECT 1 FROM feedbacks f WHERE f.lead_id=l.id AND f.submitted_at IS NOT NULL AND\n (split_part(f.token,'_',1)='v'||v.id::text OR ((f.token IS NULL OR f.token !~ '^v[0-9]+_') AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)))) AS has_feedback,\n EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='STAFF_NUDGE' AND t.state='COMPLETED'\n AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',l.assigned_at)) AS staff_nudged,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='ATTENDANCE_CHECK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='ATTENDANCE_CHECK_SENT'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS attendance_check_sent,\n (SELECT max(e.created_at) FROM lead_events e WHERE e.lead_id=l.id AND e.type='ATTENDANCE_CHECK_SENT' AND (\n (v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE((SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))\n OR EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='ATTENDANCE_CHECK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time) AND e.note='L2 '||t.task_key))) AS attendance_check_at,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='ATTENDANCE_ESCALATE' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='ATTENDANCE_ESCALATED'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS attendance_escalated,\n EXISTS(SELECT 1 FROM followup_tasks t JOIN lead_events e ON e.lead_id=t.lead_id AND e.type='LEAD_EXPIRED' AND e.note='L2 '||t.task_key\n WHERE t.lead_id=l.id AND t.type='EXPIRE_LEAD' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) AS expired_for_schedule\n FROM leads l LEFT JOIN viewings v ON v.lead_id=l.id LEFT JOIN properties p ON p.id=v.property_id), due AS (\n SELECT s.*,k.type FROM snapshots s CROSS JOIN (VALUES ('REMINDER'),('FEEDBACK'),('EXPIRE_LEAD'),('ATTENDANCE_CHECK'),('ATTENDANCE_ESCALATE')) k(type)\n WHERE s.viewing_id>0 AND (k.type IN ('REMINDER','EXPIRE_LEAD','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE')\n OR s.viewing_id=(SELECT max(latest_v.id) FROM viewings latest_v WHERE latest_v.lead_id=s.lead_id)) AND CASE k.type\n WHEN 'REMINDER' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND COALESCE(s.property_status,'AVAILABLE')<>'SOLD' AND s.email IS NOT NULL AND s.viewing_time BETWEEN now() AND now()+interval '24 hours' AND NOT s.reminder_sent AND NOT s.confirmation_covers_reminder AND NOT s.has_open_reschedule_request\n WHEN 'FEEDBACK' THEN s.status='VIEWED' AND s.viewing_status='ATTENDED' AND s.email IS NOT NULL AND s.viewing_time<now()-interval '2 hours' AND NOT s.feedback_asked AND NOT s.has_feedback\n WHEN 'EXPIRE_LEAD' THEN s.status='NEW' AND s.viewing_status='NEW' AND s.viewing_time<now()\n WHEN 'ATTENDANCE_CHECK' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND s.viewing_time<now()-interval '2 hours' AND NOT s.attendance_check_sent\n WHEN 'ATTENDANCE_ESCALATE' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND NOT s.attendance_escalated AND s.attendance_check_at<now()-interval '24 hours'\n END\n), rebooking AS (\n -- Lượt quét đưa cả ca bị chặn tới claim để ghi lý do đúng một lần.\n -- Không trả địa chỉ cho n8n trước khi start kiểm tra lại dữ liệu hiện tại.\n SELECT 'REBOOK_INVITE' AS type,lead_id,name,NULL::text AS email,phone,needs,level,property_id,\n   viewing_time,viewing_id,assigned_user_id,response_due_at,\n   no_show_at >= now()-interval '2 hours' AND status NOT IN ('LOST','DEPOSIT','SIGNED')\n   AND property_status='AVAILABLE' AND NOT has_open_viewing AND NULLIF(trim(email),'') IS NOT NULL AS ready,\n   no_show_at\n FROM snapshots s\n WHERE viewing_status='NO_SHOW' AND viewing_time IS NOT NULL AND no_show_at<=now() AND NOT rebook_sent\n AND NOT EXISTS(SELECT 1 FROM followup_tasks t WHERE t.viewing_id=s.viewing_id\n   AND t.type='REBOOK_INVITE' AND t.state='ACTION_DONE')\n), candidates AS (\n SELECT type,lead_id,name,email,phone,needs,level,property_id,viewing_time,viewing_id,assigned_user_id,response_due_at FROM due WHERE NOT EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=due.lead_id AND e.type='FOLLOWUP_FAILED' AND e.note LIKE due.type||':%' AND e.created_at>now()-interval '6 hours')\n UNION ALL\n SELECT type,lead_id,name,email,phone,needs,level,property_id,viewing_time,viewing_id,assigned_user_id,response_due_at FROM rebooking\n UNION ALL\n SELECT 'STAFF_NUDGE',l.id,l.name,l.email,l.phone,l.needs,l.level,NULL::int,l.assigned_at,0,l.assigned_user_id,l.response_due_at\n FROM leads l WHERE l.status IN ('CONSULTING','NEW','CONFIRMED','VIEWED') AND l.assigned_at IS NOT NULL AND l.first_response_at IS NULL AND l.response_due_at<=now()\n AND NOT EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='FOLLOWUP_FAILED' AND e.note LIKE 'STAFF_NUDGE:%' AND e.created_at>now()-interval '6 hours' AND e.created_at>=l.assigned_at)\n), recoverable AS (\n SELECT t.type,l.id AS lead_id,l.name,l.email,l.phone,l.needs,l.level,v.property_id,t.viewing_time,t.viewing_id,l.assigned_user_id,l.response_due_at\n FROM followup_tasks t JOIN leads l ON l.id=t.lead_id LEFT JOIN viewings v ON v.id=t.viewing_id AND v.lead_id=l.id\n WHERE t.type IN ('REMINDER','FEEDBACK','EXPIRE_LEAD','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','STAFF_NUDGE','REBOOK_INVITE') AND t.available_at<=now() AND t.lease_until<=now() AND (t.state='ACTION_DONE' OR (\n t.type='EXPIRE_LEAD' AND t.state IN ('CLAIMED','FAILED','ACTION_STARTED') AND l.status='LOST' AND l.lost_reason='EXPIRED' AND v.status='CANCELLED'\n AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)\n AND EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='LEAD_EXPIRED' AND e.note='L2 '||t.task_key)))\n), unlocked AS (\n SELECT tasks.*, r.ready IS TRUE AS urgent, r.no_show_at, r.viewing_id IS NOT NULL AS is_rebooking FROM (SELECT * FROM candidates UNION SELECT * FROM recoverable) tasks\n LEFT JOIN rebooking r USING (lead_id,type,viewing_id,viewing_time)\n WHERE NOT EXISTS(SELECT 1 FROM followup_tasks f WHERE f.lead_id=tasks.lead_id AND f.type=tasks.type\n AND (f.type NOT IN ('REMINDER','FEEDBACK','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD','STAFF_NUDGE','REBOOK_INVITE') OR (f.viewing_id=tasks.viewing_id AND date_trunc('milliseconds',f.viewing_time)=date_trunc('milliseconds',tasks.viewing_time)))\n AND (f.state IN ('COMPLETED','REVIEW','CANCELLED') OR f.available_at>now() OR f.lease_until>now()))\n), selected AS (\n SELECT * FROM unlocked WHERE urgent\n UNION ALL\n (SELECT * FROM unlocked WHERE NOT urgent\n  ORDER BY is_rebooking, no_show_at, lead_id, type, viewing_id LIMIT 50)\n), ordered AS (\n SELECT type,lead_id,name,email,phone,needs,level,property_id,viewing_time,viewing_id,assigned_user_id,response_due_at FROM selected\n ORDER BY urgent DESC, is_rebooking, no_show_at, lead_id, type, viewing_id\n)\nSELECT s.*,NULL::jsonb AS diagnostics FROM ordered s UNION ALL\nSELECT 'NO_TASKS',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,\n jsonb_build_object('databaseTime',now(),'totalLeads',(SELECT count(*) FROM leads),'reviewTasks',(SELECT count(*) FROM followup_tasks WHERE state='REVIEW'))\nWHERE NOT EXISTS(SELECT 1 FROM selected);\n"
       },
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
@@ -115,7 +115,7 @@
           "conditions": [
             {
               "id": "cond-has-real-task",
-              "leftValue": "={{ Number($json.lead_id || 0) > 0 && ['REMINDER','FEEDBACK','STAFF_NUDGE','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD'].includes($json.type) }}",
+              "leftValue": "={{ Number($json.lead_id || 0) > 0 && ['REBOOK_INVITE','REMINDER','FEEDBACK','STAFF_NUDGE','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD'].includes($json.type) }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -173,7 +173,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const lead = $('Loop Over Items').item.json;\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst p = $json; // kết quả GET /api/properties/:id\nconst purposes = {\n  REMINDER: 'Nhắc khách lịch xem nhà sẽ diễn ra trong 24 giờ tới. Nêu rõ giờ, tên căn, địa chỉ. Dặn khách báo lại nếu cần đổi giờ.',\n  FEEDBACK: 'Khách đã đi xem nhà hôm trước. Cảm ơn, hỏi cảm nhận về căn nhà, gợi ý bước tiếp theo: xem thêm căn khác hoặc trao đổi về đặt cọc. Cuối email có nút \"Gửi cảm nhận\", hãy mời khách bấm nút đó và KHÔNG tự chèn đường link.',\n  EXPIRE_LEAD: '',\n  STAFF_NUDGE: '',\n  ATTENDANCE_CHECK: '',\n  ATTENDANCE_ESCALATE: '',\n};\nconst eventTypes = {\n  EXPIRE_LEAD: 'LEAD_EXPIRED_NOTIFIED',\n  REMINDER: 'REMINDER_SENT',\n  FEEDBACK: 'FEEDBACK_ASKED',\n  STAFF_NUDGE: 'RESPONSE_OVERDUE',\n  ATTENDANCE_CHECK: 'ATTENDANCE_CHECK_SENT',\n  ATTENDANCE_ESCALATE: 'ATTENDANCE_ESCALATED',\n};\nreturn {\n  json: {\n    ...lead,\n    nameHtml: esc(lead.name),\n    needsHtml: esc(lead.needs),\n    phoneHtml: esc(lead.phone),\n    propertyName: p.name,\n    propertyAddress: p.address,\n    viewingTimeText: lead.type === 'STAFF_NUDGE' ? 'Chưa có lịch xem' : DateTime.fromISO(new Date(lead.viewing_time).toISOString()).setZone('Asia/Ho_Chi_Minh').toFormat(\"HH:mm 'ngày' dd/MM/yyyy\"),\n    purpose: purposes[lead.type],\n    eventType: eventTypes[lead.type],\n  },\n};",
+        "jsCode": "const lead = $('Loop Over Items').item.json;\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst p = $json; // kết quả GET /api/properties/:id\nconst purposes = {\n  REMINDER: 'Nhắc khách lịch xem nhà sẽ diễn ra trong 24 giờ tới. Nêu rõ giờ, tên căn, địa chỉ. Dặn khách báo lại nếu cần đổi giờ.',\n  FEEDBACK: 'Khách đã đi xem nhà hôm trước. Cảm ơn, hỏi cảm nhận về căn nhà, gợi ý bước tiếp theo: xem thêm căn khác hoặc trao đổi về đặt cọc. Cuối email có nút \"Gửi cảm nhận\", hãy mời khách bấm nút đó và KHÔNG tự chèn đường link.',\n  EXPIRE_LEAD: '',\n  STAFF_NUDGE: '',\n  ATTENDANCE_CHECK: '',\n  ATTENDANCE_ESCALATE: '',\n};\nconst eventTypes = {\n  REBOOK_INVITE: 'REBOOK_INVITE_SENT',\n  EXPIRE_LEAD: 'LEAD_EXPIRED_NOTIFIED',\n  REMINDER: 'REMINDER_SENT',\n  FEEDBACK: 'FEEDBACK_ASKED',\n  STAFF_NUDGE: 'RESPONSE_OVERDUE',\n  ATTENDANCE_CHECK: 'ATTENDANCE_CHECK_SENT',\n  ATTENDANCE_ESCALATE: 'ATTENDANCE_ESCALATED',\n};\nreturn {\n  json: {\n    ...lead,\n    nameHtml: esc(lead.name),\n    needsHtml: esc(lead.needs),\n    phoneHtml: esc(lead.phone),\n    propertyName: p.name,\n    propertyAddress: p.address,\n    viewingTimeText: lead.type === 'STAFF_NUDGE' ? 'Chưa có lịch xem' : DateTime.fromISO(new Date(lead.viewing_time).toISOString()).setZone('Asia/Ho_Chi_Minh').toFormat(\"HH:mm 'ngày' dd/MM/yyyy\"),\n    purpose: purposes[lead.type],\n    eventType: eventTypes[lead.type],\n  },\n};",
         "mode": "runOnceForEachItem"
       },
       "type": "n8n-nodes-base.code",
@@ -198,7 +198,7 @@
           "conditions": [
             {
               "id": "c-need-ai",
-              "leftValue": "={{ !['STAFF_NUDGE','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD'].includes($json.type) }}",
+              "leftValue": "={{ ['REMINDER','FEEDBACK'].includes($json.type) }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -427,7 +427,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const c=$('Loop Over Items').item.json;\nlet usedFallback=false;\ntry{usedFallback=!!$('Kiểm tra nội dung AI').item.json.usedFallback}catch{}\nreturn {json:{...c,usedFallback}};",
+        "jsCode": "const c=$('Loop Over Items').item.json;\nlet usedFallback=false;\nif (['REMINDER','FEEDBACK'].includes(c.type)) try{usedFallback=!!$('Kiểm tra nội dung AI').item.json.usedFallback}catch{}\nreturn {json:{...c,usedFallback}};",
         "mode": "runOnceForEachItem"
       },
       "type": "n8n-nodes-base.code",
@@ -492,7 +492,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const rows = $input.all().map(i => i.json);\nconst failed = rows.filter(r => r.type === 'ERROR').length;\nconst skipped=rows.filter(r=>r.type==='SKIPPED').length;\nconst ok = rows.filter(r => !['ERROR','SKIPPED'].includes(r.type));\nconst count = t => ok.filter(r => r.type === t).length;\nreturn [{\n  json: {\n    total: ok.length,\n    skipped,\n    failed,\n    review: rows.filter(r=>r.needsReview).length,\n    reminder: count('REMINDER'),\n    feedback: count('FEEDBACK'),\n    staffNudge: count('STAFF_NUDGE'),\n    expired: count('EXPIRE_LEAD'),\n    attendanceCheck: count('ATTENDANCE_CHECK'),\n    attendanceEscalate: count('ATTENDANCE_ESCALATE'),\n    fallback: ok.filter(r => r.usedFallback).length,\n  },\n}];"
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst failed = rows.filter(r => r.type === 'ERROR').length;\nconst skipped=rows.filter(r=>r.type==='SKIPPED').length;\nconst ok = rows.filter(r => !['ERROR','SKIPPED'].includes(r.type));\nconst count = t => ok.filter(r => r.type === t).length;\nreturn [{\n  json: {\n    total: ok.length,\n    skipped,\n    failed,\n    review: rows.filter(r=>r.needsReview).length,\n    rebook: count('REBOOK_INVITE'),\n    reminder: count('REMINDER'),\n    feedback: count('FEEDBACK'),\n    staffNudge: count('STAFF_NUDGE'),\n    expired: count('EXPIRE_LEAD'),\n    attendanceCheck: count('ATTENDANCE_CHECK'),\n    attendanceEscalate: count('ATTENDANCE_ESCALATE'),\n    fallback: ok.filter(r => r.usedFallback).length,\n  },\n}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -541,7 +541,7 @@
         "fromEmail": "nhadn2457@gmail.com",
         "toEmail": "={{ $('Cấu hình').first().json.managerEmail }}",
         "subject": "=[BÁO CÁO] Follow-up tự động: {{ $json.total }} việc xong, {{ $json.failed }} lỗi",
-        "html": "=</li><li>Thông báo lịch đã đóng EXPIRED: <b>{{ $json.expired }}</b></li></ul><p>Lead quá hạn được đóng tại bước nhận việc; số trên đếm thông báo quản lý hoàn tất, không phải tổng số lead đóng.</p>",
+        "html": "=<ul><li>Nhắc lịch: {{ $json.reminder }}</li><li>Hỏi cảm nhận: {{ $json.feedback }}</li><li>Mời hẹn lại: {{ $json.rebook }}</li><li>Quá hạn phản hồi: {{ $json.staffNudge }}</li><li>Nhắc điểm danh: {{ $json.attendanceCheck }}</li><li>Báo quản lý về điểm danh: {{ $json.attendanceEscalate }}</li><li>Thông báo lịch đã đóng EXPIRED: {{ $json.expired }}</li><li>Bỏ qua: {{ $json.skipped }}. Cần đối soát: {{ $json.review }}.</li></ul><p>Số liệu tính theo tác vụ đã hoàn tất trong lượt quét, gồm cả các lần hoàn tất lại dữ liệu.</p>",
         "options": {
           "appendAttribution": false
         }
@@ -763,7 +763,7 @@
       "onError": "continueErrorOutput",
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const ctx=$('Chuẩn bị ngữ cảnh').item.json;\nif(['STAFF_NUDGE','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD'].includes(ctx.type)) return {json:$('Chuẩn bị thông báo NV').item.json};\nreturn {json:$('Kiểm tra nội dung AI').item.json};"
+        "jsCode": "const ctx=$('Chuẩn bị ngữ cảnh').item.json;\nif (ctx.type === 'REBOOK_INVITE') {\n  if (!$json.email) throw new Error('Chưa xác nhận địa chỉ nhận thư mời hẹn lại');\n  return { json: { ...$('Thư mời hẹn lại').item.json, email: $json.email } };\n}\nif(['STAFF_NUDGE','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD'].includes(ctx.type)) return {json:$('Chuẩn bị thông báo NV').item.json};\nreturn {json:$('Kiểm tra nội dung AI').item.json};"
       }
     },
     {
@@ -1021,7 +1021,7 @@
       "onError": "continueErrorOutput",
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "throw new Error('Không được phép gửi; giữ lại tác vụ để kiểm tra, không tự gửi lại');"
+        "jsCode": "if ($json.skipped === true) return { json: $json };\nthrow new Error('Không được phép gửi; giữ lại tác vụ để kiểm tra, không tự gửi lại');"
       }
     },
     {
@@ -1074,7 +1074,7 @@
     },
     {
       "parameters": {
-        "content": "## 4. AI soạn nội dung",
+        "content": "## 4. AI soạn nhắc lịch và hỏi cảm nhận\nThư mời hẹn lại dùng mẫu cố định bên dưới.",
         "height": 1040,
         "width": 520,
         "color": 4
@@ -1276,6 +1276,54 @@
       },
       "retryOnFail": false,
       "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Mời hẹn lại?",
+      "id": "l2-rebook-route",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "l2-is-rebook",
+              "leftValue": "={{ $json.type === 'REBOOK_INVITE' }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $json;\nconst base = String($('Cấu hình').first().json.publicWebUrl ?? '').trim().replace(/\\/+$/, '');\nconst propertyId = Number(ctx.property_id);\nif (!/^https?:\\/\\/[^\\s\"<>?#]+$/i.test(base) || !Number.isSafeInteger(propertyId) || propertyId < 1 || !ctx.propertyName)\n  throw new Error('Thiếu đường dẫn web hoặc thông tin căn nhà để mời hẹn lại');\nconst esc = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst url = base + '/nha/' + propertyId;\nconst body = 'Chào anh/chị ' + ctx.name + ', mình chưa gặp được anh/chị trong buổi xem ' + ctx.propertyName + '. Nếu vẫn quan tâm, anh/chị có thể chọn giờ khác ở đường dẫn bên dưới.';\nconst bodyHtml = '<p>' + esc(body) + '</p><p><a href=\"' + esc(url) + '\">Chọn lại giờ xem nhà</a></p>';\nreturn { json: { ...ctx, subject: 'Mời anh/chị chọn lại giờ xem nhà', body, bodyHtml } };",
+        "mode": "runOnceForEachItem"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2130,
+        480
+      ],
+      "id": "l2-rebook-letter",
+      "onError": "continueErrorOutput",
+      "name": "Thư mời hẹn lại"
     }
   ],
   "pinData": {},
@@ -1387,7 +1435,7 @@
       "main": [
         [
           {
-            "node": "Cần qua AI?",
+            "node": "Mời hẹn lại?",
             "type": "main",
             "index": 0
           }
@@ -1707,7 +1755,13 @@
     },
     "Không xác nhận bắt đầu": {
       "main": [
-        [],
+        [
+          {
+            "node": "Gom bỏ qua",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Có mã tác vụ?",
@@ -1895,6 +1949,42 @@
         [
           {
             "node": "Chuẩn bị ngữ cảnh",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mời hẹn lại?": {
+      "main": [
+        [
+          {
+            "node": "Thư mời hẹn lại",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cần qua AI?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Thư mời hẹn lại": {
+      "main": [
+        [
+          {
+            "node": "Bắt đầu gửi",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Có mã tác vụ?",
             "type": "main",
             "index": 0
           }

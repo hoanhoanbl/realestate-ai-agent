@@ -329,6 +329,63 @@ const DAY = 86_400_000;
     });
   });
 
+  async function missedVisit() {
+    const lead = await db.getRepository(Lead).save({
+      name: 'Khách FE-46', phone: '0901000046', email: 'l2@example.test',
+      status: 'CONFIRMED', assignedUserId: sale.id, firstResponseAt: new Date(),
+    });
+    const viewingTime = new Date(Date.now() - 5 * HOUR);
+    const visit = await db.getRepository(Viewing).save({
+      leadId: lead.id, propertyId: property.id, viewingTime, status: 'NEW',
+    });
+    await viewings.recordAttendance(visit.id, { outcome: 'NO_SHOW', next: 'CLOSE' }, sale);
+    const dto = { leadId: lead.id, viewingId: visit.id, viewingTime: viewingTime.toISOString(),
+      type: 'REBOOK_INVITE' as const, owner: 'worker-1' };
+    const due = async () => (await db.query(FOLLOWUP_SELECTOR_SQL)).filter(
+      (r: any) => r.type === 'REBOOK_INVITE' && r.viewing_id === visit.id);
+    return { dto, due };
+  }
+
+  it('FE-46: late attendance starts a new two-hour window, concurrent workers deliver only once', async () => {
+    const { dto, due } = await missedVisit();
+    const visit = await db.getRepository(Viewing).findOneByOrFail({ id: dto.viewingId });
+    expect(visit.noShowAt).toBeInstanceOf(Date);
+    expect(await due()).toHaveLength(1);
+    await expect(viewings.recordAttendance(visit.id, { outcome: 'NO_SHOW', next: 'CLOSE' }, sale)).rejects.toThrow();
+    const claims = await Promise.all([followups.claim(dto), followups.claim({ ...dto, owner: 'worker-2' })]);
+    expect(claims.filter(c => c.claimed)).toHaveLength(1);
+    const job = claims.find(c => c.claimed)!;
+    expect(await followups.start(job.taskId!, job.token!)).toMatchObject({ allowed: true, email: 'l2@example.test' });
+    await followups.actionDone(job.taskId!, { token: job.token!, receipt: 'mock-mail' });
+    await db.getRepository(FollowupTask).update(job.taskId!, { leaseUntil: new Date(0) });
+    expect(await due()).toHaveLength(1);
+    await followups.complete(job.taskId!, job.token!);
+    expect(await due()).toHaveLength(0);
+    expect(await db.getRepository(LeadEvent).countBy({ leadId: dto.leadId, type: 'REBOOK_INVITE_SENT' })).toBe(1);
+  });
+
+  it('FE-46: a new booking after claim cancels the invitation and logs only once', async () => {
+    const { dto, due } = await missedVisit();
+    const job = await followups.claim(dto);
+    await db.getRepository(Viewing).save({ propertyId: property.id, leadId: dto.leadId,
+      viewingTime: new Date(Date.now() + 8 * HOUR), status: 'NEW' });
+    expect(await followups.start(job.taskId!, job.token!)).toMatchObject({ allowed: false, skipped: true });
+    expect(await due()).toHaveLength(0);
+    expect((await followups.claim(dto)).claimed).toBe(false);
+    expect(await db.getRepository(LeadEvent).countBy({ leadId: dto.leadId, type: 'REBOOK_INVITE_SKIPPED' })).toBe(1);
+  });
+
+  it('FE-46: missing email is logged and legacy visits with no known attendance date stay excluded', async () => {
+    const { dto, due } = await missedVisit();
+    await db.getRepository(Viewing).update(dto.viewingId, { noShowAt: null });
+    expect(await due()).toHaveLength(0);
+    await db.getRepository(Viewing).update(dto.viewingId, { noShowAt: new Date() });
+    await db.getRepository(Lead).update(dto.leadId, { email: null });
+    expect(await due()).toHaveLength(1);
+    expect(await followups.claim(dto)).toMatchObject({ claimed: false, reason: 'Khách không có email' });
+    expect(await due()).toHaveLength(0);
+  });
+
   // ---- Task 2.4: FE-54 + SOLD + cancelled/rescheduled in L2 ----
   it('2.4: blocks L2 REMINDER on SOLD (before scan & after claim), cancelled, rescheduled, and enforces exact FE-54 24h boundary', async () => {
     const lead = await db.getRepository(Lead).save({

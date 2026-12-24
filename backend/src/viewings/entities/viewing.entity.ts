@@ -5,7 +5,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
-// Kết quả buổi xem. Mỗi khách (lead) chỉ có đúng một dòng viewing: hẹn lại thì sửa giờ trên dòng này.
+// Một khách có thể có nhiều buổi. Đổi giờ trực tiếp giữ nguyên mã buổi.
 // NEW (chờ xem) -> ATTENDED (khách có đến) | NO_SHOW (khách không đến, đã đóng) | CANCELLED (huỷ)
 export const VIEWING_STATUSES = ['NEW', 'ATTENDED', 'NO_SHOW', 'CANCELLED'];
 
@@ -22,6 +22,10 @@ export class Viewing {
 
   @Column({ name: 'viewing_time', type: 'timestamptz', nullable: true })
   viewingTime: Date;
+
+  // Chỉ ghi khi điểm danh vắng và không hẹn lại ngay. Lịch sử cũ không suy đoán từ giờ hẹn.
+  @Column({ name: 'no_show_at', type: 'timestamptz', nullable: true })
+  noShowAt?: Date | null;
 
   @Column({ default: 'NEW' })
   status: string;

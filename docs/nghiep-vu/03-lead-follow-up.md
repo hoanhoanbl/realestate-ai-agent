@@ -150,7 +150,7 @@ Mỗi phản hồi mới tạo **một việc** cho sale, có hạn, có nhắc,
 
 ## 4. Lead im lặng và đóng lead
 
-Bản local FE-45 thay nhắc HOT/WARM/COLD im lặng bằng luồng 9; SQL selector L2 đã đồng bộ, các node Mautic cũ chưa gỡ (FE-46). Bản server cũ chưa được thay trong lượt này. Chi tiết nghiệm thu và giới hạn: [FE-45](../fe-45-cham-khach-theo-bac.md).
+[Luồng 9](../luong/luong-9-follow-up-bac.md) phụ trách khách im lặng. [Luồng 2](../luong/luong-2-follow-up.md) đã gỡ các nhánh Mautic và bổ sung thư mời hẹn lại FE-46 trong bản làm việc. Cần nghiệm thu trên môi trường thử.
 
 ### 4.2. Nhắc sau 7 ngày, đóng sau 14 ngày **[FE-45 triển khai local, chưa phát hành]**
 
@@ -227,7 +227,7 @@ Nguyên tắc: thà để người kiểm tra còn hơn gửi trùng cho khách.
 
 ## 7. Nuôi khách qua Mautic **[Mở rộng]**
 
-Marketing Automation qua Mautic nằm ngoài đề tài, đóng băng từ 13/11: không làm thêm, ghi là phần mở rộng trong báo cáo. Các quy tắc dưới đây là phần đã có trong code (luồng 7, 8).
+Marketing Automation qua Mautic nằm ngoài đề tài, đóng băng từ 13/11: không làm thêm, ghi là phần mở rộng trong báo cáo. Các quy tắc dưới đây mô tả phiên bản cũ. Luồng 7 và 8 đã được gỡ khỏi bộ workflow hiện tại.
 
 ### 7.1. Đồng bộ khách sang Mautic
 

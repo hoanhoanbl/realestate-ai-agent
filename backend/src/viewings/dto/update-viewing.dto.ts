@@ -10,7 +10,7 @@ export class AttendanceDto {
   @IsIn(['ATTENDED', 'NO_SHOW'])
   outcome: string;
 
-  // Khách không đến: hẹn lại (giữ khách, đổi giờ) hoặc đóng (mất khách, lý do NO_SHOW)
+  // CLOSE chỉ kết thúc buổi xem. RESCHEDULE đổi giờ ngay, không mời hẹn lại.
   @ValidateIf((o: AttendanceDto) => o.outcome === 'NO_SHOW')
   @IsIn(['RESCHEDULE', 'CLOSE'])
   next?: string;

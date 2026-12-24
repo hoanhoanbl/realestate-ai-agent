@@ -4,6 +4,9 @@ export interface FollowupSnapshot {
   status: string; level: string | null; consent_marketing?: boolean;
   created_at: string | Date; viewing_time: string | Date; viewing_status: string;
   property_status?: string | null;
+  no_show_at?: string | Date | null;
+  has_open_viewing?: boolean;
+  rebook_sent?: boolean;
   reminder_sent: boolean; confirmation_covers_reminder?: boolean; has_open_reschedule_request?: boolean;
   feedback_asked: boolean; feedback_asked_at: string | Date | null;
   has_feedback: boolean; nurture_started?: boolean; staff_nudged: boolean; cooling_down: boolean;
@@ -19,6 +22,20 @@ export const LADDER_REACH_DAYS = [1, 3, 7];
 export const LADDER_QUIET_DAYS = 7;
 export const LADDER_STALE_DAYS = 14;
 export { isLadderDue } from './ladder-policy';
+
+// Mốc 2 giờ tính từ thao tác của sale, không phải từ giờ hẹn. Không dùng quyền email L9.
+export function rebookBlock(s: FollowupSnapshot, now: Date): string | null {
+  const marked = s.no_show_at ? new Date(s.no_show_at).getTime() : NaN;
+  if (s.viewing_status !== 'NO_SHOW' || !Number.isFinite(marked) || marked > now.getTime())
+    return 'Chưa có điểm danh vắng hợp lệ';
+  if (s.rebook_sent) return 'Đã gửi thư cho buổi xem này';
+  if (now.getTime() - marked > 2 * 3_600_000) return 'Đã quá 2 giờ từ lúc điểm danh vắng';
+  if (['LOST', 'DEPOSIT', 'SIGNED'].includes(s.status)) return `Trạng thái khách: ${s.status}`;
+  if (s.property_status !== 'AVAILABLE') return 'Căn nhà không còn mở bán';
+  if (s.has_open_viewing) return 'Khách đã có lịch xem khác';
+  if (!s.email?.trim()) return 'Khách không có email';
+  return null;
+}
 
 export function isFollowupDue(s: FollowupSnapshot, type: FollowupType, now: Date): boolean {
   if (type === 'STAFF_NUDGE') return !s.cooling_down && ['CONSULTING','NEW','CONFIRMED','VIEWED'].includes(s.status) &&
@@ -46,7 +63,7 @@ export function isFollowupDue(s: FollowupSnapshot, type: FollowupType, now: Date
     case 'ATTENDANCE_ESCALATE': return s.status === 'CONFIRMED' && s.viewing_status === 'NEW' &&
       !s.attendance_escalated && s.attendance_check_at !== null &&
       now.getTime() - new Date(s.attendance_check_at).getTime() > 24 * hour;
-    // Các loại của luồng 9 và thư mời hẹn lại có điều kiện riêng (FE-45, FE-46): chưa nhận qua đường lịch xem này.
-    case 'LADDER_REACH': case 'LADDER_QUIET': case 'LADDER_STALE': case 'LADDER_EMAIL': case 'REBOOK_INVITE': return false;
+    case 'REBOOK_INVITE': return !rebookBlock(s, now);
+    case 'LADDER_REACH': case 'LADDER_QUIET': case 'LADDER_STALE': case 'LADDER_EMAIL': return false;
   }
 }

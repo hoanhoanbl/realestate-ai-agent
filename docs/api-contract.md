@@ -33,9 +33,17 @@ Khách đăng ký xem nhà (web khu khách; app chỉ dành cho nhân viên)
   -> Nhân viên bấm Duyệt (link /duyet/<mã> hoặc web admin) -> Backend gọi luồng 1b
      -> n8n gửi email chốt lịch, PUT status = CONFIRMED
   -> Nếu n8n hỏng giữa chừng (trước khi cập nhật điểm): n8n báo Backend automationStatus = FAILED
-Luồng 2 (mỗi giờ): đọc DB, gửi email nhắc lịch / hỏi cảm nhận / nhắc khách WARM, ghi lead_events.
-Luồng 7: Backend gọi webhook lead-changed -> n8n đồng bộ sang Mautic contact -> gọi PUT /leads/:id/mautic lưu mauticContactId.
+Luồng 2 chạy mỗi giờ, nhắc lịch, hỏi cảm nhận, mời hẹn lại và theo dõi việc của nhân viên.
+Luồng 9 chăm khách theo bậc, có quy tắc riêng cho việc duyệt và gửi thư.
 ```
+
+### Luồng 2 · Mời khách vắng hẹn lại (FE-46)
+
+Các lệnh dưới đây dùng `POST /api/followups` kèm đường dẫn con và `X-Webhook-Secret`. L2 chỉ xét lịch `NO_SHOW` có `viewings.no_show_at`. Xem [quy tắc và khôi phục](luong/luong-2-follow-up.md).
+
+1. `/claim` nhận `type=REBOOK_INVITE`, `leadId`, `viewingId`, `viewingTime` và `owner`. Khi `claimed=false`, đọc `reason` rồi bỏ qua. Khi nhận việc, giữ `taskId` và `token`. Nếu `resume=true` chỉ gọi `complete`.
+2. `/:id/start` nhận `token` và có thể kèm `executionId`. Chỉ gửi khi `allowed=true`, dùng `email` vừa trả về. Nếu `skipped=true` thì backend đã hủy tác vụ và ghi `REBOOK_INVITE_SKIPPED`. Không gọi `fail` cho trường hợp này.
+3. SMTP xác nhận thành công thì gọi `/:id/action-done` rồi `/:id/complete` với token để ghi `REBOOK_INVITE_SENT`. Nếu không xác định SMTP đã nhận thư hay chưa, báo `/:id/fail` để đối soát, không tự gửi lại.
 
 ## 1. Backend → n8n (webhook)
 

@@ -14,6 +14,13 @@ export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("vi-VN", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
+// "21:00 24/12", thêm năm khi khác năm nay. Dùng ở bảng cho gọn, ngày giờ đầy đủ để trong title
+export function formatShort(iso: string): string {
+  const [year, month, day] = vnDayKey(iso).split("-");
+  const thisYear = vnDayKey(new Date(Date.now())).slice(0, 4);
+  return `${formatTime(iso)} ${day}/${month}${year === thisYear ? "" : `/${year}`}`;
+}
+
 // "Hôm nay", "Ngày mai", "Hôm qua" hoặc "Thứ Sáu, 31/10"
 export function dayLabel(iso: string): string {
   const key = vnDayKey(iso);

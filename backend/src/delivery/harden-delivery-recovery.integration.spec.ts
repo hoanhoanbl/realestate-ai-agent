@@ -396,10 +396,14 @@ const HOUR = 3_600_000;
     });
     await delivery.markFailed(aiBegin.actionId, { phase: 'BEFORE_SEND', reason: 'Gemini 503' });
 
-    const alertBegin = await delivery.begin({
+    const beginAlert = () => delivery.begin({
       actionKey: `L5_MANAGER_ALERT:${works[0].feedbackId}`,
       workflow: 'L5', actionType: 'MANAGER_ALERT', entityType: 'FEEDBACK', entityId: works[0].feedbackId, leadId: lead.id, channel: 'EMAIL', recipientMasked: 'manager',
     });
+    const starts = await Promise.all([beginAlert(), beginAlert()]);
+    expect(starts.filter(result => result.proceed)).toHaveLength(1);
+    expect(starts[0].actionId).toBe(starts[1].actionId);
+    const alertBegin = starts.find(result => result.proceed)!;
     expect(alertBegin.proceed).toBe(true);
     await delivery.markCompleted(alertBegin.actionId, { receipt: '<alert-1@smtp.test>' });
 
@@ -435,6 +439,9 @@ const HOUR = 3_600_000;
       workflow: 'L5', actionType: 'ANALYZE', entityType: 'FEEDBACK', entityId: works[0].feedbackId, leadId: lead.id, channel: 'AI',
     });
     expect(aiRetry.proceed).toBe(true);
+    const result = { sentiment: 'NEGATIVE', summary: 'Cần hỗ trợ', nextAction: 'Gọi lại' };
+    await Promise.all([1, 2].map(() => feedbackService.saveAiResult(works[0].feedbackId, result)));
+    expect(await db.getRepository(LeadEvent).countBy({ leadId: lead.id, type: 'FEEDBACK_ANALYZED' })).toBe(1);
     await delivery.markCompleted(aiRetry.actionId);
 
     // Manager reconciles thank-you as delivered -> complete -> outbox becomes COMPLETED!
@@ -443,7 +450,10 @@ const HOUR = 3_600_000;
       { resolution: 'delivered', note: 'Thư cảm ơn đã có trong Mailpit', receipt: '<thanks-1@smtp>' },
       { id: manager.id, email: manager.email, name: manager.name, role: 'MANAGER' },
     );
-    await delivery.markCompleted(thankBegin.actionId);
+    expect(await db.getRepository(FeedbackOutboxEvent).findOneByOrFail({ feedbackId: works[0].feedbackId }))
+      .toMatchObject({ status: 'PENDING' });
+    expect(await db.getRepository(DeliveryAction).findOneByOrFail({ id: thankBegin.actionId }))
+      .toMatchObject({ status: 'COMPLETED', receipt: '<thanks-1@smtp>' });
     const fin2 = await outbox.finalize(works[0].feedbackId);
     expect(fin2.status).toBe('COMPLETED');
   });

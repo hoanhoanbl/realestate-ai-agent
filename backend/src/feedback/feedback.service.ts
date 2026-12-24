@@ -111,12 +111,23 @@ export class FeedbackService {
   }
 
   async saveAiResult(id: number, dto: FeedbackAiResultDto): Promise<Feedback> {
-    const feedback = await this.feedbackRepository.findOne({ where: { id } });
-    if (!feedback) throw new NotFoundException(`Feedback with id ${id} not found`);
-    feedback.aiSentiment = dto.sentiment;
-    feedback.aiSummary = dto.summary;
-    feedback.aiNextAction = dto.nextAction;
-    return this.feedbackRepository.save(feedback);
+    return this.feedbackRepository.manager.transaction(async em => {
+      const repo = em.getRepository(Feedback);
+      const feedback = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!feedback) throw new NotFoundException(`Feedback with id ${id} not found`);
+      const firstAnalysis = feedback.aiSentiment == null;
+      feedback.aiSentiment = dto.sentiment;
+      feedback.aiSummary = dto.summary;
+      feedback.aiNextAction = dto.nextAction;
+      const saved = await repo.save(feedback);
+      if (firstAnalysis) {
+        await em.getRepository(LeadEvent).save({
+          leadId: feedback.leadId, type: 'FEEDBACK_ANALYZED',
+          note: `feedback=${id} · ${dto.sentiment}: ${dto.summary}`,
+        });
+      }
+      return saved;
+    });
   }
 
   // Cho trang chi tiết khách ở admin

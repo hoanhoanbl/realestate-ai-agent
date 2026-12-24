@@ -1,3 +1,4 @@
+import { FeedbackOutboxEvent } from '../feedback/feedback-outbox.entity';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { DeliveryAction, type DeliveryStatus } from './delivery-action.entity';
@@ -29,48 +30,42 @@ export class DeliveryActionsService {
     const run = async (em: EntityManager): Promise<BeginDeliveryResult> => {
       const repo = em.getRepository(DeliveryAction);
       const now = new Date();
-      let existing = await repo.findOne({
+      // Serialize the first insert too: a row lock alone cannot lock a missing key.
+      await em.query('SELECT pg_advisory_xact_lock(1004, hashtext($1))', [dto.actionKey]);
+      const existing = await repo.findOne({
         where: { actionKey: dto.actionKey },
         lock: { mode: 'pessimistic_write' },
       });
 
       if (!existing) {
-        try {
-          const created = await repo.save(
-            repo.create({
-              actionKey: dto.actionKey,
-              workflow: dto.workflow,
-              actionType: dto.actionType,
-              entityType: dto.entityType,
-              entityId: dto.entityId,
-              leadId: dto.leadId ?? null,
-              executionId: dto.executionId ?? null,
-              channel: dto.channel,
-              recipientMasked: dto.recipientMasked ?? null,
-              status: 'STARTED',
-              receipt: null,
-              reason: null,
-              attemptCount: 1,
-              metadata: dto.metadata ?? {},
-              attemptedAt: now,
-            }),
-          );
-          return {
-            proceed: true,
-            needsFinalize: false,
-            state: 'STARTED',
-            actionId: created.id,
-            actionKey: created.actionKey,
+        const created = await repo.save(
+          repo.create({
+            actionKey: dto.actionKey,
+            workflow: dto.workflow,
+            actionType: dto.actionType,
+            entityType: dto.entityType,
+            entityId: dto.entityId,
+            leadId: dto.leadId ?? null,
+            executionId: dto.executionId ?? null,
+            channel: dto.channel,
+            recipientMasked: dto.recipientMasked ?? null,
+            status: 'STARTED',
             receipt: null,
             reason: null,
-          };
-        } catch (err: any) {
-          if (err?.code !== '23505') throw err;
-          existing = await repo.findOneOrFail({
-            where: { actionKey: dto.actionKey },
-            lock: { mode: 'pessimistic_write' },
-          });
-        }
+            attemptCount: 1,
+            metadata: dto.metadata ?? {},
+            attemptedAt: now,
+          }),
+        );
+        return {
+          proceed: true,
+          needsFinalize: false,
+          state: 'STARTED',
+          actionId: created.id,
+          actionKey: created.actionKey,
+          receipt: null,
+          reason: null,
+        };
       }
 
       if (existing.status === 'COMPLETED' || existing.status === 'SKIPPED') {
@@ -207,6 +202,7 @@ export class DeliveryActionsService {
   async markSkipped(actionKey: string, defaults: Omit<BeginDeliveryActionDto, 'actionKey'>, reason: string) {
     return this.db.transaction(async (em) => {
       const repo = em.getRepository(DeliveryAction);
+      await em.query('SELECT pg_advisory_xact_lock(1004, hashtext($1))', [actionKey]);
       let row = await repo.findOne({ where: { actionKey }, lock: { mode: 'pessimistic_write' } });
       if (row && ['COMPLETED', 'DELIVERED'].includes(row.status)) return row;
       row ??= repo.create({
@@ -272,6 +268,15 @@ export class DeliveryActionsService {
         row.reason = null;
       } else {
         row.status = 'FAILED_BEFORE_SEND';
+      }
+      if (row.workflow === 'L5' && row.entityType === 'FEEDBACK') {
+        // L5's completion step only records delivery. The receipt has now been verified.
+        if (dto.resolution === 'delivered') row.status = 'COMPLETED';
+        const outbox = em.getRepository(FeedbackOutboxEvent);
+        await outbox.createQueryBuilder().update()
+          .set({ status: 'PENDING', nextAttemptAt: new Date(), lastError: null })
+          .where('feedback_id = :id AND status <> :closed', { id: row.entityId, closed: 'COMPLETED' })
+          .execute();
       }
       return repo.save(row);
     });

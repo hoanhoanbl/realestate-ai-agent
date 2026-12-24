@@ -125,7 +125,7 @@ CREATE INDEX IF NOT EXISTS idx_feedback_outbox_status_next
 UPDATE followup_tasks
 SET
   state = 'CANCELLED',
-  last_error = COALESCE(NULLIF(last_error, ''), 'Đã dừng do gỡ tích hợp marketing (harden-core-n8n-workflows)'),
+  error = COALESCE(NULLIF(error, ''), 'Đã dừng do gỡ tích hợp marketing (harden-core-n8n-workflows)'),
   updated_at = now()
 WHERE type IN ('WARM_NUDGE', 'HOT_NUDGE', 'COLD_NURTURE')
   AND state IN ('CLAIMED', 'FAILED', 'ACTION_STARTED', 'ACTION_DONE');

@@ -2,7 +2,7 @@ BEGIN;
 SET LOCAL jit = off;
 CREATE TEMP TABLE properties(id int,status text DEFAULT 'AVAILABLE') ON COMMIT DROP;
 CREATE TEMP TABLE leads(id int,name text,email text,phone text,needs text,level text,status text,created_at timestamptz,consent_marketing boolean,mautic_contact_id int,lost_reason text,assigned_user_id int,assigned_at timestamptz,response_due_at timestamptz,first_response_at timestamptz) ON COMMIT DROP;
-CREATE TEMP TABLE viewings(id int,lead_id int,property_id int,viewing_time timestamptz,status text DEFAULT 'NEW') ON COMMIT DROP;
+CREATE TEMP TABLE viewings(id int,lead_id int,property_id int,viewing_time timestamptz,status text DEFAULT 'NEW',no_show_at timestamptz) ON COMMIT DROP;
 CREATE TEMP TABLE viewing_reschedule_tasks(id int,viewing_id int,status text) ON COMMIT DROP;
 CREATE TEMP TABLE lead_events(lead_id int,type text,note text,created_at timestamptz) ON COMMIT DROP;
 CREATE TEMP TABLE feedbacks(lead_id int,submitted_at timestamptz,token text) ON COMMIT DROP;
@@ -126,5 +126,23 @@ END $$;
 TRUNCATE pg_temp.leads,pg_temp.viewings,pg_temp.viewing_reschedule_tasks,pg_temp.lead_events,pg_temp.feedbacks,pg_temp.followup_tasks;
 DO $$ BEGIN
  IF (SELECT count(*) FROM selected_tasks WHERE type='NO_TASKS' AND lead_id IS NULL) <> 1 THEN RAISE EXCEPTION 'Empty selection must produce exactly one NO_TASKS row'; END IF;
+END $$;
+-- FE-46: 101 lịch vắng mới, một lịch cũ không có mốc điểm danh và một lịch đổi giờ ngay.
+INSERT INTO leads(id,name,email,status,created_at)
+ SELECT id,'Test','test@example.invalid','CONSULTING',now()-interval '1 day' FROM generate_series(101,203) id;
+INSERT INTO viewings(id,lead_id,property_id,viewing_time,status,no_show_at)
+ SELECT id,id,1,now()-interval '6 hours',CASE WHEN id=203 THEN 'NEW' ELSE 'NO_SHOW' END,
+ CASE WHEN id=202 THEN NULL ELSE now()-(id-100)*interval '1 minute' END FROM generate_series(101,203) id;
+DO $$ BEGIN
+ IF (SELECT count(*) FROM selected_tasks WHERE type='REBOOK_INVITE')<>101
+ OR EXISTS(SELECT 1 FROM selected_tasks WHERE lead_id IN (202,203) OR email IS NOT NULL)
+ THEN RAISE EXCEPTION 'FE-46: batch must include all 101 eligible visits'; END IF;
+END $$;
+INSERT INTO followup_tasks(lead_id,type,viewing_id,viewing_time,state,available_at,lease_until,task_key)
+ SELECT lead_id,type,viewing_id,viewing_time,'COMPLETED',now(),now(),'done:'||viewing_id FROM selected_tasks;
+DO $$ BEGIN
+ IF (SELECT count(*) FROM selected_tasks)<>1 OR NOT EXISTS(
+   SELECT 1 FROM selected_tasks WHERE type='NO_TASKS')
+ THEN RAISE EXCEPTION 'FE-46: completed visits must not be selected again'; END IF;
 END $$;
 ROLLBACK;

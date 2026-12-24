@@ -272,6 +272,7 @@ export const EVENT_LABELS: Record<string, string> = {
   LADDER_APPROVED: "Nhân viên duyệt thư gửi khách",
   LEAD_STALE_CLOSED: "Đóng khách im lặng quá 14 ngày",
   REBOOK_INVITE_SENT: "Đã mời khách hẹn xem lại",
+  REBOOK_INVITE_SKIPPED: "Không gửi thư mời hẹn lại",
   CONTRACT_PRICE_AGREED: "Ghi giá thoả thuận",
   CONTRACT_ARCHIVED: "Lưu bản hợp đồng đã ký",
   VIEWING_CONFIRMATION_SENT: "Đã gửi thư xác nhận lịch",

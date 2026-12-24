@@ -387,17 +387,28 @@ export class ViewingsService {
       return this.leadsService.findOne(lead.id);
     }
 
-    await this.viewingRepository.update(viewing.id, { status: 'NO_SHOW' });
-    await this.closeOpenRescheduleTasks(this.viewingRepository.manager, viewing.id, 'CANCELLED', user.name, 'Khách không đến buổi xem');
-    await this.leadsService.addEvent(lead.id, {
-      type: 'VIEWING_NO_SHOW',
-      note: `Khách không đến buổi xem ${fmt(viewing.viewingTime)} ${by}`,
+    // L2 phải thấy đồng thời mốc vắng, trạng thái khách và lịch sử đã hoàn tất.
+    return this.viewingRepository.manager.transaction(async em => {
+      const leads = em.getRepository(Lead);
+      const views = em.getRepository(Viewing);
+      const current = await leads.findOne({ where: { id: lead.id }, lock: { mode: 'pessimistic_write' } });
+      const visit = await views.findOne({ where: { id, leadId: lead.id }, lock: { mode: 'pessimistic_write' } });
+      if (current?.status !== 'CONFIRMED' || visit?.status !== 'NEW' || !visit.viewingTime ||
+          visit.viewingTime.getTime() !== viewing.viewingTime?.getTime()) {
+        throw new BadRequestException('Khách hoặc lịch đã thay đổi, hãy tải lại trước khi điểm danh.');
+      }
+      assertViewingStarted(visit.viewingTime);
+      await views.update(visit.id, { status: 'NO_SHOW', noShowAt: new Date() });
+      await this.closeOpenRescheduleTasks(em, visit.id, 'CANCELLED', user.name, 'Khách không đến buổi xem');
+      current.status = await views.existsBy({ leadId: lead.id, status: 'ATTENDED' }) ? 'VIEWED' : 'CONSULTING';
+      await em.getRepository(LeadEvent).save([
+        { leadId: lead.id, actorUserId: user.id, type: 'VIEWING_NO_SHOW',
+          note: `Khách không đến buổi xem ${fmt(visit.viewingTime)} ${by}` },
+        { leadId: lead.id, actorUserId: user.id, type: 'STATUS_CHANGED',
+          note: `CONFIRMED -> ${current.status}: Khách không đến ${dto.note ? dto.note + ' ' : ''}${by}` },
+      ]);
+      return leads.save(current);
     });
-    // Chỉ buổi xem này kết thúc; khách vẫn còn, việc đóng lead do nhân viên quyết định riêng
-    return this.leadsService.restoreBaseStatus(
-      lead.id,
-      `Khách không đến ${dto.note ? dto.note + ' ' : ''}${by}`,
-    );
   }
 
   // ---- Khách tự quản lý lịch qua link /lich/<token> ----

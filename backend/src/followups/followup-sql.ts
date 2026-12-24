@@ -16,6 +16,11 @@ const legacy = (
 export const FOLLOWUP_BASE_SQL = `SELECT l.id AS lead_id,l.name,l.email,l.phone,l.needs,l.status,l.level,l.created_at,l.lost_reason,
  l.assigned_user_id,l.assigned_at,l.response_due_at,l.first_response_at,
  COALESCE(v.id,0) AS viewing_id,v.property_id,v.viewing_time,v.status AS viewing_status,p.status AS property_status,
+ v.no_show_at,
+ CASE WHEN v.status='NO_SHOW' THEN EXISTS(
+   SELECT 1 FROM viewings other WHERE other.lead_id=l.id AND other.id<>v.id AND other.status='NEW'
+ ) ELSE false END AS has_open_viewing,
+ CASE WHEN v.status='NO_SHOW' THEN ${completed('REBOOK_INVITE')} ELSE false END AS rebook_sent,
  (${completed('REMINDER')} OR ${legacy('REMINDER_SENT')}) AS reminder_sent,
  EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='VIEWING_CONFIRMATION_SENT'
  AND e.note='viewing='||v.id::text||';time='||to_char(date_trunc('milliseconds',v.viewing_time) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
@@ -42,8 +47,8 @@ export const FOLLOWUP_BASE_SQL = `SELECT l.id AS lead_id,l.name,l.email,l.phone,
 export const FOLLOWUP_SNAPSHOT_SQL = `SELECT s.*,
  CASE WHEN $2='STAFF_NUDGE:%' THEN 0 ELSE s.viewing_id END AS viewing_id,
  CASE WHEN $2='STAFF_NUDGE:%' THEN s.assigned_at ELSE s.viewing_time END AS viewing_time,
- EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=s.lead_id AND e.type='FOLLOWUP_FAILED' AND e.note LIKE $2
- AND e.created_at>now()-interval '6 hours' AND ($2<>'STAFF_NUDGE:%' OR e.created_at>=s.assigned_at)) AS cooling_down
+ ($2<>'REBOOK_INVITE:%' AND EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=s.lead_id AND e.type='FOLLOWUP_FAILED' AND e.note LIKE $2
+ AND e.created_at>now()-interval '6 hours' AND ($2<>'STAFF_NUDGE:%' OR e.created_at>=s.assigned_at))) AS cooling_down
  FROM (${FOLLOWUP_BASE_SQL} WHERE l.id=$1 AND (v.id=$3 OR $3=0)) s
  ORDER BY s.viewing_id DESC LIMIT 1`;
 
@@ -58,8 +63,22 @@ export const FOLLOWUP_SELECTOR_SQL = `WITH snapshots AS MATERIALIZED (${FOLLOWUP
  WHEN 'ATTENDANCE_CHECK' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND s.viewing_time<now()-interval '2 hours' AND NOT s.attendance_check_sent
  WHEN 'ATTENDANCE_ESCALATE' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND NOT s.attendance_escalated AND s.attendance_check_at<now()-interval '24 hours'
  END
+), rebooking AS (
+ -- Lượt quét đưa cả ca bị chặn tới claim để ghi lý do đúng một lần.
+ -- Không trả địa chỉ cho n8n trước khi start kiểm tra lại dữ liệu hiện tại.
+ SELECT 'REBOOK_INVITE' AS type,lead_id,name,NULL::text AS email,phone,needs,level,property_id,
+   viewing_time,viewing_id,assigned_user_id,response_due_at,
+   no_show_at >= now()-interval '2 hours' AND status NOT IN ('LOST','DEPOSIT','SIGNED')
+   AND property_status='AVAILABLE' AND NOT has_open_viewing AND NULLIF(trim(email),'') IS NOT NULL AS ready,
+   no_show_at
+ FROM snapshots s
+ WHERE viewing_status='NO_SHOW' AND viewing_time IS NOT NULL AND no_show_at<=now() AND NOT rebook_sent
+ AND NOT EXISTS(SELECT 1 FROM followup_tasks t WHERE t.viewing_id=s.viewing_id
+   AND t.type='REBOOK_INVITE' AND t.state='ACTION_DONE')
 ), candidates AS (
  SELECT ${projection} FROM due WHERE NOT EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=due.lead_id AND e.type='FOLLOWUP_FAILED' AND e.note LIKE due.type||':%' AND e.created_at>now()-interval '6 hours')
+ UNION ALL
+ SELECT ${projection} FROM rebooking
  UNION ALL
  SELECT 'STAFF_NUDGE',l.id,l.name,l.email,l.phone,l.needs,l.level,NULL::int,l.assigned_at,0,l.assigned_user_id,l.response_due_at
  FROM leads l WHERE l.status IN ('CONSULTING','NEW','CONFIRMED','VIEWED') AND l.assigned_at IS NOT NULL AND l.first_response_at IS NULL AND l.response_due_at<=now()
@@ -67,17 +86,26 @@ export const FOLLOWUP_SELECTOR_SQL = `WITH snapshots AS MATERIALIZED (${FOLLOWUP
 ), recoverable AS (
  SELECT t.type,l.id AS lead_id,l.name,l.email,l.phone,l.needs,l.level,v.property_id,t.viewing_time,t.viewing_id,l.assigned_user_id,l.response_due_at
  FROM followup_tasks t JOIN leads l ON l.id=t.lead_id LEFT JOIN viewings v ON v.id=t.viewing_id AND v.lead_id=l.id
- WHERE t.type IN ('REMINDER','FEEDBACK','EXPIRE_LEAD','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','STAFF_NUDGE') AND t.available_at<=now() AND t.lease_until<=now() AND (t.state='ACTION_DONE' OR (
+ WHERE t.type IN ('REMINDER','FEEDBACK','EXPIRE_LEAD','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','STAFF_NUDGE','REBOOK_INVITE') AND t.available_at<=now() AND t.lease_until<=now() AND (t.state='ACTION_DONE' OR (
  t.type='EXPIRE_LEAD' AND t.state IN ('CLAIMED','FAILED','ACTION_STARTED') AND l.status='LOST' AND l.lost_reason='EXPIRED' AND v.status='CANCELLED'
  AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)
  AND EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='LEAD_EXPIRED' AND e.note='L2 '||t.task_key)))
-), selected AS (
- SELECT * FROM (SELECT * FROM candidates UNION SELECT * FROM recoverable) tasks
+), unlocked AS (
+ SELECT tasks.*, r.ready IS TRUE AS urgent, r.no_show_at, r.viewing_id IS NOT NULL AS is_rebooking FROM (SELECT * FROM candidates UNION SELECT * FROM recoverable) tasks
+ LEFT JOIN rebooking r USING (lead_id,type,viewing_id,viewing_time)
  WHERE NOT EXISTS(SELECT 1 FROM followup_tasks f WHERE f.lead_id=tasks.lead_id AND f.type=tasks.type
- AND (f.type NOT IN ('REMINDER','FEEDBACK','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD','STAFF_NUDGE') OR (f.viewing_id=tasks.viewing_id AND date_trunc('milliseconds',f.viewing_time)=date_trunc('milliseconds',tasks.viewing_time)))
- AND (f.state IN ('COMPLETED','REVIEW') OR f.available_at>now() OR f.lease_until>now())) ORDER BY lead_id,type LIMIT 50
+ AND (f.type NOT IN ('REMINDER','FEEDBACK','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD','STAFF_NUDGE','REBOOK_INVITE') OR (f.viewing_id=tasks.viewing_id AND date_trunc('milliseconds',f.viewing_time)=date_trunc('milliseconds',tasks.viewing_time)))
+ AND (f.state IN ('COMPLETED','REVIEW','CANCELLED') OR f.available_at>now() OR f.lease_until>now()))
+), selected AS (
+ SELECT * FROM unlocked WHERE urgent
+ UNION ALL
+ (SELECT * FROM unlocked WHERE NOT urgent
+  ORDER BY is_rebooking, no_show_at, lead_id, type, viewing_id LIMIT 50)
+), ordered AS (
+ SELECT ${projection} FROM selected
+ ORDER BY urgent DESC, is_rebooking, no_show_at, lead_id, type, viewing_id
 )
-SELECT s.*,NULL::jsonb AS diagnostics FROM selected s UNION ALL
+SELECT s.*,NULL::jsonb AS diagnostics FROM ordered s UNION ALL
 SELECT 'NO_TASKS',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,
  jsonb_build_object('databaseTime',now(),'totalLeads',(SELECT count(*) FROM leads),'reviewTasks',(SELECT count(*) FROM followup_tasks WHERE state='REVIEW'))
 WHERE NOT EXISTS(SELECT 1 FROM selected);`;

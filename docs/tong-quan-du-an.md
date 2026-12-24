@@ -33,16 +33,10 @@ Theo tài liệu thầy giao:
 | (nền) Tiếp nhận, chia sale, chạm đầu tiên | 1, 6, 6b, Thông báo nhân viên | [00-tiep-nhan.md](nghiep-vu/00-tiep-nhan.md) |
 | Visits | 1, 1b, 2 | [01-visits.md](nghiep-vu/01-visits.md) |
 | Document signing | 3 | [02-document-signing.md](nghiep-vu/02-document-signing.md) |
-| Lead follow-up | 2, 5, 5b, 9 (sắp làm) | [03-lead-follow-up.md](nghiep-vu/03-lead-follow-up.md) |
+| Lead follow-up | 2, 5, 5b, 9 | [03-lead-follow-up.md](nghiep-vu/03-lead-follow-up.md) |
 | Sales analytics | 4 | [04-sales-analytics.md](nghiep-vu/04-sales-analytics.md) |
 
-**Mở rộng, phát triển sau: Marketing Automation (Mautic).** Đề tài không yêu cầu phần này. Nhóm đã dựng bản đầu, nhưng **không tính vào bốn vế** và không làm thêm tính năng mới cho đến khi bốn vế lõi chạy ổn. Phần mở rộng gồm:
-
-- Luồng 7 (đồng bộ khách sang Mautic) và luồng 8 (Mautic báo hành vi về).
-- Việc nuôi khách WARM và COLD qua Mautic ở luồng 2 (tag `nuoi-warm`, `ban-tin-hang-thang`). Nhắc lịch, hỏi cảm nhận, nhắc sale và nhắc điểm danh của luồng 2 vẫn là lõi.
-- Điểm Mautic và script theo dõi trên web khách, form đăng ký nhận bản tin (FE-21), cấu hình Mautic trên server (FE-22), hiển thị điểm Mautic trong app (FE-28), hạ tầng Mautic ([mautic-setup.md](mautic-setup.md)).
-
-Về nghiệp vụ, bốn vế đề tài không phụ thuộc phần mở rộng: lỗi Mautic không chặn nhắc lịch, hỏi cảm nhận hay báo cáo tuần. Lưu ý là luồng 2 vẫn chứa nhánh gọi Mautic trong cùng một workflow, chưa tách riêng. Tài liệu nào thuộc phần mở rộng đều ghi rõ "Mở rộng" ở đầu hoặc ở tiêu đề mục.
+**Phạm vi hiện tại.** PR #102 đã gỡ luồng 7, 8 và các nhánh Mautic trong L2. [L9](luong/luong-9-follow-up-bac.md) phụ trách khách im lặng. [L2](luong/luong-2-follow-up.md) xử lý lịch xem và các nhắc việc liên quan.
 
 ## 3. Bài toán thực tế
 
@@ -91,7 +85,7 @@ Cột "Vế đề tài" cho biết luồng thuộc vế nào của đề tài. L
 |---|---|---|---|---|---|
 | **1. Tiếp nhận và chốt lịch xem nhà** | Visits | Webhook | Đăng ký → AI chấm điểm HOT/WARM/COLD → email khách → báo sale phụ trách kèm link Duyệt / Đổi giờ; luồng kết thúc, sale duyệt qua backend (FE-35) | LLM, Structured Output, Switch, **Human-in-the-loop (link duyệt)** | **Hoàng** |
 | **1b. Xử lý duyệt/đổi giờ thủ công** | Visits | Webhook | Backend gọi khi sale duyệt, đổi giờ hoặc yêu cầu hẹn lại (web admin hoặc link trong thông báo) → gửi email cho khách | HTTP callback, cập nhật status | **Hoàng** |
-| **2. Follow-up tự động** | Lead follow-up | Schedule | Nhắc lịch trước 24h, hỏi cảm nhận sau khi xem, nhắc khách im lặng (phần nuôi WARM/COLD qua Mautic là mở rộng) | Trigger định kỳ, Postgres, vòng lặp, guardrail AI | **Hậu** |
+| **2. Follow-up tự động** | Lead follow-up | Schedule | Nhắc lịch trước 24h, hỏi cảm nhận sau khi xem, mời khách vắng hẹn lại, nhắc nhân viên | Trigger định kỳ, Postgres, vòng lặp, guardrail AI | **Hậu** |
 | **3. Hợp đồng đặt cọc** | Document signing | Webhook | Khách muốn cọc → AI soạn hợp đồng → quản lý duyệt → khách ký online → xác nhận | 2 lần Wait (quản lý duyệt, khách ký qua `/ky/[token]`) | **Hoàng** |
 | **4. Báo cáo kinh doanh** | Sales analytics | Schedule (thứ Hai) | Gom số liệu tuần → tính phễu chuyển đổi → AI phân tích, đề xuất → email quản lý | **AI Agent có tool** (truy vấn DB), Merge, cảnh báo | **Hậu** |
 | **5. Phân tích cảm nhận** | Lead follow-up | Webhook | Nhận đánh giá của khách qua `/cam-nhan/[token]` → AI phân tích sentiment, tóm tắt và gợi ý | AI Chain, cập nhật feedback, ghi event | **Hậu** |

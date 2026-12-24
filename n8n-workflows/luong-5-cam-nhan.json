@@ -160,7 +160,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const q = $input.first().json;\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst interestText = { DEPOSIT: 'Muốn đặt cọc căn này', OTHER: 'Muốn xem thêm căn khác', NONE: 'Không còn nhu cầu' }[q.interest] ?? String(q.interest);\nreturn [{ json: {\n  feedbackId: q.feedback_id, leadId: q.lead_id, level: q.level,\n  name: String(q.name), email: q.email, rating: q.rating, interest: q.interest, interestText,\n  comment: String(q.comment ?? ''), propertyName: String(q.property_name ?? '(không rõ)'),\n  nameHtml: esc(q.name), phoneHtml: esc(q.phone), commentHtml: esc(q.comment), propertyNameHtml: esc(q.property_name),\n} }];"
+        "jsCode": "const q = $input.first().json;\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst interestText = { DEPOSIT: 'Muốn đặt cọc căn này', OTHER: 'Muốn xem thêm căn khác', NONE: 'Không còn nhu cầu' }[q.interest] ?? String(q.interest);\nreturn [{ json: {\n  feedbackId: q.feedback_id, leadId: q.lead_id, level: q.level,\n  name: String(q.name), email: q.email?.trim(), rating: q.rating, interest: q.interest, interestText,\n  comment: String(q.comment ?? ''), propertyName: String(q.property_name ?? '(không rõ)'),\n  needsManagerAlert: q.needsManagerAlert, needsThankYou: q.needsThankYou,\n  sentiment: q.sentiment, summaryHtml: esc(q.summary), nextActionHtml: esc(q.nextAction),\n  nameHtml: esc(q.name), phoneHtml: esc(q.phone), commentHtml: esc(q.comment), propertyNameHtml: esc(q.property_name),\n} }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -269,35 +269,6 @@
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/leads/{{ $('Kiểm tra AI').first().json.leadId }}/events",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ { \"type\": \"FEEDBACK_ANALYZED\", \"note\": $('Kiểm tra AI').first().json.sentiment + ': ' + $('Kiểm tra AI').first().json.summary } }}",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        2060,
-        200
-      ],
-      "id": "d30e9ed4-ea90-4166-85fc-409f93fe2ce7",
-      "name": "Ghi log FEEDBACK_ANALYZED",
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "iYLrhsH8b8dDkZ0n",
-          "name": "Header Auth account"
-        }
-      },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000
-    },
-    {
-      "parameters": {
         "workflowId": {
           "__rl": true,
           "value": "feedbackWorkNotifications",
@@ -329,9 +300,9 @@
     {
       "parameters": {
         "fromEmail": "nhadn2457@gmail.com",
-        "toEmail": "={{ $('Kiểm tra AI').first().json.email }}",
+        "toEmail": "={{ $('Chuẩn bị').first().json.email }}",
         "subject": "Cảm ơn anh/chị đã chia sẻ cảm nhận",
-        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#16a34a;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Cảm ơn anh/chị</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Chào anh/chị {{ $('Kiểm tra AI').first().json.nameHtml }}, cảm ơn anh/chị đã dành thời gian chia sẻ cảm nhận về <b>{{ $('Kiểm tra AI').first().json.propertyNameHtml }}</b>.</p><p>{{ $('Kiểm tra AI').first().json.interest === 'DEPOSIT' ? 'Nhân viên sẽ liên hệ với anh/chị sớm để trao đổi về thủ tục đặt cọc.' : ($('Kiểm tra AI').first().json.interest === 'OTHER' ? 'Nhân viên sẽ gợi ý thêm các căn phù hợp hơn với nhu cầu của anh/chị.' : 'Khi cần hỗ trợ thêm, anh/chị cứ liên hệ chúng tôi bất cứ lúc nào.') }}</p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
+        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#16a34a;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Cảm ơn anh/chị</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Chào anh/chị {{ $('Chuẩn bị').first().json.nameHtml }}, cảm ơn anh/chị đã dành thời gian chia sẻ cảm nhận về <b>{{ $('Chuẩn bị').first().json.propertyNameHtml }}</b>.</p><p>{{ $('Chuẩn bị').first().json.interest === 'DEPOSIT' ? 'Nhân viên sẽ liên hệ với anh/chị sớm để trao đổi về thủ tục đặt cọc.' : ($('Chuẩn bị').first().json.interest === 'OTHER' ? 'Nhân viên sẽ gợi ý thêm các căn phù hợp hơn với nhu cầu của anh/chị.' : 'Khi cần hỗ trợ thêm, anh/chị cứ liên hệ chúng tôi bất cứ lúc nào.') }}</p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
         "options": {
           "appendAttribution": false
         }
@@ -365,7 +336,7 @@
           "conditions": [
             {
               "id": "f-mgr",
-              "leftValue": "={{ $('Kiểm tra AI').first().json.needManager }}",
+              "leftValue": "={{ $('Chuẩn bị').first().json.needsManagerAlert }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -390,8 +361,8 @@
       "parameters": {
         "fromEmail": "nhadn2457@gmail.com",
         "toEmail": "={{ $('Cấu hình').first().json.managerEmail }}",
-        "subject": "=[KHÁCH KHÔNG HÀI LÒNG] {{ $('Kiểm tra AI').first().json.name }} - {{ $('Kiểm tra AI').first().json.rating }}/5 sao",
-        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#dc2626;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Khách không hài lòng sau buổi xem</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><table style=\"width:100%;border-collapse:collapse;background:#f3f4f6\"><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Khách hàng</td><td style=\"padding:10px\"><b>{{ $('Kiểm tra AI').first().json.nameHtml }}</b></td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Số điện thoại</td><td style=\"padding:10px\">{{ $('Kiểm tra AI').first().json.phoneHtml }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Căn nhà</td><td style=\"padding:10px\">{{ $('Kiểm tra AI').first().json.propertyNameHtml }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Đánh giá</td><td style=\"padding:10px\">{{ '★'.repeat($('Kiểm tra AI').first().json.rating) + '☆'.repeat(5 - $('Kiểm tra AI').first().json.rating) }} ({{ $('Kiểm tra AI').first().json.rating }}/5)</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Lựa chọn</td><td style=\"padding:10px\">{{ $('Kiểm tra AI').first().json.interest === 'DEPOSIT' ? '<b>Muốn đặt cọc</b>' : $('Kiểm tra AI').first().json.interestText }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Góp ý</td><td style=\"padding:10px\">{{ $('Kiểm tra AI').first().json.commentHtml || '(không ghi)' }}</td></tr></table><p style=\"margin-top:16px\"><b>AI tóm tắt ({{ $('Kiểm tra AI').first().json.sentiment }}):</b> {{ (($('Kiểm tra AI').isExecuted && $('Kiểm tra AI').first()?.json?.summary) || 'Chưa có tóm tắt AI')Html }}</p><p><b>Gợi ý cho bạn:</b> {{ (($('Kiểm tra AI').isExecuted && $('Kiểm tra AI').first()?.json?.nextAction) || 'Quản lý kiểm tra và gọi lại cho khách ngay')Html }}</p><p style=\"margin-top:20px\"><a href=\"{{ $('Cấu hình').first().json.webUrl }}/admin/leads/{{ $('Kiểm tra AI').first().json.leadId }}\" style=\"background:#2563eb;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold\">Mở hồ sơ khách</a></p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
+        "subject": "=[KHÁCH KHÔNG HÀI LÒNG] {{ $('Chuẩn bị').first().json.name }} - {{ $('Chuẩn bị').first().json.rating }}/5 sao",
+        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#dc2626;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Khách không hài lòng sau buổi xem</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><table style=\"width:100%;border-collapse:collapse;background:#f3f4f6\"><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Khách hàng</td><td style=\"padding:10px\"><b>{{ $('Chuẩn bị').first().json.nameHtml }}</b></td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Số điện thoại</td><td style=\"padding:10px\">{{ $('Chuẩn bị').first().json.phoneHtml }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Căn nhà</td><td style=\"padding:10px\">{{ $('Chuẩn bị').first().json.propertyNameHtml }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Đánh giá</td><td style=\"padding:10px\">{{ '★'.repeat($('Chuẩn bị').first().json.rating) + '☆'.repeat(5 - $('Chuẩn bị').first().json.rating) }} ({{ $('Chuẩn bị').first().json.rating }}/5)</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Lựa chọn</td><td style=\"padding:10px\">{{ $('Chuẩn bị').first().json.interest === 'DEPOSIT' ? '<b>Muốn đặt cọc</b>' : $('Chuẩn bị').first().json.interestText }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Góp ý</td><td style=\"padding:10px\">{{ $('Chuẩn bị').first().json.commentHtml || '(không ghi)' }}</td></tr></table><p style=\"margin-top:16px\"><b>AI tóm tắt ({{ ($('Kiểm tra AI').isExecuted ? $('Kiểm tra AI').first().json.sentiment : $('Chuẩn bị').first().json.sentiment) || 'Chưa có phân tích' }}):</b> {{ ($('Kiểm tra AI').isExecuted ? $('Kiểm tra AI').first().json.summaryHtml : $('Chuẩn bị').first().json.summaryHtml) || 'Chưa có tóm tắt AI' }}</p><p><b>Gợi ý cho bạn:</b> {{ ($('Kiểm tra AI').isExecuted ? $('Kiểm tra AI').first().json.nextActionHtml : $('Chuẩn bị').first().json.nextActionHtml) || 'Quản lý kiểm tra và gọi lại cho khách' }}</p><p style=\"margin-top:20px\"><a href=\"{{ $('Cấu hình').first().json.webUrl }}/admin/leads/{{ $('Chuẩn bị').first().json.leadId }}\" style=\"background:#2563eb;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold\">Mở hồ sơ khách</a></p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
         "options": {
           "appendAttribution": false
         }
@@ -529,7 +500,7 @@
           "conditions": [
             {
               "id": "Được gửi?",
-              "leftValue": "={{ /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String($('Kiểm tra AI').first().json.email || '')) }}",
+              "leftValue": "={{ $('Chuẩn bị').first().json.needsThankYou ?? /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String($('Chuẩn bị').first().json.email || '').trim()) }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -922,6 +893,39 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "f-mgr",
+              "leftValue": "={{ $('Kiểm tra AI').first().json.needManager && !$('Chuẩn bị').first().json.needsManagerAlert }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3000,
+        80
+      ],
+      "id": "l5-new-negative",
+      "name": "Cần bổ sung cảnh báo?"
     }
   ],
   "pinData": {},
@@ -1062,17 +1066,6 @@
       "main": [
         [
           {
-            "node": "Ghi log FEEDBACK_ANALYZED",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Ghi log FEEDBACK_ANALYZED": {
-      "main": [
-        [
-          {
             "node": "Hoàn tất phân tích L5",
             "type": "main",
             "index": 0
@@ -1153,14 +1146,20 @@
             "index": 0
           }
         ],
-        []
+        [
+          {
+            "node": "Hoàn tất outbox L5",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Hoàn tất phân tích L5": {
       "main": [
         [
           {
-            "node": "Hoàn tất outbox L5",
+            "node": "Cần bổ sung cảnh báo?",
             "type": "main",
             "index": 0
           }
@@ -1187,7 +1186,13 @@
             "index": 0
           }
         ],
-        []
+        [
+          {
+            "node": "Hoàn tất outbox L5",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Email cảnh báo quản lý": {
@@ -1250,7 +1255,13 @@
             "index": 0
           }
         ],
-        []
+        [
+          {
+            "node": "Hoàn tất outbox L5",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Hoàn tất cảm ơn L5": {
@@ -1266,6 +1277,24 @@
     },
     "Lỗi cảm ơn L5": {
       "main": [
+        [
+          {
+            "node": "Hoàn tất outbox L5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cần bổ sung cảnh báo?": {
+      "main": [
+        [
+          {
+            "node": "Bắt đầu cảnh báo L5",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Hoàn tất outbox L5",

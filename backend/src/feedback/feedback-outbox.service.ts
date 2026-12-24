@@ -12,6 +12,13 @@ import { N8nService } from '../n8n/n8n.service';
 const BACKOFF_MS = [60_000, 120_000, 300_000, 900_000, 1_800_000];
 const HANDOFF_RECHECK_MS = 5 * 60_000;
 
+function requiredEmails(feedback: Feedback, lead: Lead) {
+  return {
+    needsManagerAlert: (feedback.rating ?? 5) <= 2 || feedback.aiSentiment === 'NEGATIVE',
+    needsThankYou: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.email?.trim() ?? ''),
+  };
+}
+
 @Injectable()
 export class FeedbackOutboxService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(FeedbackOutboxService.name);
@@ -178,8 +185,10 @@ export class FeedbackOutboxService implements OnModuleInit, OnModuleDestroy {
       comment: f.comment,
       property_name: p?.name ?? null,
       property_address: p?.address ?? null,
-      needsManagerAlert: (f.rating ?? 5) <= 2,
-      needsThankYou: !!l.email?.trim(),
+      sentiment: f.aiSentiment,
+      summary: f.aiSummary,
+      nextAction: f.aiNextAction,
+      ...requiredEmails(f, l),
       actions: {
         analyze: statusOf(`L5_ANALYZE:${f.id}`),
         managerAlert: statusOf(`L5_MANAGER_ALERT:${f.id}`),
@@ -190,31 +199,35 @@ export class FeedbackOutboxService implements OnModuleInit, OnModuleDestroy {
 
   // Đóng sự kiện outbox khi tất cả hành động cần thiết đã xong; nếu còn bước REVIEW hoặc lỗi thì giữ trạng thái tương ứng.
   async finalize(feedbackId: number) {
-    const f = await this.db.getRepository(Feedback).findOneBy({ id: feedbackId });
-    if (!f) throw new NotFoundException('Không có phản hồi');
-    const l = await this.db.getRepository(Lead).findOneByOrFail({ id: f.leadId });
-
-    const actions = await this.db.getRepository(DeliveryAction).find({
-      where: { entityType: 'FEEDBACK', entityId: feedbackId },
-    });
-    const byKey = new Map(actions.map((a) => [a.actionKey, a]));
-    const analyze = byKey.get(`L5_ANALYZE:${feedbackId}`);
-    const managerAlert = byKey.get(`L5_MANAGER_ALERT:${feedbackId}`);
-    const thankYou = byKey.get(`L5_THANK_YOU:${feedbackId}`);
-
-    const needsAlert = (f.rating ?? 5) <= 2;
-    const needsThankYou = !!l.email?.trim();
-
-    const anyReview = [analyze, managerAlert, thankYou].some((a) => a?.status === 'REVIEW');
-    const isDone = (a?: DeliveryAction) => a?.status === 'COMPLETED' || a?.status === 'SKIPPED';
-    const allComplete =
-      isDone(analyze) &&
-      (!needsAlert || isDone(managerAlert)) &&
-      (!needsThankYou || isDone(thankYou));
-
     return this.db.transaction(async (em) => {
       const repo = em.getRepository(FeedbackOutboxEvent);
       const row = await repo.findOne({ where: { feedbackId }, lock: { mode: 'pessimistic_write' } });
+      const f = await em.getRepository(Feedback).findOneBy({ id: feedbackId });
+      if (!f) throw new NotFoundException('Không có phản hồi');
+      const l = await em.getRepository(Lead).findOneByOrFail({ id: f.leadId });
+
+      // L5 has no further external action after confirmed delivery.
+      await em.getRepository(DeliveryAction).update(
+        { workflow: 'L5', entityType: 'FEEDBACK', entityId: feedbackId, status: 'DELIVERED' },
+        { status: 'COMPLETED' },
+      );
+      const actions = await em.getRepository(DeliveryAction).find({
+        where: { entityType: 'FEEDBACK', entityId: feedbackId },
+      });
+      const byKey = new Map(actions.map((a) => [a.actionKey, a]));
+      const analyze = byKey.get(`L5_ANALYZE:${feedbackId}`);
+      const managerAlert = byKey.get(`L5_MANAGER_ALERT:${feedbackId}`);
+      const thankYou = byKey.get(`L5_THANK_YOU:${feedbackId}`);
+
+      const { needsManagerAlert, needsThankYou } = requiredEmails(f, l);
+
+      const anyReview = [analyze, managerAlert, thankYou].some((a) => a?.status === 'REVIEW');
+      const isDone = (a?: DeliveryAction) => a?.status === 'COMPLETED' || a?.status === 'SKIPPED';
+      const allComplete =
+        isDone(analyze) &&
+        (!needsManagerAlert || isDone(managerAlert)) &&
+        (!needsThankYou || isDone(thankYou));
+
       if (!row) return { status: allComplete ? 'COMPLETED' : anyReview ? 'REVIEW' : 'PENDING' };
       if (anyReview) {
         row.status = 'REVIEW';

@@ -1,70 +1,49 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import ActionCard, { ACTION_MAIN, ACTION_SIDE } from "@/components/ActionCard";
+import { CreateContractModal, LoseModal, NoShowModal } from "@/components/LeadActionModals";
 import RescheduleControl from "@/components/RescheduleControl";
-import {
-  approveLead,
-  createContract,
-  formatDateTime,
-  formatVnd,
-  getContracts,
-  LOST_REASON_LABELS,
-  MANUAL_LOST_REASONS,
-  PROPERTY_STATUS_LABELS,
-  recordAttendance,
-  setLeadStatus,
-  toLocalInput,
-  viewingStarted,
-  type LeadDetail,
-  type LostReason,
-} from "@/lib/api";
+import { Icon } from "@/components/ui";
+import { approveLead, recordAttendance, viewingStarted, type LeadDetail } from "@/lib/api";
+import { contractCode } from "@/lib/contract";
+import { splitMoney } from "@/lib/overview";
+import { formatShort } from "@/lib/time";
 
-const BTN = "min-h-11 rounded-lg px-4 py-2 text-sm font-medium sm:min-h-0 disabled:cursor-not-allowed disabled:opacity-60";
+function compactMoney(value: number): string {
+  const m = splitMoney(value);
+  return `${m.value.toLocaleString("vi-VN", { maximumFractionDigits: m.decimals })} ${m.unit}`;
+}
+
+const BAR = "inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-60";
 
 // Các việc nhân viên làm với một khách, tuỳ trạng thái hiện tại. Duyệt lịch vẫn do n8n xử lý (gửi email, ghi log).
-export default function LeadActions({ lead, onChanged }: { lead: LeadDetail; onChanged: () => void }) {
-  const router = useRouter();
+export default function LeadActions({
+  lead,
+  contractId,
+  deposit,
+  signedAt,
+  onChanged,
+}: {
+  lead: LeadDetail;
+  // Hợp đồng của khách (trang tải sẵn khi khách đang cọc hoặc đã ký)
+  contractId: number | null;
+  deposit?: string | number | null;
+  signedAt?: string | null;
+  onChanged: () => void;
+}) {
   const [busy, setBusy] = useState<string | null>(null);
-  // Tiền cọc gợi ý 10% giá nhà; nhân viên sửa được
-  const [deposit, setDeposit] = useState("");
-  // Giá đã thoả thuận với khách (tuỳ chọn). Rỗng thì hợp đồng theo giá niêm yết.
-  const [agreedPrice, setAgreedPrice] = useState("");
-  const [contractId, setContractId] = useState<number | null>(null);
-  // Căn khách muốn cọc (id), khi khách đã xem nhiều căn. Rỗng thì dùng căn đầu danh sách.
-  const [pickedProperty, setPickedProperty] = useState("");
-
-  // Khách đang đặt cọc hoặc đã ký thì tìm hợp đồng của khách để dẫn link
-  useEffect(() => {
-    if (lead.status !== "DEPOSIT" && lead.status !== "SIGNED") return;
-    let cancelled = false;
-    getContracts()
-      .then((rows) => {
-        if (!cancelled) setContractId(rows.find((r) => r.leadId === lead.id)?.id ?? null);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [lead.id, lead.status]);
+  const [popup, setPopup] = useState<"lose" | "no-show" | "contract" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Khung "Khách không đến": hẹn lại (chọn giờ mới) hoặc đóng
-  const [noShowOpen, setNoShowOpen] = useState(false);
-  const [noShowTime, setNoShowTime] = useState("");
-  // Khung "Không mua": chọn lý do
-  const [loseOpen, setLoseOpen] = useState(false);
-  const [loseReason, setLoseReason] = useState<LostReason>("OTHER");
-  const [loseNote, setLoseNote] = useState("");
 
-  async function run(key: string, action: () => Promise<string | void>) {
+  async function run(key: string, action: () => Promise<string>) {
     setBusy(key);
     setError(null);
     setMessage(null);
     try {
-      const msg = await action();
-      if (msg) setMessage(msg);
+      setMessage(await action());
       onChanged();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Thao tác thất bại.");
@@ -72,6 +51,11 @@ export default function LeadActions({ lead, onChanged }: { lead: LeadDetail; onC
       setBusy(null);
     }
   }
+  const finish = (text: string) => {
+    setError(null);
+    setMessage(text);
+    onChanged();
+  };
 
   const viewing = lead.viewing;
   const viewingPending = viewing !== null && viewing.status === "NEW";
@@ -82,300 +66,142 @@ export default function LeadActions({ lead, onChanged }: { lead: LeadDetail; onC
   const canMarkViewed = attendancePending && started;
   // Đang cọc thì không đóng lead được: quản lý từ chối hợp đồng trước, khách tự về "Đã xem nhà" (BF-06)
   const depositing = lead.status === "DEPOSIT";
-  const canLose = lead.status !== "SIGNED" && lead.status !== "LOST" && !depositing;
+  const signed = lead.status === "SIGNED";
+  const lost = lead.status === "LOST";
+  const canLose = !signed && !lost && !depositing;
   // Quá giờ hẹn thì dùng "Khách không đến > Hẹn lại" để còn ghi nhận lần vắng mặt
   const canReschedule = (lead.status === "NEW" || (lead.status === "CONFIRMED" && !started)) && viewingPending;
-
   const canCreateContract = lead.status === "VIEWED" && lead.property !== null;
-  // Các căn khách đã đến xem (mỗi căn một dòng, buổi mới nhất trước). Sale chọn căn khách muốn cọc.
-  const attendedProperties = lead.viewings
-    .filter((v) => v.status === "ATTENDED")
-    .filter((v, i, all) => all.findIndex((x) => x.propertyId === v.propertyId) === i);
-  const chosen =
-    attendedProperties.find((v) => String(v.propertyId) === pickedProperty) ?? attendedProperties[0] ?? null;
-  const chosenPrice = chosen?.propertyPrice != null ? Number(chosen.propertyPrice) : lead.property ? Number(lead.property.price) : 0;
-  const chosenUnavailable = chosen !== null && chosen.propertyStatus !== null && chosen.propertyStatus !== "AVAILABLE";
-  // Giá hiệu lực: giá thoả thuận nếu đã nhập hợp lệ, không thì giá niêm yết. Cọc gợi ý 10% giá này.
-  const agreedValue = agreedPrice === "" ? null : Number(agreedPrice);
-  const effectivePrice = agreedValue !== null && Number.isInteger(agreedValue) && agreedValue >= 1 ? agreedValue : chosenPrice;
-  const defaultDeposit = Math.round(effectivePrice * 0.1);
 
-  const contractLink = contractId !== null && (
-    <Link href={`/admin/hop-dong/${contractId}`} className={`${BTN} bg-white text-blue-700 ring-1 ring-blue-300 hover:bg-blue-50`}>
-      Xem hợp đồng
-    </Link>
-  );
+  const approve = () =>
+    run("approve", async () => {
+      const r = await approveLead(lead.id);
+      return r.via === "resume" ? "Đã duyệt. Email xác nhận đã gửi cho khách." : "Đã gửi yêu cầu chốt lịch cho n8n. Vài giây nữa trạng thái sẽ cập nhật.";
+    });
 
-  if (!canApprove && !attendancePending && !canLose && !canReschedule && !canCreateContract && !contractLink && !depositing)
-    return null;
+  const when = viewing ? formatShort(viewing.viewingTime) : "";
+  const contractHref = contractId !== null ? `/admin/hop-dong/${contractId}` : null;
+
+  // Một câu nói rõ việc lúc này là gì
+  const [title, hint] = signed
+    ? [
+        deposit != null ? `Khách đã ký cọc ${compactMoney(Number(deposit))}` : "Khách đã ký hợp đồng cọc",
+        contractId !== null ? `Hợp đồng ${contractCode(contractId)}${signedAt ? `, ký lúc ${formatShort(signedAt)}` : ""}.` : "",
+      ]
+    : lost
+      ? ["Khách đã đóng", "Không còn việc phải làm với hồ sơ này."]
+      : depositing
+        ? ["Đang làm hợp đồng đặt cọc", "Muốn đóng khách thì quản lý từ chối hợp đồng trước; khách sẽ về \"Đã xem nhà\" và căn mở bán lại."]
+        : canApprove
+          ? [`Duyệt lịch xem ${when}`, "Duyệt xong khách nhận thư xác nhận ngay."]
+          : lead.status === "NEW" && lead.automationStatus === "PENDING"
+            ? ["AI đang chấm điểm khách", "Nút duyệt hiện khi chấm xong."]
+            : canMarkViewed
+              ? [`Khách có đến buổi ${when} không?`, "Ghi nhận để hệ thống hỏi cảm nhận của khách."]
+              : attendancePending
+                ? [`Chờ đến giờ xem ${when}`, "Nút ghi nhận khách có đến hay không hiện từ 30 phút trước giờ hẹn."]
+                : canCreateContract
+                  ? ["Lập hợp đồng cho khách", `Khách đã xem ${lead.property?.name ?? "nhà"}.`]
+                  : ["Liên hệ và tư vấn tiếp", "Gọi khách để nắm nhu cầu rồi hẹn lịch xem."];
 
   return (
-    <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/50 p-5">
-      <h2 className="text-sm font-semibold uppercase text-slate-500">Việc cần làm</h2>
-      <div className="mt-3 flex flex-wrap items-start gap-3">
-        {canApprove && (
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() =>
-              run("approve", async () => {
-                const r = await approveLead(lead.id);
-                return r.via === "resume"
-                  ? "Đã duyệt. Email xác nhận đã gửi cho khách."
-                  : "Đã gửi yêu cầu chốt lịch cho n8n. Vài giây nữa trạng thái sẽ cập nhật.";
-              })
-            }
-            className={`${BTN} bg-emerald-600 text-white hover:bg-emerald-700`}
-          >
+    <>
+      <ActionCard id="ld-actions" tone={signed ? "done" : lost ? "off" : "todo"} icon={signed ? "check" : "sparkles"} kicker={signed || lost ? "Không còn việc phải làm" : "Việc cần làm"} title={title} hint={hint}>
+        <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
+          {canApprove && (
+            <button type="button" disabled={busy !== null} onClick={approve} className={`${ACTION_MAIN} w-full`}>
+              <Icon name="check" className="h-4 w-4" />
+              {busy === "approve" ? "Đang duyệt..." : "Duyệt lịch xem"}
+            </button>
+          )}
+          {canMarkViewed && viewing && (
+            <>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() =>
+                  run("viewed", async () => {
+                    await recordAttendance(viewing.id, { outcome: "ATTENDED" });
+                    return "Đã ghi nhận khách có đến xem nhà.";
+                  })
+                }
+                className={`${ACTION_MAIN} w-full`}
+              >
+                <Icon name="check" className="h-4 w-4" />
+                {busy === "viewed" ? "Đang lưu..." : "Khách có đến"}
+              </button>
+              <button type="button" disabled={busy !== null} onClick={() => setPopup("no-show")} className={`${ACTION_SIDE} flex-1`}>
+                Khách không đến
+              </button>
+            </>
+          )}
+          {canCreateContract && (
+            <button type="button" onClick={() => setPopup("contract")} className={`${ACTION_MAIN} w-full`}>
+              <Icon name="contract" className="h-4 w-4" />
+              Tạo hợp đồng đặt cọc
+            </button>
+          )}
+          {canReschedule && viewing && (
+            <RescheduleControl
+              viewingId={viewing.id}
+              propertyId={viewing.propertyId}
+              currentTime={viewing.viewingTime}
+              confirmed={lead.status === "CONFIRMED"}
+              subject={lead.name}
+              onDone={() => finish("Đã đổi giờ xem nhà.")}
+              className={`${canApprove ? ACTION_SIDE : ACTION_MAIN} flex-1`}
+            />
+          )}
+          {canLose && (
+            <button type="button" disabled={busy !== null} onClick={() => setPopup("lose")} className={`${ACTION_SIDE} flex-1`}>
+              Không mua
+            </button>
+          )}
+          {(depositing || signed) && contractHref && (
+            <Link href={contractHref} className={`${ACTION_MAIN} flex-1 ${signed ? "!text-[#065f46]" : ""}`}>
+              <Icon name="contract" className="h-4 w-4" />
+              Xem hợp đồng
+            </Link>
+          )}
+          {signed && contractHref && (
+            <Link href={`${contractHref}/in`} target="_blank" className={ACTION_SIDE}>
+              <Icon name="printer" className="h-4 w-4" />
+              In
+            </Link>
+          )}
+        </div>
+        {message && <p role="status" className="mt-3 rounded-lg bg-emerald-50 p-2 text-sm text-emerald-800">{message}</p>}
+        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+      </ActionCard>
+
+      <LoseModal lead={lead} open={popup === "lose"} onClose={() => setPopup(null)} onDone={finish} />
+      <NoShowModal lead={lead} open={popup === "no-show"} onClose={() => setPopup(null)} onDone={finish} />
+      <CreateContractModal lead={lead} open={popup === "contract"} onClose={() => setPopup(null)} onDone={finish} />
+
+      {/* Điện thoại: nút gọi và việc chính luôn nằm ở đáy màn hình */}
+      <div className="fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t border-slate-200 bg-white p-3 lg:hidden">
+        <a href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`} className={`${BAR} bg-[#047857]`}>
+          <Icon name="phone" className="h-4 w-4" />
+          Gọi
+        </a>
+        {canApprove ? (
+          <button type="button" disabled={busy !== null} onClick={approve} className={`${BAR} bg-brand-600`}>
             {busy === "approve" ? "Đang duyệt..." : "Duyệt lịch xem"}
           </button>
-        )}
-        {canReschedule && lead.viewing && (
-          <RescheduleControl
-            viewingId={lead.viewing.id}
-            currentTime={lead.viewing.viewingTime}
-            confirmed={lead.status === "CONFIRMED"}
-            onDone={onChanged}
-          />
-        )}
-        {attendancePending && !started && viewing && (
-          <p className="self-center text-sm text-slate-500">
-            Chưa đến giờ hẹn ({formatDateTime(viewing.viewingTime)}). Nút ghi nhận khách có đến hay không sẽ hiện từ 30
-            phút trước giờ hẹn.
-          </p>
-        )}
-        {canMarkViewed && viewing && (
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() =>
-              run("viewed", async () => {
-                await recordAttendance(viewing.id, { outcome: "ATTENDED" });
-                return "Đã ghi nhận khách có đến xem nhà.";
-              })
-            }
-            className={`${BTN} bg-violet-600 text-white hover:bg-violet-700`}
-          >
-            {busy === "viewed" ? "Đang lưu..." : "Khách có đến"}
+        ) : canCreateContract ? (
+          <button type="button" onClick={() => setPopup("contract")} className={`${BAR} bg-brand-600`}>
+            Tạo hợp đồng
           </button>
-        )}
-        {canMarkViewed && viewing && !noShowOpen && (
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() => {
-              setNoShowTime("");
-              setNoShowOpen(true);
-            }}
-            className={`${BTN} bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50`}
-          >
-            Khách không đến
+        ) : (depositing || signed) && contractHref ? (
+          <Link href={contractHref} className={`${BAR} bg-brand-600`}>
+            Xem hợp đồng
+          </Link>
+        ) : lost ? null : (
+          <button type="button" onClick={() => document.getElementById("ld-actions")?.scrollIntoView({ block: "start" })} className={`${BAR} bg-brand-600`}>
+            Việc cần làm
           </button>
-        )}
-        {canMarkViewed && viewing && noShowOpen && (
-          <div className="flex flex-col gap-2 rounded-lg bg-white p-3 ring-1 ring-slate-300">
-            <p className="text-sm font-medium text-slate-700">Khách không đến. Hẹn lại, hay chỉ ghi nhận không đến?</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="datetime-local"
-                value={noShowTime}
-                min={toLocalInput(new Date().toISOString())}
-                onChange={(e) => setNoShowTime(e.target.value)}
-                aria-label="Giờ hẹn lại"
-                className="rounded-md border border-slate-300 bg-white min-h-11 px-2 py-1.5 text-base sm:min-h-0 sm:text-sm"
-              />
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() =>
-                  run("noshow-reschedule", async () => {
-                    if (!noShowTime) throw new Error("Chọn giờ hẹn lại.");
-                    if (new Date(noShowTime).getTime() < Date.now()) throw new Error("Giờ hẹn lại phải ở trong tương lai.");
-                    await recordAttendance(viewing.id, {
-                      outcome: "NO_SHOW",
-                      next: "RESCHEDULE",
-                      viewingTime: noShowTime.length === 16 ? `${noShowTime}:00` : noShowTime,
-                    });
-                    setNoShowOpen(false);
-                    return "Đã ghi nhận khách không đến và hẹn lại. Khách sẽ nhận email báo giờ mới.";
-                  })
-                }
-                className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
-              >
-                Hẹn lại
-              </button>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => {
-                  if (!window.confirm("Ghi nhận khách không đến buổi xem này? Khách vẫn còn trong danh sách để tư vấn tiếp. Muốn đóng khách thì dùng nút Mất khách.")) return;
-                  run("noshow-close", async () => {
-                    await recordAttendance(viewing.id, { outcome: "NO_SHOW", next: "CLOSE" });
-                    setNoShowOpen(false);
-                    return "Đã ghi nhận khách không đến. Khách quay lại danh sách để tư vấn tiếp.";
-                  });
-                }}
-                className="min-h-11 rounded-md px-3 py-1.5 text-sm sm:min-h-0 font-medium text-rose-700 ring-1 ring-rose-300 hover:bg-rose-50 disabled:opacity-60"
-              >
-                Chỉ ghi nhận không đến
-              </button>
-              <button
-                type="button"
-                onClick={() => setNoShowOpen(false)}
-                className="min-h-11 rounded-md px-3 py-1.5 text-sm sm:min-h-0 text-slate-600 hover:bg-slate-100"
-              >
-                Huỷ
-              </button>
-            </div>
-          </div>
-        )}
-        {canCreateContract && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-white p-2 ring-1 ring-amber-300">
-            {attendedProperties.length > 1 && (
-              <select
-                value={chosen ? String(chosen.propertyId) : ""}
-                onChange={(e) => {
-                  setPickedProperty(e.target.value);
-                  setAgreedPrice("");
-                }}
-                aria-label="Căn khách muốn đặt cọc"
-                className="max-w-full rounded-md border border-slate-300 bg-white min-h-11 px-2 py-1.5 text-base sm:min-h-0 sm:text-sm"
-              >
-                {attendedProperties.map((v) => (
-                  <option key={v.propertyId} value={v.propertyId}>
-                    {v.propertyName ?? `Căn #${v.propertyId}`}
-                    {v.propertyStatus && v.propertyStatus !== "AVAILABLE" ? ` (${PROPERTY_STATUS_LABELS[v.propertyStatus]})` : ""}
-                  </option>
-                ))}
-              </select>
-            )}
-            {attendedProperties.length === 1 && chosen && (
-              <span className="px-1 text-sm text-slate-700">Căn: <b>{chosen.propertyName ?? `#${chosen.propertyId}`}</b></span>
-            )}
-            <span className="w-full px-1 text-sm text-slate-600">Giá niêm yết: <b>{formatVnd(chosenPrice)}</b></span>
-            <input
-              type="number"
-              min={1}
-              value={agreedPrice}
-              onChange={(e) => setAgreedPrice(e.target.value)}
-              placeholder="Giá thoả thuận (tuỳ chọn)"
-              aria-label="Giá thoả thuận (VND), tuỳ chọn"
-              className="w-full rounded-md border border-slate-300 min-h-11 px-2 py-1.5 text-base sm:w-72 sm:min-h-0 sm:text-sm"
-            />
-            <input
-              type="number"
-              min={1}
-              value={deposit}
-              onChange={(e) => setDeposit(e.target.value)}
-              placeholder={`Tiền cọc, gợi ý ${formatVnd(defaultDeposit)}`}
-              aria-label="Tiền đặt cọc (VND)"
-              className="w-56 rounded-md border border-slate-300 min-h-11 px-2 py-1.5 text-base sm:min-h-0 sm:text-sm"
-            />
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() =>
-                run("contract", async () => {
-                  const amount = deposit === "" ? defaultDeposit : Number(deposit);
-                  if (!Number.isInteger(amount) || amount < 1) throw new Error("Tiền đặt cọc phải là số nguyên dương.");
-                  if (agreedValue !== null && (!Number.isInteger(agreedValue) || agreedValue < 1)) {
-                    throw new Error("Giá thoả thuận phải là số nguyên dương, hoặc để trống để theo giá niêm yết.");
-                  }
-                  if (amount > effectivePrice) {
-                    throw new Error(
-                      agreedValue !== null
-                        ? "Tiền đặt cọc không được lớn hơn giá thoả thuận."
-                        : "Tiền đặt cọc không được lớn hơn giá căn nhà.",
-                    );
-                  }
-                  if (chosenUnavailable) throw new Error("Căn này không còn mở bán, chọn căn khác hoặc nhờ quản lý kiểm tra.");
-                  const c = await createContract(lead.id, amount, chosen?.propertyId, agreedValue ?? undefined);
-                  router.push(`/admin/hop-dong/${c.id}`);
-                })
-              }
-              className={`${BTN} bg-amber-500 text-white hover:bg-amber-600`}
-            >
-              {busy === "contract" ? "Đang tạo..." : "Tạo hợp đồng đặt cọc"}
-            </button>
-          </div>
-        )}
-        {contractLink}
-        {depositing && (
-          <p className="self-center text-sm text-slate-500">
-            Khách đang đặt cọc nên chưa chuyển sang &quot;Không mua&quot; được. Nếu khách không mua nữa, quản lý từ chối
-            hợp đồng trước; khách sẽ về &quot;Đã xem nhà&quot; và căn mở bán lại.
-          </p>
-        )}
-        {canLose && !loseOpen && (
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() => {
-              setLoseReason("OTHER");
-              setLoseNote("");
-              setLoseOpen(true);
-            }}
-            className={`${BTN} bg-white text-rose-700 ring-1 ring-rose-300 hover:bg-rose-50`}
-          >
-            Không mua
-          </button>
-        )}
-        {canLose && loseOpen && (
-          <div className="flex flex-col gap-2 rounded-lg bg-white p-3 ring-1 ring-rose-300">
-            <label className="text-sm font-medium text-slate-700">
-              Lý do không mua
-              <select
-                value={loseReason}
-                onChange={(e) => setLoseReason(e.target.value as LostReason)}
-                className="mt-1 block w-full rounded-md border border-slate-300 bg-white min-h-11 px-2 py-1.5 text-base sm:min-h-0 sm:text-sm"
-              >
-                {MANUAL_LOST_REASONS.map(reason => (
-                  <option key={reason} value={reason}>{LOST_REASON_LABELS[reason]}</option>
-                ))}
-              </select>
-            </label>
-            <input
-              type="text"
-              value={loseNote}
-              onChange={(e) => setLoseNote(e.target.value)}
-              placeholder="Ghi chú (không bắt buộc)"
-              maxLength={300}
-              className="rounded-md border border-slate-300 min-h-11 px-2 py-1.5 text-base sm:min-h-0 sm:text-sm"
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() =>
-                  run("lost", async () => {
-                    await setLeadStatus(lead.id, "LOST", loseNote.trim() || "Không mua", loseReason);
-                    setLoseOpen(false);
-                    return "Đã chuyển khách sang Không mua.";
-                  })
-                }
-                className="rounded-md bg-rose-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-60"
-              >
-                {busy === "lost" ? "Đang lưu..." : "Xác nhận không mua"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setLoseOpen(false)}
-                className="min-h-11 rounded-md px-3 py-1.5 text-sm sm:min-h-0 text-slate-600 hover:bg-slate-100"
-              >
-                Huỷ
-              </button>
-            </div>
-          </div>
         )}
       </div>
-      {message && <p className="mt-3 text-sm text-emerald-700">{message}</p>}
-      {error && (
-        <p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-700 ring-1 ring-red-200">
-          {error}
-        </p>
-      )}
-    </div>
+    </>
   );
 }

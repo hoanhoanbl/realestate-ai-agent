@@ -1,186 +1,222 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import LeadStatusBadge from "@/components/LeadStatusBadge";
-import LevelBadge from "@/components/LevelBadge";
-import { Alert, CARD, Icon, PageHeader, Skeleton, type IconName } from "@/components/ui";
-import {
-  formatDateTime,
-  formatVnd,
-  getContracts,
-  getFunnel,
-  getLeads,
-  getSchedule,
-  getStats,
-  getTasks,
-  type ContractRow,
-  type TaskRow,
-  type Tasks as SignalTasks,
-  type Funnel,
-  type Lead,
-  type LeadStatus,
-  type ScheduleRow,
-  type Stats,
-} from "@/lib/api";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { CountUp, FunnelChart, Gauge, LevelDonut, Sparkline, TrendChart } from "@/components/OverviewCharts";
+import PropertyImage from "@/components/PropertyImage";
+import { Alert, Icon, Skeleton } from "@/components/ui";
+import { getContracts, getFunnel, getLeads, getProperties, getSchedule, getStats, getTasks } from "@/lib/api";
 import { useSession } from "@/lib/auth";
-import { contractCode } from "@/lib/contract";
-import { formatTime, vnDayKey } from "@/lib/time";
+import { buildOverview, splitMoney, type Overview, type Todo, type TodoTone } from "@/lib/overview";
 
 const POLL_MS = 15000;
+const TODO_SHOWN = 3;
+const SLOTS_SHOWN = 4;
 
-// Thứ tự phễu bán hàng (LOST tách riêng vì là nhánh rời)
-const FUNNEL_ORDER: LeadStatus[] = ["CONSULTING", "NEW", "CONFIRMED", "VIEWED", "DEPOSIT", "SIGNED"];
-
-const BAR: Record<LeadStatus, string> = {
-  CONSULTING: "bg-cyan-400",
-  NEW: "bg-slate-400",
-  CONFIRMED: "bg-blue-500",
-  VIEWED: "bg-violet-500",
-  DEPOSIT: "bg-amber-500",
-  SIGNED: "bg-emerald-500",
-  LOST: "bg-rose-400",
+const TONE: Record<TodoTone, string> = {
+  amber: "bg-amber-100 text-amber-800",
+  blue: "bg-blue-100 text-blue-700",
+  green: "bg-emerald-100 text-emerald-700",
+  red: "bg-red-100 text-red-700",
+  slate: "bg-slate-100 text-slate-600",
 };
 
-type Tone = "brand" | "amber" | "rose" | "emerald" | "violet";
-
-const TONE: Record<Tone, { chip: string; value: string }> = {
-  brand: { chip: "bg-brand-50 text-brand-600", value: "text-slate-900" },
-  amber: { chip: "bg-amber-50 text-amber-600", value: "text-amber-600" },
-  rose: { chip: "bg-rose-50 text-rose-600", value: "text-rose-600" },
-  emerald: { chip: "bg-emerald-50 text-emerald-600", value: "text-emerald-600" },
-  violet: { chip: "bg-violet-50 text-violet-600", value: "text-slate-900" },
-};
-
-function Kpi({ label, value, hint, icon, tone = "brand", href, wide = false }: {
-  wide?: boolean;
-  label: string;
-  value: string | number;
-  hint?: string;
-  icon: IconName;
-  tone?: Tone;
-  href?: string;
-}) {
-  const body = (
-    <div className={`flex h-full items-start gap-4 p-5 transition ${CARD} ${href ? "hover:shadow-card-hover" : ""}`}>
-      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${TONE[tone].chip}`}>
-        <Icon name={icon} />
-      </span>
-      <div className="min-w-0">
-        <p className="text-sm text-slate-500">{label}</p>
-        <p className={`mt-0.5 text-2xl font-bold ${TONE[tone].value}`}>{value}</p>
-        {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
-      </div>
-    </div>
-  );
-  const span = wide ? "lg:col-span-3 xl:col-span-1" : "lg:col-span-2 xl:col-span-1";
-  return href ? <Link href={href} className={span}>{body}</Link> : <div className={span}>{body}</div>;
-}
-
-function TaskGroup({ title, count, href, empty, children }: {
-  title: string;
-  count: number;
-  href: string;
-  empty: string;
-  children: React.ReactNode;
-}) {
+// Thẻ trong lưới. Lớp ngoài lo hiệu ứng vào trang (chạy một lần), lớp trong lo hiệu ứng rê chuột
+function Panel({ span, i, className = "", children }: { span: string; i: number; className?: string; children: ReactNode }) {
   return (
-    <div>
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-slate-900">
-          {title} <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">{count}</span>
-        </h3>
-        <Link href={href} className="inline-flex min-h-11 items-center text-xs font-medium text-brand-600 hover:underline sm:min-h-0">
-          Xem tất cả
-        </Link>
-      </div>
-      {count === 0 ? <p className="mt-2 text-sm text-slate-500">{empty}</p> : <ul className="mt-2 divide-y divide-slate-100">{children}</ul>}
+    <div className={`adm-enter min-w-0 ${span}`} style={{ "--i": i } as CSSProperties}>
+      <section className={`adm-card flex flex-col p-4 sm:p-[18px] ${className}`}>{children}</section>
     </div>
   );
 }
 
-// Một dòng khách trong các nhóm việc lấy từ GET /stats/tasks
-function SignalItem({ row, detail }: { row: TaskRow; detail?: string | null }) {
+function PanelTitle({ children, note }: { children: ReactNode; note?: ReactNode }) {
   return (
-    <li>
-      <Link href={`/admin/leads/${row.leadId}`} className="flex items-center justify-between gap-3 py-2 hover:text-brand-700">
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-medium">{row.leadName}</span>
-          <span className="block truncate text-xs text-slate-500">
-            {[row.propertyName, row.viewingTime ? formatDateTime(row.viewingTime) : null, detail].filter(Boolean).join(" · ")}
-          </span>
+    <div className="flex items-baseline justify-between gap-3">
+      <h2 className="font-bold text-slate-900">{children}</h2>
+      {note && <span className="text-right text-xs text-slate-500">{note}</span>}
+    </div>
+  );
+}
+
+// Một câu nói việc gấp nhất, để nhìn vào là biết phải làm gì
+function headline(o: Overview): { count: string; text: string; action: string; href: string } | null {
+  if (o.pending > 0) return { count: `${o.pending} khách`, text: "đang chờ bạn duyệt lịch", action: "Duyệt ngay", href: "/admin/leads?status=NEW" };
+  const urgent = o.todos.filter((t) => t.key !== "failed");
+  if (urgent.length > 0) return { count: `${urgent.length} việc`, text: "đang chờ bạn xử lý", action: "Xử lý việc đầu tiên", href: urgent[0].href };
+  return null;
+}
+
+function Hero({ o, name }: { o: Overview; name: string }) {
+  const main = headline(o);
+  const today =
+    o.today.total === 0
+      ? "Hôm nay không có buổi xem nhà."
+      : o.today.done === o.today.total
+        ? `Hôm nay có ${o.today.total} buổi xem nhà, đã xong hết.`
+        : `Hôm nay có ${o.today.total} buổi xem nhà, đã xong ${o.today.done}.`;
+  return (
+    <div className="adm-enter min-w-0 md:col-span-2 xl:col-span-6">
+      <section className="adm-card flex min-h-[226px] flex-col overflow-hidden !border-transparent !bg-[#0a1324] p-5 text-white">
+        {/* eslint-disable-next-line @next/next/no-img-element -- ảnh nền trang trí, lưu sẵn trong public */}
+        <img src="/admin-hero.webp" alt="" className="absolute inset-0 -z-10 h-full w-full object-cover" />
+        <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-r from-[#0a1324] from-10% via-[#0a1324]/85 via-50% to-[#0a1324]/65 sm:to-[#0a1324]/25" />
+        <p className="text-sm text-[#d5deee]">
+          {name ? `Xin chào, ${name}` : "Xin chào"} <span className="mx-1 text-[#8c9cbb]">|</span> {o.dateLabel}
+        </p>
+        <h1 className="mt-2 max-w-[15em] text-balance text-3xl font-bold leading-tight tracking-tight sm:text-[2.1rem]">
+          {main ? (
+            <>
+              <span className="text-[#fbbf24]">{main.count}</span> {main.text}
+            </>
+          ) : (
+            "Mọi việc đã xong, không có gì tồn"
+          )}
+        </h1>
+        <p className="mt-2 text-sm text-[#d5deee]">{today}</p>
+        <div className="mt-auto flex flex-wrap gap-2.5 pt-4">
+          {main && (
+            <Link
+              href={main.href}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#fbbf24] px-5 text-sm font-bold text-[#1c1203] outline-none transition duration-300 hover:bg-[#fcd34d] focus-visible:ring-4 focus-visible:ring-white/50 active:scale-[0.98]"
+            >
+              {main.action} <Icon name="arrowRight" className="h-4 w-4" />
+            </Link>
+          )}
+          <Link
+            href="/admin/lich-xem"
+            className="inline-flex min-h-11 items-center rounded-xl bg-white/15 px-5 text-sm font-semibold text-white outline-none transition duration-300 hover:bg-white/25 focus-visible:ring-4 focus-visible:ring-white/50 active:scale-[0.98]"
+          >
+            Xem lịch xem nhà
+          </Link>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function TodoRow({ todo }: { todo: Todo }) {
+  return (
+    <li className="border-t border-slate-100 first:border-t-0">
+      <Link
+        href={todo.href}
+        className="group -mx-2 flex min-h-11 items-center gap-3 rounded-xl px-2 py-2.5 outline-none transition-colors duration-300 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand-500"
+      >
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${TONE[todo.tone]}`}>
+          <Icon name={todo.icon} />
         </span>
-        <LevelBadge level={row.leadLevel} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold text-slate-900">{todo.title}</span>
+          <span className="block truncate text-xs text-slate-500" title={todo.detail}>{todo.detail}</span>
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors duration-300 group-hover:bg-[#1d4ed8] group-hover:text-white">
+          {todo.action}
+        </span>
       </Link>
     </li>
   );
 }
 
-// Các nhóm việc từ tín hiệu của khách và buổi xem
-const SIGNAL_GROUPS: {
-  key: keyof SignalTasks;
-  title: string;
-  empty: string;
-  detail?: (r: TaskRow) => string | null;
-}[] = [
-  { key: "pendingAttendance", title: "Buổi xem chờ xác nhận", empty: "Mọi buổi xem đã qua đều đã được ghi nhận." },
-  {
-    key: "wantsDeposit",
-    title: "Khách muốn đặt cọc",
-    empty: "Chưa có khách nào báo muốn đặt cọc.",
-    detail: (r) => (r.rating ? `${r.rating}/5 sao` : null),
-  },
-  {
-    key: "notInterested",
-    title: "Khách báo không còn nhu cầu",
-    empty: "Không có khách nào báo không còn nhu cầu.",
-    detail: (r) => r.comment ?? null,
-  },
-  {
-    key: "reservedBackups",
-    title: "Khách có lịch xem căn đã có người cọc",
-    empty: "Không có khách nào hẹn xem căn đang giữ cọc.",
-  },
-  {
-    key: "customerRequests",
-    title: "Khách xin đổi lịch",
-    empty: "Không có yêu cầu đổi lịch mới.",
-    detail: (r) => r.note ?? null,
-  },
-];
-
-interface Tasks {
-  pendingLeads: Lead[];
-  todayViewings: ScheduleRow[];
-  pendingContracts: ContractRow[];
-  signals: SignalTasks;
+function TodoPanel({ todos }: { todos: Todo[] }) {
+  const [open, setOpen] = useState(false);
+  const hidden = todos.length - TODO_SHOWN;
+  return (
+    <Panel span="md:col-span-2 xl:col-span-5" i={6}>
+      <PanelTitle note={todos.length > 0 ? `${todos.length} việc` : undefined}>Cần làm ngay</PanelTitle>
+      {todos.length === 0 ? (
+        <p className="mt-3 flex items-center gap-2 text-sm text-emerald-700"><Icon name="check" /> Không còn việc nào tồn.</p>
+      ) : (
+        <ul className="mt-2">{(open ? todos : todos.slice(0, TODO_SHOWN)).map((t) => <TodoRow key={t.key} todo={t} />)}</ul>
+      )}
+      {hidden > 0 && (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          className="mt-auto min-h-11 self-start rounded-lg pt-1 text-sm font-semibold text-brand-700 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-brand-500 sm:min-h-0"
+        >
+          {open ? "Thu gọn" : `Xem thêm ${hidden} việc`}
+        </button>
+      )}
+    </Panel>
+  );
 }
+
+function WeekPanel({ week }: { week: Overview["week"] }) {
+  return (
+    <Panel span="md:col-span-2 xl:col-span-4" i={7}>
+      <PanelTitle note={<Link href="/admin/lich-xem" className="-my-3 inline-flex min-h-11 items-center font-medium text-brand-700 hover:underline">Xem cả lịch</Link>}>Lịch xem 7 ngày tới</PanelTitle>
+      <ol className="mt-3 grid flex-1 grid-cols-4 gap-1.5 sm:grid-cols-7">
+        {week.map((d, i) => {
+          const shown = d.slots.length > SLOTS_SHOWN ? d.slots.slice(0, SLOTS_SHOWN - 1) : d.slots;
+          return (
+            <li key={d.key} className={`min-h-[150px] rounded-xl px-0.5 py-2 text-center text-xs ${i === 0 ? "bg-[#1e40af] text-white" : "bg-slate-100 text-slate-600"}`}>
+              {i === 0 ? "Nay" : d.weekday}
+              <b className={`mb-1.5 block text-lg leading-tight ${i === 0 ? "" : "text-slate-900"}`}>{d.day}</b>
+              {shown.map((s) => (
+                <Link
+                  key={s.id}
+                  href={`/admin/leads/${s.leadId}`}
+                  title={`${s.name}${s.done ? ", đã xong" : ""}`}
+                  className={`mt-1 flex min-h-7 items-center justify-center gap-0.5 rounded-lg font-semibold outline-none ring-inset transition-shadow duration-300 hover:ring-2 hover:ring-brand-500 focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                    s.done ? "bg-[#d1fae5] text-[#065f46]" : "bg-white text-slate-900"
+                  }`}
+                >
+                  {s.time}
+                  <span className="sr-only"> {s.name}{s.done ? ", đã xong" : ""}</span>
+                </Link>
+              ))}
+              {d.slots.length > shown.length && <span className="mt-1.5 block font-semibold">+{d.slots.length - shown.length} buổi</span>}
+            </li>
+          );
+        })}
+      </ol>
+    </Panel>
+  );
+}
+
+function TopPanel({ top }: { top: Overview["top"] }) {
+  const max = Math.max(1, ...top.map((t) => t.count));
+  return (
+    <Panel span="md:col-span-2 xl:col-span-3" i={8}>
+      <PanelTitle>Căn được hẹn xem nhiều</PanelTitle>
+      {top.length === 0 && <p className="mt-3 text-sm text-slate-500">Chưa có buổi xem nào.</p>}
+      <ul className="mt-3 flex flex-1 flex-col justify-around gap-3">
+        {top.map((t, i) => (
+          <li key={t.id} className="group flex items-center gap-3">
+            <PropertyImage
+              property={{ name: t.name, type: t.property?.type ?? "", imageUrl: t.property?.imageUrl ?? null }}
+              showType={false}
+              className="h-[52px] w-16 shrink-0 rounded-xl"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-slate-900" title={t.name}>{t.name}</span>
+              <span className="text-xs text-slate-500">{t.count} lượt hẹn xem</span>
+              <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-slate-100">
+                <span className="adm-grow block h-full origin-left rounded-full bg-amber-500" style={{ width: `${(t.count / max) * 100}%`, "--i": i } as CSSProperties} />
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+const GRID = "grid gap-3.5 md:grid-cols-2 xl:grid-cols-12";
 
 export default function OverviewPage() {
   const session = useSession();
-  const [funnel, setFunnel] = useState<Funnel | null>(null);
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [tasks, setTasks] = useState<Tasks | null>(null);
+  const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     function load() {
-      Promise.all([getFunnel(), getStats(), getLeads(), getSchedule(), getContracts(), getTasks()])
-        .then(([f, s, leads, schedule, contracts, signals]) => {
+      Promise.all([getFunnel(), getStats(), getLeads(), getSchedule(), getContracts(), getTasks(), getProperties()])
+        .then(([funnel, stats, leads, schedule, contracts, signals, properties]) => {
           if (cancelled) return;
-          const today = vnDayKey(new Date());
-          setFunnel(f);
-          setStats(s);
-          setTasks({
-            // Khách mới chờ duyệt: điểm AI cao xếp trước
-            pendingLeads: leads.filter((l) => l.status === "NEW").sort((a, b) => (b.score ?? -1) - (a.score ?? -1)),
-            todayViewings: schedule
-              .filter((v) => vnDayKey(v.viewingTime) === today && v.leadStatus !== "LOST" && v.viewingStatus !== "CANCELLED")
-              .sort((a, b) => a.viewingTime.localeCompare(b.viewingTime)),
-            pendingContracts: contracts.filter((c) => c.status === "PENDING_APPROVAL"),
-            signals,
-          });
+          setData(buildOverview({ funnel, stats, leads, schedule, contracts, signals, properties }, new Date()));
           setError(null);
         })
         .catch((e: unknown) => {
@@ -195,188 +231,68 @@ export default function OverviewPage() {
     };
   }, []);
 
-  const max = funnel ? Math.max(1, ...FUNNEL_ORDER.map((s) => funnel.byStatus[s])) : 1;
-  const userName = session?.user.name.trim() ?? "";
-  const scored = stats ? stats.hot + stats.warm + stats.cold : 0;
+  const money = data ? splitMoney(data.money.total) : null;
 
   return (
-    <section>
-      <PageHeader
-        title={userName ? `Xin chào, ${userName}` : "Tổng quan"}
-        description="Phễu bán hàng và các việc cần xử lý hôm nay. Tự cập nhật mỗi 15 giây."
-      />
+    <div>
+      {error && <Alert className="mb-4">{error}</Alert>}
 
-      {error && <Alert className="mt-4">{error}</Alert>}
-
-      {!funnel && !error && (
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {Array.from({ length: 5 }, (_, i) => (
-            <Skeleton key={i} className="h-24 rounded-xl" />
+      {!data && !error && (
+        <div className={GRID} aria-label="Đang tải trang tổng quan">
+          {["xl:col-span-6 h-[236px]", "xl:col-span-3 h-[236px]", "xl:col-span-3 h-[236px]", "xl:col-span-5 h-[290px]", "xl:col-span-4 h-[290px]", "xl:col-span-3 h-[290px]"].map((c, i) => (
+            <Skeleton key={i} className={`!rounded-[1.125rem] ${c}`} />
           ))}
         </div>
       )}
 
-      {funnel && (
-        <>
-          {/* lg: lưới 6 cột (2 ô đầu rộng 3, 3 ô sau rộng 2), xl: 5 ô một hàng */}
-          <div className="animate-fade-up mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-6 xl:grid-cols-5">
-            <Kpi wide label="Tổng số khách" value={funnel.total} icon="users" href="/admin/leads" />
-            <Kpi
-              wide
-              label="Chờ duyệt lịch"
-              value={funnel.pendingApproval}
-              icon="clock"
-              tone={funnel.pendingApproval > 0 ? "amber" : "brand"}
-              hint="Khách mới, AI đã chấm"
-              href="/admin/leads?status=NEW"
-            />
-            <Kpi label="Lịch xem hôm nay" value={funnel.viewingsToday} icon="calendar" tone="violet" href="/admin/lich-xem" />
-            <Kpi label="Tỉ lệ chốt" value={`${funnel.conversionRate}%`} icon="check" tone="emerald" hint="Đã ký / tổng số khách" />
-            <Kpi
-              label="Tự động hoá lỗi"
-              value={funnel.failedAutomation}
-              icon="alert"
-              tone={funnel.failedAutomation > 0 ? "rose" : "brand"}
-              hint="Khách n8n xử lý thất bại"
-            />
-          </div>
+      {data && money && (
+        <div className={GRID}>
+          <Hero o={data} name={session?.user.name.trim() ?? ""} />
 
-          <div className="mt-6 grid gap-4 lg:grid-cols-3">
-            <div className={`min-w-0 p-4 sm:p-5 lg:col-span-2 ${CARD}`}>
-              <h2 className="font-semibold text-slate-900">Việc cần làm</h2>
-              {!tasks ? (
-                <Skeleton className="mt-4 h-40" />
-              ) : (
-                <div className="mt-4 grid gap-6 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 [&>*]:min-w-0">
-                  <TaskGroup title="Khách chờ duyệt lịch" count={tasks.pendingLeads.length} href="/admin/leads?status=NEW" empty="Không còn khách nào chờ duyệt.">
-                    {tasks.pendingLeads.slice(0, 5).map((l) => (
-                      <li key={l.id}>
-                        <Link href={`/admin/leads/${l.id}`} className="flex min-h-11 items-center justify-between gap-3 py-2 hover:text-brand-700">
-                          <span className="min-w-0">
-                            <span className="block truncate text-sm font-medium">{l.name}</span>
-                            <span className="block text-xs text-slate-500">Ngân sách {formatVnd(l.budget)}</span>
-                          </span>
-                          <span className="flex shrink-0 items-center gap-2">
-                            {l.score !== null && <span className="text-sm font-semibold text-slate-700">{l.score}</span>}
-                            <LevelBadge level={l.level} />
-                          </span>
-                        </Link>
-                      </li>
-                    ))}
-                  </TaskGroup>
-
-                  <div className="space-y-6">
-                    <TaskGroup title="Lịch xem hôm nay" count={tasks.todayViewings.length} href="/admin/lich-xem" empty="Hôm nay không có lịch xem.">
-                      {tasks.todayViewings.slice(0, 4).map((v) => (
-                        <li key={v.id}>
-                          <Link href={`/admin/leads/${v.leadId}`} className="flex min-h-11 items-center gap-3 py-2 hover:text-brand-700">
-                            <span className="w-12 shrink-0 text-sm font-bold text-brand-700">{formatTime(v.viewingTime)}</span>
-                            <span className="min-w-0">
-                              <span className="block truncate text-sm font-medium">{v.leadName}</span>
-                              <span className="block truncate text-xs text-slate-500">{v.propertyName}</span>
-                            </span>
-                          </Link>
-                        </li>
-                      ))}
-                    </TaskGroup>
-
-                    <TaskGroup title="Hợp đồng chờ duyệt" count={tasks.pendingContracts.length} href="/admin/hop-dong" empty="Không có hợp đồng chờ duyệt.">
-                      {tasks.pendingContracts.slice(0, 4).map((c) => (
-                        <li key={c.id}>
-                          <Link href={`/admin/hop-dong/${c.id}`} className="flex items-center justify-between gap-3 py-2 hover:text-brand-700">
-                            <span className="min-w-0">
-                              <span className="block truncate text-sm font-medium">
-                                {contractCode(c.id)} · {c.leadName}
-                              </span>
-                              <span className="block truncate text-xs text-slate-500">{c.propertyName}</span>
-                            </span>
-                            <span className="shrink-0 text-sm font-semibold text-slate-700">{formatVnd(c.depositAmount)}</span>
-                          </Link>
-                        </li>
-                      ))}
-                    </TaskGroup>
-                  </div>
-
-                  {SIGNAL_GROUPS.map((g) => (
-                    <TaskGroup
-                      key={g.key}
-                      title={g.title}
-                      count={tasks.signals[g.key].length}
-                      href="/admin/leads"
-                      empty={g.empty}
-                    >
-                      {tasks.signals[g.key].slice(0, 4).map((r) => (
-                        <SignalItem key={r.leadId} row={r} detail={g.detail?.(r)} />
-                      ))}
-                    </TaskGroup>
-                  ))}
-                </div>
-              )}
+          <Panel span="xl:col-span-3" i={1} className="min-h-[200px] overflow-hidden !border-transparent bg-gradient-to-br from-[#2563eb] to-[#1e3a8a] text-white">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="font-bold">Tiền cọc đã ký</h2>
+              <Link href="/admin/hop-dong" className="-my-3 inline-flex min-h-11 items-center text-xs font-medium text-[#dbe6ff] underline-offset-2 hover:text-white hover:underline">
+                {data.money.contracts} hợp đồng
+              </Link>
             </div>
+            <p className="mt-2 text-[2.6rem] font-bold leading-none tracking-tight">
+              <CountUp value={money.value} decimals={money.decimals} /> <span className="text-lg font-semibold tracking-normal">{money.unit}</span>
+            </p>
+            <Sparkline values={data.money.trend} />
+          </Panel>
 
-            <div className="space-y-4">
-              <div className={`min-w-0 p-4 sm:p-5 ${CARD}`}>
-                <h2 className="font-semibold text-slate-900">Phễu bán hàng</h2>
-                <ul className="mt-4 space-y-3">
-                  {FUNNEL_ORDER.map((s) => (
-                    <li key={s}>
-                      <div className="flex items-center justify-between text-sm">
-                        <LeadStatusBadge status={s} />
-                        <span className="font-semibold text-slate-800">{funnel.byStatus[s]}</span>
-                      </div>
-                      <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
-                        <div className={`h-full rounded-full ${BAR[s]}`} style={{ width: `${(funnel.byStatus[s] / max) * 100}%` }} />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3 text-sm text-slate-600">
-                  <LeadStatusBadge status="LOST" /> {funnel.byStatus.LOST} khách không mua
-                </p>
-                <p className="mt-2 text-sm text-slate-600">
-                  {funnel.noShow ?? 0} lần khách không đến buổi xem
-                </p>
-              </div>
+          <Panel span="xl:col-span-3" i={2}>
+            <PanelTitle note="đã ký / tổng khách">Tỉ lệ chốt</PanelTitle>
+            <Gauge percent={data.conversion.rate} />
+            <p className="mt-1 text-center text-sm text-slate-600">
+              {data.conversion.signed} trên {data.total} khách đã ký hợp đồng cọc
+            </p>
+          </Panel>
 
-              <div className={`min-w-0 p-4 sm:p-5 ${CARD}`}>
-                <h2 className="font-semibold text-slate-900">Mức tiềm năng (AI chấm)</h2>
-                {stats && (
-                  <>
-                    {/* Thanh chồng tỉ lệ HOT / WARM / COLD */}
-                    <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-slate-100">
-                      {scored > 0 && (
-                        <>
-                          <div className="bg-red-500" style={{ width: `${(stats.hot / scored) * 100}%` }} />
-                          <div className="bg-amber-400" style={{ width: `${(stats.warm / scored) * 100}%` }} />
-                          <div className="bg-sky-400" style={{ width: `${(stats.cold / scored) * 100}%` }} />
-                        </>
-                      )}
-                    </div>
-                    <ul className="mt-4 space-y-2 text-sm">
-                      <li className="flex items-center justify-between">
-                        <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-red-500" />HOT</span>
-                        <span className="font-semibold">{stats.hot}</span>
-                      </li>
-                      <li className="flex items-center justify-between">
-                        <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-amber-400" />WARM</span>
-                        <span className="font-semibold">{stats.warm}</span>
-                      </li>
-                      <li className="flex items-center justify-between">
-                        <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-sky-400" />COLD</span>
-                        <span className="font-semibold">{stats.cold}</span>
-                      </li>
-                      <li className="flex justify-between border-t border-slate-100 pt-2 text-slate-500">
-                        <span>Chưa chấm</span>
-                        <span>{stats.total - scored}</span>
-                      </li>
-                    </ul>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        </>
+          <Panel span="md:col-span-2 xl:col-span-5" i={3} className="min-h-[276px]">
+            <PanelTitle note="14 ngày qua">Khách mới và buổi xem</PanelTitle>
+            <TrendChart data={data.trend} />
+          </Panel>
+
+          <Panel span="xl:col-span-4" i={4}>
+            <PanelTitle note="% so với bước trước">Phễu bán hàng</PanelTitle>
+            <FunnelChart steps={data.steps} />
+            <p className="mt-2 text-xs text-slate-500">
+              {data.lost} khách không mua, {data.noShow} khách từng không đến buổi xem
+            </p>
+          </Panel>
+
+          <Panel span="xl:col-span-3" i={5}>
+            <PanelTitle>AI chấm mức tiềm năng</PanelTitle>
+            <LevelDonut levels={data.levels} />
+          </Panel>
+
+          <TodoPanel todos={data.todos} />
+          <WeekPanel week={data.week} />
+          <TopPanel top={data.top} />
+        </div>
       )}
-    </section>
+    </div>
   );
 }

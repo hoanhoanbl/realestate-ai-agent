@@ -62,9 +62,9 @@ Backend gọi webhook (approved | rescheduled | reschedule_requested)
 
 **3. Chốt lịch, báo giờ mới hoặc báo khách hẹn lại giờ.**
 
-- Duyệt: `Email chốt lịch`, rồi `Ghi log VIEWING_CONFIRMATION_SENT` (FE-50), rồi `Cập nhật CONFIRMED` (`PUT /api/leads/:id/status` với `CONFIRMED`), rồi `Ghi log APPROVED`. Ghi chú trong lịch sử là "Duyệt lịch qua link trong thông báo" nếu người duyệt là "thông báo của nhân viên", ngược lại là "Duyệt lịch từ web admin bởi <tên>".
+- Duyệt: `Email chốt lịch`, rồi `Ghi log VIEWING_CONFIRMATION_SENT` (FE-50), rồi `Cập nhật CONFIRMED` (`PUT /api/leads/:id/status` với `CONFIRMED`), rồi `Ghi log APPROVED`. Ghi chú trong lịch sử là "Duyệt lịch qua link trong thông báo" nếu người duyệt là "thông báo của nhân viên", ngược lại là "Duyệt lịch từ web admin bởi <tên>", kèm `(viewing=<mã buổi xem>;time=<giờ hẹn>)`. `Hoàn tất L1b` dựa vào phần kèm này để không ghi `APPROVED` lần hai.
 - Đổi giờ: `Email báo giờ mới`, rồi `Ghi log VIEWING_CONFIRMATION_SENT (đổi giờ)`.
-- Hẹn lại: `Email báo hẹn lại giờ`, rồi `Ghi log RESCHEDULE_REQUESTED` ("Nhân viên yêu cầu đổi giờ qua link trong thông báo"). Lead vẫn "Mới", không đổi trạng thái.
+- Hẹn lại: `Email báo hẹn lại giờ`, rồi `Ghi log RESCHEDULE_REQUESTED` ("Nhân viên <người bấm> yêu cầu đổi giờ (viewing=...;time=...)", đúng mẫu của backend để không ghi trùng). Lead vẫn "Mới", không đổi trạng thái.
 
 **Sự kiện `VIEWING_CONFIRMATION_SENT` (FE-50).** Hai node ghi sự kiện này nằm ngay **sau** thư chốt lịch và thư báo giờ mới, nên chỉ có sự kiện khi thư đã gửi thành công (thư lỗi sau 3 lần thì nhánh lỗi chạy và không có sự kiện). Ghi chú dạng `viewing=<mã buổi xem>;time=<giờ hẹn ISO 8601 UTC>`, ví dụ `viewing=42;time=2026-11-20T03:00:00.000Z`; `Chuẩn bị` tạo trường `viewingTimeIso` cho việc này. Luồng 2 (FE-54) dựa vào sự kiện này để không nhắc lịch thừa. Ghi sự kiện lỗi (thử lại 3 lần mà vẫn lỗi) thì luồng **vẫn chốt lịch**: khách có thể nhận thêm một thư nhắc, an toàn hơn là mất lịch. Thư "đã nhận yêu cầu" của [luồng 1](luong-1-dat-lich.md) không ghi sự kiện này vì chưa khẳng định lịch.
 
@@ -113,6 +113,7 @@ Hiện trạng:
 - **Phát hành:** cùng `v0.4.0`. Import **trước luồng 1**, vì luồng 1 phát link gọi sang các sự kiện mới. Thứ tự: `thong-bao-nhan-vien.json`, `luong-1b-chot-lich-thu-cong.json`, `luong-1-dat-lich.json`. Xem [trien-khai.md mục 9d](../trien-khai.md#9d-thông-báo-theo-sale-và-duyệt-lịch-qua-link-fe-35).
 - **Đã kiểm:** `node scripts/check-confirmation-note.cjs` (FE-50: sự kiện nằm sau thư, ghi chú đúng định dạng, luồng 1 không ghi) và `node scripts/check-approval-links-workflow.cjs` (cấu trúc luồng 1 và 1b) và import vào n8n cô lập thành công.
 - **Đã chạy thử trên n8n cô lập (20/11, bản n8n `latest`, backend và PostgreSQL cục bộ, SMTP giả):** import cả ba file không lỗi; webhook `viewing-admin-action` chạy đủ bốn tình huống. (a) Duyệt: một thư "Xác nhận lịch xem nhà", đúng một sự kiện `VIEWING_CONFIRMATION_SENT` có ghi chú `viewing=1;time=2026-11-24T03:00:00.000Z`, nằm trước `STATUS_CHANGED` sang `CONFIRMED` và `APPROVED`. (b) Đổi giờ sang 07:00 UTC: thêm một thư và một sự kiện giờ mới, sự kiện cũ còn nguyên. (c) SMTP tắt: không có thư, không có sự kiện, lead vẫn `NEW`, lần chạy lỗi như cũ. (d) Backend từ chối ghi sự kiện (400): thư vẫn đi, lead vẫn thành `CONFIRMED`.
+- **Đã chạy lại trên n8n local 3.6.5 (24/12, Mailpit):** bản của PR #102 gửi nhầm thư "đã được đổi giờ" khi duyệt lịch, vì hai node rẽ nhánh đọc `$json.event` từ kết quả của `Chuẩn bị gửi L1b`. Đã sửa để đọc từ `Chuẩn bị`. Duyệt trên web, duyệt qua link, bấm lại link, đổi giờ và xin đổi giờ: mỗi lần đúng một thư, đúng tiêu đề, có biên nhận và không có sự kiện trùng.
 - **Chưa kiểm trên server:** gửi thư chốt lịch thật tới hộp thư khách sau khi duyệt bằng link.
 
 ## 7. Cách chạy thử

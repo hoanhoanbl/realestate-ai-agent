@@ -166,7 +166,7 @@
           "conditions": [
             {
               "id": "b-ev",
-              "leftValue": "={{ $json.event }}",
+              "leftValue": "={{ $('Chuẩn bị').first().json.event }}",
               "rightValue": "approved",
               "operator": {
                 "type": "string",
@@ -253,7 +253,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { \"type\": \"APPROVED\", \"note\": $('Chuẩn bị').first().json.by === 'thông báo của nhân viên' ? \"Duyệt lịch qua link trong thông báo\" : \"Duyệt lịch từ web admin bởi \" + $('Chuẩn bị').first().json.by } }}",
+        "jsonBody": "={{ { \"type\": \"APPROVED\", \"note\": ($('Chuẩn bị').first().json.by === 'thông báo của nhân viên' ? \"Duyệt lịch qua link trong thông báo\" : \"Duyệt lịch từ web admin bởi \" + $('Chuẩn bị').first().json.by) + \" (viewing=\" + $('Chuẩn bị').first().json.viewingId + \";time=\" + $('Chuẩn bị').first().json.viewingTimeIso + \")\" } }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -459,7 +459,7 @@
           },
           "conditions": [
             {
-              "leftValue": "={{ $json.event }}",
+              "leftValue": "={{ $('Chuẩn bị').first().json.event }}",
               "rightValue": "reschedule_requested",
               "operator": {
                 "type": "string",
@@ -573,7 +573,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { \"type\": \"RESCHEDULE_REQUESTED\", \"note\": \"Nhân viên yêu cầu đổi giờ qua link trong thông báo\" } }}",
+        "jsonBody": "={{ { \"type\": \"RESCHEDULE_REQUESTED\", \"note\": \"Nhân viên \" + $('Chuẩn bị').first().json.by + \" yêu cầu đổi giờ\" + \" (viewing=\" + $('Chuẩn bị').first().json.viewingId + \";time=\" + $('Chuẩn bị').first().json.viewingTimeIso + \")\" } }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -759,7 +759,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { actionId: $('Chuẩn bị gửi L1b').first().json.actionId, event: $('Chuẩn bị').first().json.event, viewingTime: $('Chuẩn bị').first().json.viewingTimeIso, by: $('Chuẩn bị').first().json.by, receipt: String($json.messageId || $json.response || $('Chuẩn bị gửi L1b').first().json.receipt || '').slice(0, 255) || undefined } }}",
+        "jsonBody": "={{ { actionId: $('Chuẩn bị gửi L1b').first().json.actionId, event: $('Chuẩn bị').first().json.event, viewingTime: $('Chuẩn bị').first().json.viewingTimeIso, by: $('Chuẩn bị').first().json.by, receipt: String(($('Email chốt lịch').isExecuted && ($('Email chốt lịch').first().json.messageId || $('Email chốt lịch').first().json.response)) || ($('Email báo giờ mới').isExecuted && ($('Email báo giờ mới').first().json.messageId || $('Email báo giờ mới').first().json.response)) || ($('Email báo hẹn lại giờ').isExecuted && ($('Email báo hẹn lại giờ').first().json.messageId || $('Email báo hẹn lại giờ').first().json.response)) || $('Chuẩn bị gửi L1b').first().json.receipt || '').slice(0, 255) || undefined } }}",
         "options": {
           "timeout": 15000
         }

@@ -2,7 +2,7 @@
 
 import { useState, type KeyboardEvent } from "react";
 import { isHttpUrl } from "@/components/PanoramaRoomsEditor";
-import { Button, Field, Icon, INPUT } from "@/components/ui";
+import { Button, Field, Icon, MODAL_INPUT as INPUT } from "@/components/ui";
 import type { NearbyPlace, Property, PropertyInput } from "@/lib/api";
 import {
   DIRECTION_LABELS,
@@ -93,7 +93,8 @@ type ExtraInput = Pick<
 >;
 
 // Kiểm tra và đổi sang dữ liệu gửi backend. Ô trống = null (xoá), mảng rỗng = xoá hết
-export function extraToInput(f: ExtraForm): { input?: ExtraInput; error?: string } {
+// section: bước của popup chứa ô bị sai
+export function extraToInput(f: ExtraForm): { input?: ExtraInput; error?: string; section?: "details" | "amenities" | "images" } {
   const num = (label: string, raw: string, opts: { int?: boolean; min: number }) => {
     const v = raw.trim().replace(",", ".");
     if (v === "") return { value: null };
@@ -111,17 +112,17 @@ export function extraToInput(f: ExtraForm): { input?: ExtraInput; error?: string
     floorArea: num("Diện tích sàn", f.floorArea, { min: 0.01 }),
     roadWidth: num("Đường trước nhà", f.roadWidth, { min: 0.01 }),
   };
-  for (const r of Object.values(fields)) if (r.error) return { error: r.error };
+  for (const r of Object.values(fields)) if (r.error) return { error: r.error, section: "details" };
 
   const images = f.images.map((u) => u.trim()).filter(Boolean);
-  if (images.length > MAX_IMAGES) return { error: `Tối đa ${MAX_IMAGES} ảnh thêm.` };
+  if (images.length > MAX_IMAGES) return { error: `Tối đa ${MAX_IMAGES} ảnh thêm.`, section: "images" };
   const badImage = images.find((u) => !isHttpUrl(u));
-  if (badImage) return { error: `Link ảnh "${badImage}" phải bắt đầu bằng http:// hoặc https://` };
+  if (badImage) return { error: `Link ảnh "${badImage}" phải bắt đầu bằng http:// hoặc https://`, section: "images" };
 
   const nearby = f.nearby
     .map((n) => ({ category: n.category, name: n.name.trim(), distance: n.distance.trim() }))
     .filter((n) => n.name !== "" || n.distance !== "");
-  if (nearby.some((n) => !n.name)) return { error: "Dịch vụ xung quanh: dòng nào có khoảng cách thì phải có tên." };
+  if (nearby.some((n) => !n.name)) return { error: "Dịch vụ xung quanh: dòng nào có khoảng cách thì phải có tên.", section: "amenities" };
 
   return {
     input: {
@@ -141,10 +142,6 @@ export function extraToInput(f: ExtraForm): { input?: ExtraInput; error?: string
       nearby,
     },
   };
-}
-
-function GroupTitle({ children }: { children: string }) {
-  return <h3 className="mt-2 border-t border-brand-100 pt-4 text-sm font-semibold text-slate-900 sm:col-span-2">{children}</h3>;
 }
 
 function NumberField({ id, label, value, onChange, step = "1" }: { id: string; label: string; value: string; onChange: (v: string) => void; step?: string }) {
@@ -187,7 +184,7 @@ function TagPicker({ id, label, value, suggestions, onChange }: { id: string; la
   };
   const extras = value.filter((v) => !suggestions.includes(v));
   return (
-    <div className="sm:col-span-2">
+    <div className="min-w-0">
       <label htmlFor={id} className="mb-1 block text-sm font-medium text-slate-700">
         {label}
       </label>
@@ -230,7 +227,7 @@ function ImagesEditor({ value, onChange }: { value: string[]; onChange: (v: stri
     onChange(copy);
   };
   return (
-    <div className="sm:col-span-2">
+    <div className="min-w-0">
       <p className="mb-1 text-sm font-medium text-slate-700">Ảnh thêm</p>
       <p className="mb-2 text-xs text-slate-500">
         Hiện sau ảnh đại diện, theo thứ tự dưới đây (phòng khách, phòng ngủ, bếp, WC, ban công...). Tối đa {MAX_IMAGES} ảnh.
@@ -271,7 +268,7 @@ function ImagesEditor({ value, onChange }: { value: string[]; onChange: (v: stri
 function NearbyEditor({ value, onChange }: { value: NearbyPlace[]; onChange: (v: NearbyPlace[]) => void }) {
   const update = (i: number, patch: Partial<NearbyPlace>) => onChange(value.map((n, j) => (j === i ? { ...n, ...patch } : n)));
   return (
-    <div className="sm:col-span-2">
+    <div className="min-w-0">
       <p className="mb-1 text-sm font-medium text-slate-700">Dịch vụ xung quanh</p>
       <p className="mb-2 text-xs text-slate-500">
         Trường học, bệnh viện, chợ, ga tàu... gần căn nhà. Khoảng cách ghi tự do, ví dụ &quot;500 m&quot; hoặc &quot;5 phút đi bộ&quot;. Bản đồ
@@ -322,33 +319,43 @@ function NearbyEditor({ value, onChange }: { value: NearbyPlace[]; onChange: (v:
   );
 }
 
-export default function PropertyExtraFields({ value, onChange }: { value: ExtraForm; onChange: (v: ExtraForm) => void }) {
-  const set = <K extends keyof ExtraForm>(key: K) => (v: ExtraForm[K]) => onChange({ ...value, [key]: v });
+interface SectionProps {
+  value: ExtraForm;
+  onChange: (v: ExtraForm) => void;
+}
+
+const setter = ({ value, onChange }: SectionProps) => <K extends keyof ExtraForm>(key: K) => (v: ExtraForm[K]) => onChange({ ...value, [key]: v });
+
+// Ba nhóm ô, mỗi nhóm là một bước của popup thêm / sửa căn nhà (PropertyFormModal)
+export function PropertyDetailFields({ value, onChange }: SectionProps) {
+  const set = setter({ value, onChange });
   return (
-    <>
-      <GroupTitle>Thông tin chi tiết</GroupTitle>
-      <div className="grid grid-cols-2 gap-3 sm:col-span-2 sm:grid-cols-3">
-        <NumberField id="p-bedrooms" label="Phòng ngủ (0 = studio)" value={value.bedrooms} onChange={set("bedrooms")} />
-        <NumberField id="p-bathrooms" label="Phòng tắm, WC" value={value.bathrooms} onChange={set("bathrooms")} />
-        <NumberField id="p-floors" label="Số tầng (căn hộ: tầng)" value={value.floors} onChange={set("floors")} />
-        <NumberField id="p-land" label="Diện tích đất (m²)" value={value.landArea} onChange={set("landArea")} step="0.1" />
-        <NumberField id="p-floor-area" label="Diện tích sàn (m²)" value={value.floorArea} onChange={set("floorArea")} step="0.1" />
-        <NumberField id="p-road" label="Đường, hẻm trước nhà (m)" value={value.roadWidth} onChange={set("roadWidth")} step="0.1" />
-        <SelectField id="p-direction" label="Hướng" value={value.direction} options={DIRECTION_LABELS} onChange={set("direction")} />
-        <SelectField id="p-legal" label="Pháp lý" value={value.legalStatus} options={LEGAL_LABELS} onChange={set("legalStatus")} />
-        <SelectField id="p-furnishing" label="Nội thất" value={value.furnishing} options={FURNISHING_LABELS} onChange={set("furnishing")} />
-        <SelectField id="p-occupancy" label="Tình trạng sử dụng" value={value.occupancy} options={OCCUPANCY_LABELS} onChange={set("occupancy")} />
-      </div>
+    <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3">
+      <NumberField id="p-bedrooms" label="Phòng ngủ (0 = studio)" value={value.bedrooms} onChange={set("bedrooms")} />
+      <NumberField id="p-bathrooms" label="Phòng tắm, WC" value={value.bathrooms} onChange={set("bathrooms")} />
+      <NumberField id="p-floors" label="Số tầng (căn hộ: tầng)" value={value.floors} onChange={set("floors")} />
+      <NumberField id="p-land" label="Diện tích đất (m²)" value={value.landArea} onChange={set("landArea")} step="0.1" />
+      <NumberField id="p-floor-area" label="Diện tích sàn (m²)" value={value.floorArea} onChange={set("floorArea")} step="0.1" />
+      <NumberField id="p-road" label="Đường, hẻm trước nhà (m)" value={value.roadWidth} onChange={set("roadWidth")} step="0.1" />
+      <SelectField id="p-direction" label="Hướng" value={value.direction} options={DIRECTION_LABELS} onChange={set("direction")} />
+      <SelectField id="p-legal" label="Pháp lý" value={value.legalStatus} options={LEGAL_LABELS} onChange={set("legalStatus")} />
+      <SelectField id="p-furnishing" label="Nội thất" value={value.furnishing} options={FURNISHING_LABELS} onChange={set("furnishing")} />
+      <SelectField id="p-occupancy" label="Tình trạng sử dụng" value={value.occupancy} options={OCCUPANCY_LABELS} onChange={set("occupancy")} />
+    </div>
+  );
+}
 
-      <GroupTitle>Ảnh</GroupTitle>
-      <ImagesEditor value={value.images} onChange={set("images")} />
-
-      <GroupTitle>Tiện ích và nội thất</GroupTitle>
+export function PropertyAmenityFields({ value, onChange }: SectionProps) {
+  const set = setter({ value, onChange });
+  return (
+    <div className="space-y-5">
       <TagPicker id="p-features" label="Tiện ích" value={value.features} suggestions={FEATURE_SUGGESTIONS} onChange={set("features")} />
       <TagPicker id="p-furniture" label="Nội thất bàn giao" value={value.furniture} suggestions={FURNITURE_SUGGESTIONS} onChange={set("furniture")} />
-
-      <GroupTitle>Vị trí</GroupTitle>
       <NearbyEditor value={value.nearby} onChange={set("nearby")} />
-    </>
+    </div>
   );
+}
+
+export function PropertyImageFields({ value, onChange }: SectionProps) {
+  return <ImagesEditor value={value.images} onChange={setter({ value, onChange })("images")} />;
 }

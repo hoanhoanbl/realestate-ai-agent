@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { Alert, Badge, Button, CARD, EmptyState, Icon, PageHeader, Skeleton } from "@/components/ui";
+import { Alert, Avatar, Badge, Button, CARD, DataTable, EmptyState, Icon, PageHeader, Skeleton, type Column } from "@/components/ui";
 import { useSession } from "@/lib/auth";
 import { getTeamStats, type TeamOwner, type TeamPeriod, type TeamStats } from "@/lib/api";
 
@@ -15,14 +15,23 @@ const PERIODS: { value: TeamPeriod; label: string }[] = [
 
 // Cột "Hiện tại": mỗi cột là một trạng thái khách đang mở; status dùng cho link sang danh sách khách
 const OPEN_COLUMNS = [
-  { key: "CONSULTING", label: "Đang tư vấn" },
-  { key: "NEW", label: "Chờ duyệt" },
-  { key: "CONFIRMED", label: "Đã chốt lịch" },
-  { key: "VIEWED", label: "Đã xem nhà" },
-  { key: "DEPOSIT", label: "Đang cọc" },
+  { key: "CONSULTING", label: "Đang tư vấn", tone: "sky" },
+  { key: "NEW", label: "Chờ duyệt", tone: "amber" },
+  { key: "CONFIRMED", label: "Đã chốt lịch", tone: "blue" },
+  { key: "VIEWED", label: "Đã xem nhà", tone: "violet" },
+  { key: "DEPOSIT", label: "Đang cọc", tone: "good" },
 ] as const;
 
-type NumberCell = { label: string; value: number; status?: string; tone?: "good" | "bad" };
+const COUNT_TONES = {
+  sky: "bg-sky-100 text-sky-800",
+  amber: "bg-amber-100 text-amber-800",
+  blue: "bg-blue-100 text-blue-800",
+  violet: "bg-violet-100 text-violet-800",
+  good: "bg-emerald-100 text-emerald-800",
+  bad: "bg-rose-100 text-rose-800",
+} as const;
+
+type NumberCell = { label: string; value: number; status?: string; tone?: keyof typeof COUNT_TONES };
 
 // Danh sách khách của một người: /admin/leads?assignee=<id|none>&status=<STATUS>
 function leadsHref(owner: TeamOwner, status?: string): string {
@@ -136,7 +145,6 @@ function TeamContent() {
         <>
           <Kpis data={data} />
           <TeamTable data={data} />
-          <TeamCards data={data} />
         </>
       )}
     </section>
@@ -202,7 +210,7 @@ function Kpis({ data }: { data: TeamStats }) {
 function cellsFor(o: TeamOwner, period: TeamPeriod): NumberCell[] {
   if (period === "now") {
     return [
-      ...OPEN_COLUMNS.map((c) => ({ label: c.label, value: o.open[c.key], status: c.key })),
+      ...OPEN_COLUMNS.map((c) => ({ label: c.label, value: o.open[c.key], status: c.key, tone: c.tone })),
       { label: "Tổng đang mở", value: o.open.total },
     ];
   }
@@ -214,25 +222,21 @@ function cellsFor(o: TeamOwner, period: TeamPeriod): NumberCell[] {
   ];
 }
 
-function headersFor(period: TeamPeriod): string[] {
-  return period === "now" ? [...OPEN_COLUMNS.map((c) => c.label), "Tổng đang mở"] : ["Khách mới được chia", "Đã xem nhà", "Ký cọc", "Không mua"];
-}
-
 // Số khách: bấm được khi lớn hơn 0, mở danh sách khách của người đó (kèm trạng thái nếu số thuộc một trạng thái)
 function Count({ owner, cell }: { owner: TeamOwner; cell: NumberCell }) {
   if (cell.value === 0) {
     return (
-      <span className="text-slate-400" aria-label={`${owner.name}: không có khách ${cell.label.toLowerCase()}`}>
+      <span className="text-slate-500" aria-label={`${owner.name}: không có khách ${cell.label.toLowerCase()}`}>
         0
       </span>
     );
   }
-  const tone = cell.tone === "good" ? "text-emerald-700" : cell.tone === "bad" ? "text-rose-700" : "text-slate-900";
+  const tone = cell.tone ? COUNT_TONES[cell.tone] : "text-slate-900 hover:bg-slate-100";
   return (
     <Link
       href={leadsHref(owner, cell.status)}
       aria-label={`${owner.name}: ${cell.value} khách ${cell.label.toLowerCase()}, mở danh sách`}
-      className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 font-semibold underline-offset-2 hover:bg-brand-50 hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 md:min-h-9 ${tone}`}
+      className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-[15px] font-bold underline-offset-2 transition hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 md:min-h-8 md:min-w-9 ${tone}`}
     >
       {cell.value}
     </Link>
@@ -240,7 +244,7 @@ function Count({ owner, cell }: { owner: TeamOwner; cell: NumberCell }) {
 }
 
 function Flags({ owner }: { owner: TeamOwner }) {
-  if (owner.overdue === 0 && owner.idle === 0) return <span className="text-slate-400">Không có</span>;
+  if (owner.overdue === 0 && owner.idle === 0) return <span className="text-slate-500">Không có</span>;
   return (
     <div className="flex flex-wrap gap-1.5">
       {owner.overdue > 0 && (
@@ -268,16 +272,10 @@ function AcceptingBadge({ owner }: { owner: TeamOwner }) {
   return owner.acceptingLeads ? <Badge tone="green">Đang nhận khách</Badge> : <Badge tone="neutral">Tạm ngừng nhận</Badge>;
 }
 
-function initials(name: string): string {
-  return name.split(" ").slice(-2).map((w) => w[0]).join("").toUpperCase();
-}
-
 function OwnerName({ owner }: { owner: TeamOwner }) {
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">
-        {initials(owner.name)}
-      </span>
+    <div className="flex min-w-0 items-center gap-3">
+      <Avatar name={owner.name} />
       <div className="min-w-0">
         <Link href={leadsHref(owner)} className="flex min-h-11 items-center font-semibold text-slate-900 hover:text-brand-700 hover:underline md:min-h-0">
           {owner.name}
@@ -295,114 +293,79 @@ function OwnerName({ owner }: { owner: TeamOwner }) {
 
 function groups(data: TeamStats) {
   return [
-    { title: null as string | null, owners: data.owners.filter((o) => o.role === "SALE") },
-    { title: "Ngoài đội sale", owners: data.owners.filter((o) => o.role !== "SALE") },
-  ].filter((g) => g.owners.length > 0);
+    { key: "sale", rows: data.owners.filter((o) => o.role === "SALE") },
+    { key: "other", title: "Ngoài đội sale", rows: data.owners.filter((o) => o.role !== "SALE") },
+  ].filter((g) => g.rows.length > 0);
+}
+
+function signedShare(o: TeamOwner): number | null {
+  return o.assigned > 0 ? o.signed / o.assigned : null;
 }
 
 function rate(o: TeamOwner): string {
-  return o.assigned > 0 ? `${Math.round((o.signed / o.assigned) * 100)}%` : "—";
+  const share = signedShare(o);
+  return share === null ? "—" : `${Math.round(share * 100)}%`;
 }
 
 function TeamTable({ data }: { data: TeamStats }) {
-  const heads = headersFor(data.period);
-  const cols = heads.length + 2;
+  const now = data.period === "now";
+  // Cột số giống nhau ở mọi dòng nên lấy tên cột từ người đầu tiên
+  const heads = cellsFor(data.owners[0], data.period).map((c) => c.label);
+  const columns: Column<TeamOwner>[] = [
+    { key: "owner", header: "Người phụ trách", sort: (o) => o.name, cell: (o) => <OwnerName owner={o} /> },
+    ...heads.map(
+      (label, i): Column<TeamOwner> => ({
+        key: label,
+        header: label,
+        align: "center",
+        sort: (o) => cellsFor(o, data.period)[i].value,
+        cell: (o) => <Count owner={o} cell={cellsFor(o, data.period)[i]} />,
+      }),
+    ),
+    now
+      ? { key: "flags", header: "Cần chú ý", sort: (o) => o.overdue * 1000 + o.idle, cell: (o) => <Flags owner={o} /> }
+      : { key: "rate", header: "Tỉ lệ ký / khách mới", align: "right", sort: signedShare, cell: (o) => <span className="font-semibold text-slate-900">{rate(o)}</span> },
+  ];
   return (
-    <div className={`mt-4 hidden overflow-x-auto md:block ${CARD}`}>
-      <table className="w-full min-w-[820px] text-left text-sm">
-        <caption className="sr-only">
-          {data.period === "now" ? "Khách đang mở của từng người phụ trách" : "Kết quả của từng người phụ trách trong kỳ"}. Bấm tên hoặc một số để mở danh sách khách.
-        </caption>
-        <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-          <tr>
-            <th scope="col" className="px-4 py-3">
-              Người phụ trách
-            </th>
-            {heads.map((h) => (
-              <th key={h} scope="col" className="px-2 py-3 text-center">
-                {h}
-              </th>
-            ))}
-            <th scope="col" className="px-4 py-3">
-              {data.period === "now" ? "Cần chú ý" : "Tỉ lệ ký / khách mới"}
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {groups(data).map((g) => (
-            <Group key={g.title ?? "sale"} title={g.title} cols={cols}>
-              {g.owners.map((o) => (
-                <tr key={o.id ?? "none"} className="transition hover:bg-slate-50">
-                  <th scope="row" className="px-4 py-2.5 font-normal">
-                    <OwnerName owner={o} />
-                  </th>
-                  {cellsFor(o, data.period).map((c) => (
-                    <td key={c.label} className={`px-2 py-2.5 text-center ${c.label === "Tổng đang mở" ? "bg-slate-50" : ""}`}>
-                      <Count owner={o} cell={c} />
-                    </td>
-                  ))}
-                  <td className="px-4 py-2.5">{data.period === "now" ? <Flags owner={o} /> : <span className="font-medium text-slate-700">{rate(o)}</span>}</td>
-                </tr>
-              ))}
-            </Group>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function Group({ title, cols, children }: { title: string | null; cols: number; children: React.ReactNode }) {
-  return (
-    <>
-      {title && (
-        <tr className="bg-slate-50">
-          <th colSpan={cols} scope="colgroup" className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-            {title}
-          </th>
-        </tr>
-      )}
-      {children}
-    </>
+    <DataTable
+      // Đổi kỳ là đổi hẳn bộ cột: dựng lại bảng để bỏ thứ tự xếp của kỳ cũ
+      key={data.period}
+      className="mt-4"
+      caption={`${now ? "Khách đang mở của từng người phụ trách" : "Kết quả của từng người phụ trách trong kỳ"}. Bấm tên hoặc một số để mở danh sách khách.`}
+      columns={columns}
+      groups={groups(data)}
+      rowKey={(o) => o.id ?? "none"}
+      rowHref={(o) => leadsHref(o)}
+      card={(o) => <TeamCard owner={o} period={data.period} />}
+    />
   );
 }
 
 // Điện thoại: mỗi người một thẻ, cùng số liệu và liên kết như bảng
-function TeamCards({ data }: { data: TeamStats }) {
+function TeamCard({ owner, period }: { owner: TeamOwner; period: TeamPeriod }) {
   return (
-    <div className="mt-4 space-y-4 md:hidden">
-      {groups(data).map((g) => (
-        <div key={g.title ?? "sale"}>
-          {g.title && <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.title}</h2>}
-          <ul className="space-y-3">
-            {g.owners.map((o) => (
-              <li key={o.id ?? "none"} className={`p-4 ${CARD}`}>
-                <OwnerName owner={o} />
-                <dl className="mt-3 grid grid-cols-3 gap-x-2 gap-y-1 text-center">
-                  {cellsFor(o, data.period).map((c) => (
-                    <div key={c.label}>
-                      <dt className="text-xs text-slate-500">{c.label}</dt>
-                      <dd>
-                        <Count owner={o} cell={c} />
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-                <div className="mt-3 border-t border-slate-100 pt-3 text-sm">
-                  {data.period === "now" ? (
-                    <Flags owner={o} />
-                  ) : (
-                    <p className="text-slate-600">
-                      Tỉ lệ ký / khách mới: <span className="font-semibold text-slate-900">{rate(o)}</span>
-                    </p>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </div>
+    <>
+      <OwnerName owner={owner} />
+      <dl className="mt-3 grid grid-cols-3 gap-x-2 gap-y-1 text-center">
+        {cellsFor(owner, period).map((c) => (
+          <div key={c.label}>
+            <dt className="text-xs text-slate-500">{c.label}</dt>
+            <dd>
+              <Count owner={owner} cell={c} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-3 border-t border-slate-200 pt-3 text-sm">
+        {period === "now" ? (
+          <Flags owner={owner} />
+        ) : (
+          <p className="text-slate-600">
+            Tỉ lệ ký / khách mới: <span className="font-semibold text-slate-900">{rate(owner)}</span>
+          </p>
+        )}
+      </div>
+    </>
   );
 }
 

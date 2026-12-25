@@ -102,7 +102,7 @@ async function cleanup() {
     assert.equal(alerts.filter(a=>a.state==='SENT').length,3);
     assert.equal(alerts.filter(a=>a.state==='REVIEW').length,2);
     assert.equal(calls.length,5);
-    assert(calls.find(c=>c.kind==='ESCALATE').emailTo==='manager@example.invalid');
+    assert(calls.find(c=>c.kind==='ESCALATE').assigneeId===0);
     assert(calls.filter(c=>c.kind!=='ESCALATE').every(c=>c.assigneeId===user.id));
     assert(!calls.some(c=>c.leadId===4));
     await docker(['exec',engine,'n8n','execute','--id=feedbackWorkNotifications']);

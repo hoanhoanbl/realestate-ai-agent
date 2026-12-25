@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { normalize } = require('./check-notification-routing.cjs');
 const root = path.resolve(__dirname, '..');
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 const workflow = JSON.parse(read('n8n-workflows/luong-2-follow-up.json'));
@@ -33,6 +34,8 @@ for (const forbidden of ['mautic', 'WARM_NUDGE', 'HOT_NUDGE', 'COLD_NURTURE', 'G
 assert(workflow.connections['Cấu hình'].main[0].some(e => e.node === 'Nhắc việc sau phản hồi'), 'L2 phải giữ nhánh gọi L5b');
 assert(query.includes("COALESCE(s.property_status,'AVAILABLE')<>'SOLD'"), 'L2 selector phải chặn căn SOLD');
 assert(query.includes('NOT s.confirmation_covers_reminder'), 'L2 selector phải tích hợp FE-54');
+assert(query.includes("latest_v.status='ATTENDED'"), 'L2 hỏi cảm nhận theo buổi đã xem gần nhất, kể cả khi buổi sau bị huỷ');
+assert(query.includes("NEW -> CONFIRMED%"), 'L2 không nhắc khi thư chốt lịch còn đang gửi');
 assert(query.includes('NOT s.has_open_reschedule_request'), 'L2 selector phải tạm hoãn nhắc khi đang có yêu cầu đổi giờ mở');
 
 const code = name => workflow.nodes.find(n => n.name === name).parameters.jsCode;
@@ -50,11 +53,16 @@ assert.equal(workflow.nodes.find(n => n.name === 'Email khách').retryOnFail, fa
 assert(workflow.nodes.find(n => n.name === 'Hoàn tất tác vụ'));
 assert(!names.has('Chuyển VIEWED'));
 for (const type of ['STAFF_NUDGE', 'ATTENDANCE_CHECK', 'ATTENDANCE_ESCALATE', 'EXPIRE_LEAD']) {
-  const lead = { type, lead_id: 20, name: 'Demo', email: 'demo@example.invalid', level: 'HOT', propertyName: 'Nhà A', viewingTimeText: '09:00' };
+  const lead = { type, lead_id: 20, assigned_user_id: 7, name: 'Demo', email: 'demo@example.invalid', level: 'HOT', propertyName: 'Nhà A', viewingTimeText: '09:00' };
   const get = name => ({ item: { json: lead }, first: () => ({ json: { managerEmail: 'manager@example.invalid', publicWebUrl: 'http://localhost:3000' } }) });
   const output = new Function('$', code('Chuẩn bị thông báo NV'))(get);
   assert(output.json.title && output.json.message, `Missing notification for ${type}`);
-  if (['ATTENDANCE_ESCALATE', 'EXPIRE_LEAD', 'STAFF_NUDGE'].includes(type)) assert.equal(output.json.emailTo, 'manager@example.invalid');
+  // Có dữ liệu khách: chỉ gửi riêng (assigneeId), quản lý = 0. Thiếu khoá này thì tin rơi vào nhóm Telegram chung.
+  assert.equal(output.json.assigneeId, type === 'ATTENDANCE_CHECK' ? 7 : 0);
+  assert(!('emailTo' in output.json));
+  const routed = normalize(output.json, { id: 7, email: 'sale@example.test', telegramChatId: '123' });
+  assert.equal(routed.recipient, type === 'ATTENDANCE_CHECK' ? 'assignee' : 'manager');
+  assert.notEqual(routed.telegram.chat_id, '-1001');
   const restore = new Function('$', code('Khôi phục nội dung'))(name => ({ item: { json: name === 'Chuẩn bị ngữ cảnh' ? lead : output.json } }));
   assert.equal(restore.json.title, output.json.title);
   for (const name of ['Có dữ liệu?', 'Là thông báo sale?', 'Cần qua AI?']) {

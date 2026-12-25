@@ -65,6 +65,25 @@ export class ReportBreakdownsService {
         WHERE f.submitted_at >= $1 AND f.submitted_at < $2`,
         [from, to],
       );
+      const careEvents = await em.query<
+        NonNullable<BreakdownInput['careEvents']>
+      >(
+        `SELECT id,lead_id AS "leadId",type,note,created_at AS "createdAt"
+        FROM lead_events
+        WHERE type IN ('CONTACTED','LEAD_STALE_CLOSED','STATUS_CHANGED') AND created_at<=$1
+        ORDER BY created_at,id`,
+        [now],
+      );
+      const ladderDay7Tasks = await em.query<
+        NonNullable<BreakdownInput['ladderDay7Tasks']>
+      >(
+        `SELECT lead_id AS "leadId",task_key AS "taskKey",updated_at AS "completedAt"
+        FROM followup_tasks
+        WHERE type='LADDER_REACH' AND state='COMPLETED'
+          AND task_key LIKE 'LADDER_REACH:%:7:%'
+          AND updated_at >= $1 AND updated_at < $2`,
+        [from, to],
+      );
       return buildReportBreakdowns(
         {
           users,
@@ -74,6 +93,8 @@ export class ReportBreakdownsService {
           viewings,
           contracts,
           feedbacks,
+          careEvents,
+          ladderDay7Tasks,
         },
         from,
         to,

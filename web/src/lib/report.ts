@@ -3,6 +3,18 @@ import { shortDate } from "@/lib/calendar";
 
 // Kiểu và nhãn của báo cáo tuần (luồng 4 lưu vào weekly_reports). Quy tắc: docs/nghiep-vu/04-sales-analytics.md
 
+export interface CareMetricsData {
+  version: 1;
+  assignmentSessions: number;
+  contactedSessions: number;
+  unreachedSessions: number;
+  unknownSessions: number;
+  meanContactMinutes: number | null;
+  unreachedAfterDay7: number;
+  staleClosedLeads: number;
+  lostByReason: Record<string, number>;
+}
+
 export interface ReportBreakdownData {
   version: 1;
   asOf: string;
@@ -35,6 +47,7 @@ export interface ReportBreakdownData {
     signedContracts: number;
     reasons: Record<string, number>;
   }[];
+  careMetrics?: CareMetricsData;
   dataQuality: { unmappedFeedbacks: number; unparsedAssignments: number };
 }
 

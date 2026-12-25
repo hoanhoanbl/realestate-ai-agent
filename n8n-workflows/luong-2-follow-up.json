@@ -154,6 +154,15 @@
       "parameters": {
         "method": "GET",
         "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/properties/{{ $('Loop Over Items').item.json.property_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Webhook-Secret",
+              "value": "={{ $('Cấu hình').first().json.webhookSecret }}"
+            }
+          ]
+        },
         "options": {
           "timeout": 15000
         }

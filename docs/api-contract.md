@@ -186,7 +186,7 @@ Bảng tóm tắt các API chính; chi tiết từng nhóm ở các mục 3.1 đ
 | GET | `/api/stats` | Đếm lead theo mức, trả `{ "total": 0, "hot": 0, "warm": 0, "cold": 0 }` (thêm trường ở mục 3.8) |
 | GET | `/api/viewings` | Danh sách lịch xem nhà |
 | GET | `/api/viewings/slots?propertyId={id}` | Công khai. Các khung giờ khách đặt được của một căn, đánh dấu khung đã kín (mục 3.1) |
-| GET | `/api/properties/{id}` | Một bất động sản (tuần 2). Không có: `404` |
+| GET | `/api/properties/{id}` | Một bất động sản (tuần 2). Không có: `404`. Căn `HIDDEN`: `404` với người ngoài; nhân viên đăng nhập (JWT) hoặc n8n (`X-Webhook-Secret`) vẫn đọc được. Căn `SOLD` vẫn trả để web ghi "Đã bán" |
 | PUT | `/api/leads/{id}/status` | n8n đổi trạng thái bán hàng (mục 2.3, cần `X-Webhook-Secret`) |
 | POST | `/api/leads/{id}/events` | n8n ghi sự kiện (mục 2.4, cần `X-Webhook-Secret`) |
 | GET | `/api/leads/{id}/events` | Dòng thời gian của lead, cũ nhất trước |
@@ -311,23 +311,24 @@ Quy tắc nghiệp vụ và điều kiện lập hợp đồng: [nghiep-vu/02-do
 
 | Method | Đường dẫn | Quyền | Nội dung |
 |---|---|---|---|
-| POST | `/api/contracts` | JWT | `{leadId, depositAmount, propertyId?, agreedPrice?}`: lập hợp đồng. `agreedPrice` (FE-48) là giá đã thoả thuận, số nguyên từ 1; `null` hoặc bỏ trống là theo giá niêm yết (sai thì `400`). Tiền cọc không được lớn hơn giá thoả thuận khi có, không thì không lớn hơn giá niêm yết (`400`). Có giá thoả thuận thì ghi thêm sự kiện `CONTRACT_PRICE_AGREED`. Có `propertyId` thì khách phải có buổi xem đã đến của đúng căn đó (không thì `400`); bỏ trống thì lấy căn của buổi xem đã đến gần nhất. Sau khi lập, gọi webhook `contract-requested`, gọi webhook `contract-requested`. Sai điều kiện: `400` hoặc `409` kèm lý do. Căn đã có hợp đồng còn hiệu lực (`DRAFTING`, `PENDING_APPROVAL`, `SENT`, `SIGNED`): `409` (cả khi hai người bấm cùng lúc). Căn không còn `AVAILABLE`: `400`. Tạo xong, căn chuyển sang `RESERVED` |
+| POST | `/api/contracts` | JWT | `{leadId, depositAmount, propertyId?, agreedPrice?}`: lập hợp đồng. `agreedPrice` (FE-48) là giá đã thoả thuận, số nguyên từ 1; `null` hoặc bỏ trống là theo giá niêm yết (sai thì `400`). Tiền cọc không được lớn hơn giá thoả thuận khi có, không thì không lớn hơn giá niêm yết (`400`). Có giá thoả thuận thì ghi thêm sự kiện `CONTRACT_PRICE_AGREED`. Có `propertyId` thì khách phải có buổi xem đã đến của đúng căn đó (không thì `400`); bỏ trống thì lấy căn của buổi xem đã đến gần nhất. Giá và tiền cọc tối đa 1.000 tỷ. Sau khi lập, gọi webhook `contract-requested`. Sai điều kiện: `400` hoặc `409` kèm lý do. Căn đã có hợp đồng còn hiệu lực (`DRAFTING`, `PENDING_APPROVAL`, `SENT`, `SIGNED`), hoặc khách đã có hợp đồng còn hiệu lực: `409` (cả khi hai người bấm cùng lúc). Căn không còn `AVAILABLE`: `400`. Tạo xong, căn chuyển sang `RESERVED` |
 | GET | `/api/contracts` | JWT | Danh sách hợp đồng; sale chỉ nhận hợp đồng của khách mình phụ trách |
-| GET | `/api/contracts/{id}` | JWT | Chi tiết hợp đồng (không trả `resumeUrl` và đường dẫn file lưu trữ). Có `agreedPrice` (`null` nếu theo giá niêm yết) và `archive`: `null` khi chưa lưu, không thì `{sha256, storedAt, verified, problem}` với `problem` là `null`, `MISSING` (file mất) hoặc `MODIFIED` (mã băm tính lại khác mã đã lưu); mỗi lần gọi backend đọc file và tính lại SHA-256 |
+| GET | `/api/contracts/{id}` | JWT | Chi tiết hợp đồng (không trả `resumeUrl` và đường dẫn file lưu trữ). Có `agreedPrice` (`null` nếu theo giá niêm yết) và `archive`: `null` khi chưa lưu, không thì `{sha256, storedAt, verified, problem}` với `problem` là `null`, `MISSING` (file mất) hoặc `MODIFIED` (mã băm tính lại khác mã đã lưu); mỗi lần gọi backend đọc file và tính lại SHA-256. Có thêm `holdUntil`, `approvalDueAt`, và khi đã huỷ sau ký: `cancelledAt`, `cancelledBy`, `cancelReason`, `settlement`, `refundAmount` |
 | GET | `/api/contracts/{id}/signed-file` | JWT | Tải bản đã ký (PDF), `Content-Type: application/pdf`, header `X-Archive-Verified: true/false` (kết quả kiểm mã băm lúc tải; file lệch vẫn tải được với `false`). Hợp đồng chưa lưu: `404`; file đã mất: `404` "Bản lưu đã bị thay đổi hoặc mất" |
 | POST | `/api/contracts/{id}/redraft` | JWT | Hợp đồng kẹt ở `DRAFTING` (n8n lỗi): gọi lại webhook `contract-requested`. Chưa đủ 60 giây từ lúc tạo hoặc lần soạn lại trước: `409`. Không gọi được n8n: `502`. Trạng thái khác `DRAFTING`: `400` |
 | POST | `/api/contracts/{id}/cancel` | JWT | Huỷ hợp đồng còn ở `DRAFTING`: chuyển `REJECTED`, khách về `VIEWED`, căn về `AVAILABLE`. Đã có bản nháp: `400` hoặc `409` (khi n8n lưu bản nháp đúng lúc đó) |
 | POST | `/api/contracts/{id}/archive-retry` | Quản lý | Nút "Lưu lại bản đã ký" (FE-49): lưu lần đầu hoặc phục hồi bản lưu mất/lệch. Cùng kết quả như `/archive`, `restoredBecause` là `MISSING` hoặc `MODIFIED` khi đây là phục hồi. File lệch được giữ lại làm `HD-<mã>.pdf.hong-<giờ UTC>`, sự kiện `CONTRACT_ARCHIVED` nêu tên quản lý, lý do và hai mã băm. Sale: `403`. Chưa ký: `409` |
-| POST | `/api/contracts/{id}/approve` | Quản lý | Duyệt (đánh thức luồng 3) |
-| POST | `/api/contracts/{id}/reject` | Quản lý | `{reason}`: từ chối |
+| POST | `/api/contracts/{id}/approve` | Quản lý | Duyệt (đánh thức luồng 3; lần chạy đã chết hoặc khách không có email thì backend tự phát link và gửi thư). Trả `{ok, emailSent, signUrl}`; `emailSent=false` thì quản lý tự gửi `signUrl` cho khách. Không còn chờ duyệt: `400` hoặc `409` |
+| POST | `/api/contracts/{id}/reject` | Quản lý | `{reason}` bắt buộc. `PENDING_APPROVAL`: từ chối. `SENT`: rút lại, link ký ngừng hoạt động, trả thêm `emailSent` (đã báo khách chưa). Khách vừa ký: `409` |
+| POST | `/api/contracts/{id}/cancel-signed` | Quản lý | Huỷ hợp đồng đã ký: `{settlement, refundAmount?, reason}`, `settlement` là `NOT_RECEIVED`, `FORFEITED`, `REFUNDED` (cần `refundAmount` từ 1 đến tiền cọc) hoặc `COMPENSATED` (backend tự tính gấp đôi tiền cọc). `NOT_RECEIVED` chỉ khi chưa nhận cọc, ba giá trị kia chỉ khi đã nhận: sai thì `400`. Không phải `SIGNED`: `409`. Trả chi tiết hợp đồng. Hợp đồng `CANCELLED`, khách `VIEWED`, căn `AVAILABLE` |
 | POST | `/api/contracts/{id}/deposit-received` | Quản lý | Xác nhận đã nhận tiền cọc; chỉ khi hợp đồng đã ký, và chỉ một lần |
-| PUT | `/api/contracts/{id}/draft` | Secret | Luồng 3 lưu bản nháp: `{title, content, aiReview, resumeUrl}`. Đã có bản nháp: `400` |
-| POST | `/api/contracts/{id}/issue-token` | Secret | Luồng 3 phát link ký sau khi duyệt |
+| PUT | `/api/contracts/{id}/draft` | Secret | Luồng 3 lưu bản nháp: `{title, content, aiReview, resumeUrl}`, trả thêm `approvalDueAt`. Gửi lại cùng `resumeUrl` thì không đổi gì; đã có bản nháp của lần chạy khác: `400` |
+| POST | `/api/contracts/{id}/issue-token` | Secret | Luồng 3 phát link ký sau khi duyệt: `{token, signUrl, expiresAt, remindAt, customerEmail, reused}` |
 | POST | `/api/contracts/{id}/archive` | Secret | Luồng 3 lưu bản đã ký (FE-49): dựng PDF từ dữ liệu hợp đồng và lưu. Trả `{ok, written, restoredBecause, fileName, sha256, storedAt}`. Bản lưu còn nguyên vẹn thì `written=false`, không ghi gì. Hợp đồng chưa ký: `409`. Bản lưu đã có nhưng file mất hoặc lệch: `409` "Bản lưu đã bị thay đổi hoặc mất, cần quản lý phục hồi", không đổi file, mã băm hay sự kiện. Không có hợp đồng: `404` |
-| PUT | `/api/contracts/{id}/rejected` | Secret | Luồng 3 đánh dấu từ chối: `{reason}` |
-| PUT | `/api/contracts/{id}/expired` | Secret | Luồng 3 đánh dấu hết hạn: `{reason?}` |
-| GET | `/api/sign/{token}` | Công khai | Khách xem hợp đồng để ký. Có `propertyPrice` (niêm yết) và `agreedPrice` (`null` nếu không có giá thoả thuận) |
-| POST | `/api/sign/{token}` | Công khai | `{signerName, signature, agree}`: khách ký; backend lưu thêm giờ ký và IP |
+| PUT | `/api/contracts/{id}/rejected` | Secret | Luồng 3 đánh dấu từ chối: `{reason}`, trả thêm `assigneeId` |
+| PUT | `/api/contracts/{id}/expired` | Secret | Luồng 3 đánh dấu hết hạn: `{reason?}`, trả thêm `assigneeId`. Chưa quá 48 giờ duyệt hoặc link ký còn hạn: `409` |
+| GET | `/api/sign/{token}` | Công khai | Khách xem hợp đồng để ký. Có `propertyPrice` (niêm yết) và `agreedPrice` (`null` nếu không có giá thoả thuận). Hợp đồng đã huỷ sau ký vẫn trả bản đã ký, kèm `cancelledAt` |
+| POST | `/api/sign/{token}` | Công khai | `{signerName, signature, agree}`: khách ký; `signature` phải là ảnh PNG dạng data URL có nội dung, tối đa 90.000 ký tự; backend lưu thêm giờ ký và IP |
 
 ### 3.7. Cảm nhận sau buổi xem (luồng 5)
 
@@ -369,16 +370,18 @@ Cách luồng n8n chạy: [luong-4-bao-cao.md](luong/luong-4-bao-cao.md).
 | GET | `/api/viewings/manage/{token}` | Công khai | Khách xem thông tin lịch qua link trong email (`/lich/<mã>`) |
 | POST | `/api/viewings/manage/{token}/cancel` | Công khai | Khách tự hủy lịch; báo người phụ trách |
 | POST | `/api/viewings/manage/{token}/reschedule-request` | Công khai | `{note?}`: khách xin đổi lịch; báo người phụ trách (một lần trong 10 phút) |
-| GET | `/api/properties/admin/all` | JWT | Mọi căn kể cả căn ẩn, cho trang Quản lý nhà |
+| GET | `/api/properties/admin/all` | JWT | Mọi căn kể cả căn ẩn, cho trang Quản lý nhà. Mỗi căn có `openViewings` (số lịch đang chờ) và `sellBlockedReason` (vì sao chưa đánh dấu "Đã bán" được, `null` là được) |
 | POST | `/api/properties` | Quản lý | Thêm căn. `status` chỉ nhận `AVAILABLE` hoặc `HIDDEN` (mặc định `AVAILABLE`); `SOLD`: `400` |
-| PUT | `/api/properties/{id}` | Quản lý | Sửa căn, gồm đổi `status` (quy tắc bên dưới) |
+| PUT | `/api/properties/{id}` | Quản lý | Sửa căn, chỉ ghi các trường được gửi; gồm đổi `status` (quy tắc bên dưới) |
 | DELETE | `/api/properties/{id}` | Quản lý | Ẩn căn (xoá mềm, đặt `HIDDEN`); cùng quy tắc đổi trạng thái |
 
 Trạng thái căn (`properties.status`): `AVAILABLE` (mở bán), `RESERVED` (đang giữ cọc), `SOLD` (đã bán), `HIDDEN` (ẩn). Danh sách công khai không trả căn `HIDDEN` và `SOLD`; căn `RESERVED` vẫn hiện nhưng không nhận đặt lịch.
 
-- `RESERVED` do hợp đồng quyết định: tạo hợp đồng đặt căn sang `RESERVED`; hợp đồng bị từ chối hoặc hết hạn thì trả về `AVAILABLE` nếu không còn hợp đồng nào khác.
+- `RESERVED` do hợp đồng quyết định: tạo hợp đồng đặt căn sang `RESERVED`; hợp đồng bị từ chối, rút, hết hạn thì trả về `AVAILABLE` nếu không còn hợp đồng nào khác. Huỷ hợp đồng đã ký đưa cả căn `SOLD` về `AVAILABLE`.
+- Căn có hợp đồng `PENDING_APPROVAL`, `SENT` hoặc `SIGNED` không đổi được `name`, `address`, `area`: `409`.
 - Căn đang có hợp đồng còn hiệu lực không đổi trạng thái thủ công được: `409` `Căn này đang có hợp đồng #<id> (<trạng thái>), không đổi trạng thái được`.
-- `SOLD` chỉ đặt được khi căn đang `RESERVED` và hợp đồng đã `SIGNED`; sai thì `400` `Chỉ đánh dấu "đã bán" được khi căn đang giữ cọc và hợp đồng đã ký`. Thành công thì ghi sự kiện `PROPERTY_SOLD` cho lead của hợp đồng.
+- `SOLD` chỉ đặt được khi căn đang `RESERVED`, hợp đồng đã `SIGNED` và đã nhận tiền cọc; sai thì `400` kèm lý do. Thành công thì ghi sự kiện `PROPERTY_SOLD` cho lead của hợp đồng, huỷ lịch xem đang chờ của khách khác ở căn đó (`VIEWING_CANCELLED`) và trả `cancelledViewings`.
+- Đặt `HIDDEN` không huỷ lịch xem nào; response có `openViewings`.
 - Những lịch xem đã đặt trước khi căn thành `RESERVED` vẫn giữ nguyên; nhân viên gọi báo khách.
 
 ### 3.10. Link duyệt thư của luồng 9 (FE-45, FE-56) **[Đã triển khai local, chưa phát hành]**
@@ -480,7 +483,7 @@ Không đổi: endpoint dùng `X-Webhook-Secret` và link có mã riêng của k
 | `properties` | id, name, address, price, area, type, status, imageUrl, description; chi tiết (FE-31): bedrooms, bathrooms, floors, landArea, floorArea, roadWidth, direction, legalStatus, furnishing, occupancy (mã trong `backend/src/properties/property-options.ts`); mảng: images (link), features, furniture, nearby (`{ category, name, distance }`), panoramas (`{ title, url }`). Mảng `null` = chưa nhập, `[]` = đã xoá hết |
 | `leads` | id, name, email, phone, budget, needs, score, level, reason, aiReply, emailSent, staffNotified, status, source, automationStatus, automationError, eventId, createdAt, approvalUrl; FE-33: phone_normalized, assigned_user_id, assigned_at, response_due_at, first_response_at; lost_reason (lý do mất khách, `null` nếu chưa mất) |
 | `viewings` | id, propertyId, leadId, viewingTime, status, manage_token |
-| `contracts` | Ngoài các trường lập và ký hợp đồng: `deposit_received_at`, `deposit_received_by` (ai nhận cọc, lúc nào). `agreed_price` (giá thoả thuận, FE-48), `signed_file_path`, `signed_file_sha256`, `signed_file_stored_at` (bản lưu đã ký, FE-48 làm nền, FE-49 ghi tự động). Chỉ mục duy nhất một phần `uq_contracts_active_property` trên `property_id` khi trạng thái là `DRAFTING`, `PENDING_APPROVAL`, `SENT` hoặc `SIGNED`: mỗi căn tối đa một hợp đồng còn hiệu lực |
+| `contracts` | Ngoài các trường lập và ký hợp đồng: `deposit_received_at`, `deposit_received_by` (ai nhận cọc, lúc nào). `agreed_price` (giá thoả thuận, FE-48), `signed_file_path`, `signed_file_sha256`, `signed_file_stored_at` (bản lưu đã ký, FE-48 làm nền, FE-49 ghi tự động). `approval_due_at`, `hold_until`; `cancelled_at`, `cancelled_by`, `cancel_reason`, `settlement`, `refund_amount` (huỷ sau ký). Trạng thái: `DRAFTING`, `PENDING_APPROVAL`, `SENT`, `SIGNED`, `REJECTED`, `EXPIRED`, `CANCELLED`. Chỉ mục duy nhất một phần `uq_contracts_active_property` trên `property_id` khi trạng thái là `DRAFTING`, `PENDING_APPROVAL`, `SENT` hoặc `SIGNED`: mỗi căn tối đa một hợp đồng còn hiệu lực; chỉ mục tương tự trên `lead_id` cho mỗi khách |
 | `lead_events` | id, leadId, type, note, createdAt |
 
 Các bảng khác do backend tự tạo khi khởi động (TypeORM `synchronize`): `users`, `contracts`, `feedbacks`, `followup_tasks` (mục 6), `chat_logs` (mục 7), `weekly_reports`. Hai bảng `kb_documents` và `rag_chunks` phục vụ luồng 6 và 6b (xem [luong-6b-nap-tri-thuc.md](luong/luong-6b-nap-tri-thuc.md)).
@@ -495,7 +498,7 @@ Giá trị `lead_events.type` (danh sách đầy đủ ở `backend/src/leads/le
 - Luồng 2: `REMINDER_SENT`, `FEEDBACK_ASKED`, `WARM_NUDGE_SENT`, `WARM_NURTURE_STARTED`, `HOT_NUDGE_SENT`, `COLD_NURTURE_STARTED`, `LEAD_EXPIRED`, `LEAD_EXPIRED_NOTIFIED`, `STAFF_NUDGE_SENT`, `FOLLOWUP_FAILED`, `ATTENDANCE_CHECK_SENT`, `ATTENDANCE_ESCALATED`
 - Lịch xem: `VIEWING_RESCHEDULED`, `VIEWING_NO_SHOW`, `VIEWING_CANCELLED`, `CUSTOMER_RESCHEDULE_REQUESTED`, `VIEWING_CONFIRMATION_SENT`, `VIEWING_CONFIRMATION_FAILED` (ghi chú `viewing=..;time=..;reason=..`)
 - Cảm nhận: `FEEDBACK_RECEIVED`, `FEEDBACK_ANALYZED`, `FEEDBACK_WORK_CREATED`, `FEEDBACK_WORK_UPDATED`, `FEEDBACK_ALERT_RESOLVED`
-- Hợp đồng: `CONTRACT_CREATED`, `CONTRACT_REDRAFT_REQUESTED`, `CONTRACT_DRAFTED`, `CONTRACT_SENT`, `CONTRACT_SIGNED`, `CONTRACT_REJECTED`, `CONTRACT_EXPIRED`, `DEPOSIT_RECEIVED`, `PROPERTY_RESERVED`, `PROPERTY_SOLD`
+- Hợp đồng: `CONTRACT_CREATED`, `CONTRACT_REDRAFT_REQUESTED`, `CONTRACT_DRAFTED`, `CONTRACT_SENT`, `CONTRACT_SIGNED`, `CONTRACT_REJECTED`, `CONTRACT_EXPIRED`, `CONTRACT_CANCELLED`, `DEPOSIT_RECEIVED`, `PROPERTY_RESERVED`, `PROPERTY_SOLD`, `PROPERTY_REOPENED`
 - Trạng thái: `STATUS_CHANGED`
 
 ## 5. Xử lý lỗi
@@ -567,7 +570,7 @@ Các endpoint bổ sung phục vụ quyền nhận thư L9, việc đổi giờ,
 | POST | `/api/viewings/{id}/l1b-prepare` | Secret | `{event, by?, executionId?, viewingTime?}`; lịch phải đã chốt trước. Trả `{action, actionId, actionKey, reason?}`, `action`: `SEND` / `SKIP` / `REVIEW` / `FINALIZE_ONLY` / `TELL_STAFF` (lịch còn hiệu lực nhưng không gửi thư được: không email, tới giờ hẹn, căn đã bán hoặc ẩn). `viewingTime` khác giờ hiện tại: `SKIP`. Khoá gửi của `rescheduled` kèm mã sự kiện `VIEWING_RESCHEDULED` |
 | POST | `/api/viewings/{id}/l1b-fail` | Secret | `{event, actionId?, executionId?, error}`; ghi kết quả gửi (`FAILED_BEFORE_SEND` khi chắc chưa gửi, `REVIEW` khi không rõ), ghi `VIEWING_CONFIRMATION_FAILED`, trả `{assigneeId, leadId, title, message, note, fields, actions}` để báo sale gọi khách. Gọi lại không ghi trùng |
 | POST | `/api/viewings/{id}/l1b-finalize` | Secret | `{event, actionId, viewingTime, by?, executionId?, receipt?}`; hoàn tất `delivery_actions` và ghi `VIEWING_CONFIRMATION_SENT` nếu còn thiếu. Không đổi trạng thái lead |
-| GET | `/api/contracts/{id}/l3-state` | Secret | Đọc trạng thái hiện tại của hợp đồng trước khi L3 nhắc ký hoặc đóng hết hạn (`{status, canRemind, canExpire, tokenExpired, ...}`) |
+| GET | `/api/contracts/{id}/l3-state` | Secret | Luồng 3 đọc mỗi lần thức dậy: `status`, `isSigned`, `isClosed`, `canRemind`, `remindAt`, `remindDue` (đã tới giờ nhắc ký), `approvalDueAt`, `expiresAt`, `linkExpired`, `shouldExpire` (đã tới hạn thật; chỉ khi `true` mới được đóng), `signUrl`, `copyUrl`, `assigneeId` (`0` khi chưa có sale), `lead`, `property` |
 | POST | `/api/feedback/{id}/l5-ack` | Secret | `{eventId, executionId}`; xác nhận n8n L5 đã tiếp nhận sự kiện từ `feedback_outbox_events` |
 | POST | `/api/feedback/{id}/l5-complete` | Secret | `{eventId, executionId}`; đánh dấu outbox L5 hoàn tất |
 | POST | `/api/feedback/outbox/process` | Secret | Chủ động chạy bộ phát lại các sự kiện phản hồi đang chờ (`PENDING`/`FAILED`) |
@@ -607,3 +610,4 @@ Các event mới trên `lead_events`: `CARE_EMAIL_CONSENT_GRANTED`, `CARE_EMAIL_
 | 25/12/2026 | Hoàng | Quyền theo người phụ trách (mục 3.11): sale chỉ xem và xử lý khách của mình; `GET /viewings/schedule` thêm `canOpen`, `assignedUserId`, `assignedUserName` và che khách của người khác; `GET /leads/lookup` thêm `canOpen` |
 | 25/12/2026 | Hoàng | Rà soát tiếp nhận: `POST /api/viewings` và `POST /api/leads/intake` không trả dữ liệu đã lưu của khách, `409` theo số điện thoại chỉ còn một câu trung tính; thêm `PATCH /api/leads/{id}`, `POST /api/leads/{id}/reopen`, `GET /api/chat-logs/owner`; số điện thoại nhận thêm `84…`, `0084…`, `+840…`; `ai-result` với `emailSent: false` giữ `FAILED` |
 | 25/12/2026 | Hoàng | Lịch xem: duyệt chốt lịch trước, thư gửi sau (`approve`, `staff-links/confirm`, `PUT /viewings/{id}`, `attendance` trả `mail`); thêm `POST /leads/{id}/viewings`, `POST /viewings/{id}/l1b-fail`; token link duyệt có `u`; `GET /leads/{id}` thêm `approvalBlocked`, `confirmationMail`, `rescheduleRequest`; `NO_SHOW` chỉ từ giờ hẹn |
+| 26/12/2026 | Hoàng | Rà soát hợp đồng và căn: thêm `POST /contracts/{id}/cancel-signed`; `reject` rút được hợp đồng `SENT`; `approve` trả `emailSent`, `signUrl`; `expired` trả `409` khi chưa tới hạn; `l3-state` thêm `shouldExpire`, `linkExpired`, `remindDue`; căn `HIDDEN` trả `404` cho người ngoài; `SOLD` cần đã nhận cọc và huỷ lịch xem của khách khác |

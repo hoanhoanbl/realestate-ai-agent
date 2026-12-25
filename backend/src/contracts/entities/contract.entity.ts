@@ -7,6 +7,8 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, Update
 export const CONTRACT_STATUSES = ['DRAFTING', 'PENDING_APPROVAL', 'SENT', 'SIGNED', 'REJECTED', 'EXPIRED', 'CANCELLED'];
 // Đã kết thúc: không khoá căn, không khoá khách. Mọi câu SQL/điều kiện "hợp đồng đang mở" phải loại đủ các trạng thái này.
 export const CLOSED_CONTRACT_STATUSES = ['REJECTED', 'EXPIRED', 'CANCELLED'];
+// Đã có chữ ký của khách: xem lại, tải và lưu trữ bản ký được. CANCELLED chỉ đi từ SIGNED
+export const SIGNED_CONTRACT_STATUSES = ['SIGNED', 'CANCELLED'];
 export const CONTRACT_SETTLEMENTS = ['NOT_RECEIVED', 'FORFEITED', 'REFUNDED', 'COMPENSATED'] as const;
 export type ContractSettlement = (typeof CONTRACT_SETTLEMENTS)[number];
 // Hợp đồng còn hiệu lực: mỗi căn chỉ được có một hợp đồng ở các trạng thái này
@@ -107,6 +109,10 @@ export class Contract {
 
   @Column({ name: 'signed_file_stored_at', type: 'timestamptz', nullable: true })
   signedFileStoredAt: Date | null;
+
+  // Hạn duyệt: 48 giờ kể từ lúc có bản nháp. Quá hạn thì luồng 3 (hoặc lượt quét của backend) mới được đóng hợp đồng
+  @Column({ name: 'approval_due_at', type: 'timestamptz', nullable: true })
+  approvalDueAt: Date | null;
 
   // Hạn giữ chỗ theo Điều 3 của hợp đồng: 30 ngày kể từ ngày lập
   @Column({ name: 'hold_until', type: 'timestamptz', nullable: true })

@@ -17,6 +17,7 @@ import type { Response } from 'express';
 import { ContractsService } from './contracts.service';
 import { ARCHIVE_BROKEN_MESSAGE, ContractArchiveService } from './archive/contract-archive.service';
 import {
+  CancelSignedContractDto,
   CreateContractDto,
   DraftContractDto,
   ExpireContractDto,
@@ -99,11 +100,20 @@ export class ContractsController {
     return this.contractsService.approve(id, req.user);
   }
 
+  // Chờ duyệt: từ chối. Đã gửi khách mà chưa ký: rút lại
   @Post(':id/reject')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('MANAGER')
   reject(@Param('id', ParseIntPipe) id: number, @Body() dto: RejectContractDto, @Req() req: { user: AuthUser }) {
     return this.contractsService.reject(id, dto.reason, req.user);
+  }
+
+  // Huỷ hợp đồng đã ký (khách bỏ cọc, hoàn cọc, bên bán đổi ý): căn mở bán lại, bản đã ký vẫn giữ
+  @Post(':id/cancel-signed')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('MANAGER')
+  cancelSigned(@Param('id', ParseIntPipe) id: number, @Body() dto: CancelSignedContractDto, @Req() req: { user: AuthUser }) {
+    return this.contractsService.cancelSigned(id, dto, req.user);
   }
 
   @Post(':id/deposit-received')

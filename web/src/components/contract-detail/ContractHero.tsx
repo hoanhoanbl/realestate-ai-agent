@@ -21,16 +21,18 @@ function eventTime(events: LeadEvent[], type: string, id: number): string | null
 
 export default function ContractHero({ contract, events }: { contract: ContractDetail; events: LeadEvent[] }) {
   const c = contract;
-  const stopped = c.status === "REJECTED" || c.status === "EXPIRED";
+  const stopped = c.status === "REJECTED" || c.status === "EXPIRED" || c.status === "CANCELLED";
   const sentAt = eventTime(events, "CONTRACT_SENT", c.id);
+  // Dừng trước khi ký: nhìn đã có người duyệt, đã soạn xong chưa để biết dừng ở bước nào
+  const stoppedAt = c.approvedBy ? 2 : c.content ? 1 : 0;
   const done = {
     DRAFTING: 0,
     PENDING_APPROVAL: 1,
     SENT: 2,
     SIGNED: c.depositReceivedAt ? 4 : 3,
-    // Bị từ chối trước khi gửi khách hay sau: nhìn xem đã có người duyệt chưa
-    REJECTED: c.approvedBy ? 2 : c.content ? 1 : 0,
-    EXPIRED: 2,
+    CANCELLED: c.depositReceivedAt ? 4 : 3,
+    REJECTED: stoppedAt,
+    EXPIRED: stoppedAt,
   }[c.status];
   const times = [eventTime(events, "CONTRACT_DRAFTED", c.id) ?? c.createdAt, sentAt, c.signedAt, c.depositReceivedAt];
   return (
@@ -77,7 +79,7 @@ export default function ContractHero({ contract, events }: { contract: ContractD
         {c.content && (
           <Link href={`/admin/hop-dong/${c.id}/in`} target="_blank" className={buttonClass("secondary")}>
             <Icon name="printer" className="h-4 w-4" />
-            {c.status === "SIGNED" ? "In / Lưu PDF" : "Xem bản in"}
+            {c.status === "SIGNED" || c.status === "CANCELLED" ? "In / Lưu PDF" : "Xem bản in"}
           </Link>
         )}
       </div>

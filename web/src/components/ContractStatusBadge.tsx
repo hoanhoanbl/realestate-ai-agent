@@ -7,6 +7,7 @@ const CONFIG: Record<ContractStatus, { label: string; style: string }> = {
   SIGNED: { label: "Đã ký", style: "bg-emerald-100 text-emerald-700 ring-emerald-200" },
   REJECTED: { label: "Bị từ chối", style: "bg-rose-100 text-rose-700 ring-rose-200" },
   EXPIRED: { label: "Hết hạn", style: "bg-slate-200 text-slate-600 ring-slate-300" },
+  CANCELLED: { label: "Đã huỷ", style: "bg-rose-100 text-rose-700 ring-rose-200" },
 };
 
 export default function ContractStatusBadge({ status }: { status: ContractStatus }) {

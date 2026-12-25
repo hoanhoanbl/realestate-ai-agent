@@ -2,7 +2,7 @@ import { BadGatewayException, BadRequestException, ConflictException } from '@ne
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { ContractsService } from './contracts.service';
-import { CreateContractDto } from './dto/contract.dto';
+import { CreateContractDto, SignContractDto } from './dto/contract.dto';
 
 const manager = { id: 1, name: 'Quản lý', role: 'MANAGER' } as any;
 
@@ -124,19 +124,36 @@ describe('Hợp đồng kẹt ở bước soạn', () => {
     await expect(service.cancelDraft(7, manager)).rejects.toThrow(BadRequestException);
   });
 
+  // Huỷ chạy trong một transaction có khoá: `locked` là trạng thái đọc lại sau khi khoá
+  const makeCancel = (locked: string) => {
+    const { service } = make('DRAFTING', []);
+    const events: any[] = [];
+    const em: any = {
+      query: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn(async (entity: any) => (entity.name === 'Lead' ? { id: 5, status: 'DEPOSIT', assignedUserId: 2 } : contract(locked))),
+      update: jest.fn().mockResolvedValue(undefined),
+      save: jest.fn(async (row: any) => row),
+      getRepository: () => ({ save: async (e: any) => events.push(e) }),
+    };
+    (service as any).contractRepository.manager = { transaction: (fn: any) => fn(em) };
+    return { service, em, events };
+  };
+  const released = (em: any) => em.query.mock.calls.filter((c: any[]) => /UPDATE properties SET status = 'AVAILABLE'/.test(c[0]));
+
   it('huỷ: đưa khách về VIEWED, nhả căn và ghi lịch sử', async () => {
-    const { service, leadsService, propertyRepo } = make('DRAFTING', [[{ id: 7 }], 1]);
+    const { service, em, events } = makeCancel('DRAFTING');
     await expect(service.cancelDraft(7, manager)).resolves.toEqual({ ok: true });
-    expect(leadsService.addEvent).toHaveBeenCalledWith(5, expect.objectContaining({ type: 'CONTRACT_REJECTED' }));
-    expect(leadsService.updateStatus).toHaveBeenCalledWith(5, expect.objectContaining({ status: 'VIEWED' }));
-    expect(propertyRepo.query).toHaveBeenCalled();
+    expect(events).toEqual(expect.arrayContaining([expect.objectContaining({ leadId: 5, type: 'CONTRACT_REJECTED' })]));
+    expect(em.update.mock.calls.map((c: any[]) => [c[0].name, ...c.slice(1)])).toEqual([['Lead', 5, { status: 'VIEWED' }]]);
+    expect(released(em)).toHaveLength(1);
   });
 
-  it('huỷ đúng lúc n8n lưu xong bản nháp (UPDATE không khớp) thì 409, không đổi khách và căn', async () => {
-    const { service, leadsService, propertyRepo } = make('DRAFTING', [[], 0]);
+  it('huỷ đúng lúc n8n lưu xong bản nháp (khoá xong thấy đã đổi trạng thái) thì 409, không đổi khách và căn', async () => {
+    const { service, em } = makeCancel('PENDING_APPROVAL');
     await expect(service.cancelDraft(7, manager)).rejects.toThrow(ConflictException);
-    expect(leadsService.updateStatus).not.toHaveBeenCalled();
-    expect(propertyRepo.query).not.toHaveBeenCalled();
+    expect(em.update).not.toHaveBeenCalled();
+    expect(em.save).not.toHaveBeenCalled();
+    expect(released(em)).toHaveLength(0);
   });
 });
 
@@ -148,11 +165,12 @@ describe('FE-48: giá thoả thuận', () => {
 
   const make = () => {
     const created: any[] = [];
+    const events: any[] = [];
     // em giả cho transaction: đủ các lời gọi mà create() dùng
     const em: any = {
       query: jest.fn().mockResolvedValue([]),
       findOne: jest.fn(async (entity: any) => (entity?.name === 'Lead' ? { id: 5, status: 'VIEWED', assignedUserId: sale.id } : property)),
-      getRepository: () => ({ existsBy: jest.fn().mockResolvedValue(false) }),
+      getRepository: () => ({ existsBy: jest.fn().mockResolvedValue(false), save: async (e: any) => events.push(e) }),
       create: jest.fn((_entity: any, data: any) => data),
       save: jest.fn(async (data: any) => {
         created.push(data);
@@ -164,27 +182,23 @@ describe('FE-48: giá thoả thuận', () => {
       createQueryBuilder: () => ({ where: () => ({ getCount: async () => 0 }) }),
       manager: { transaction: jest.fn(async (fn: any) => fn(em)) },
     };
-    const leadsService = {
-      findOneFor: jest.fn().mockResolvedValue({ id: 5, status: 'VIEWED' }),
-      updateStatus: jest.fn().mockResolvedValue(undefined),
-      addEvent: jest.fn().mockResolvedValue(undefined),
-    };
+    const leadsService = { findOneFor: jest.fn().mockResolvedValue({ id: 5, status: 'VIEWED' }) };
     const n8n = { callWebhook: jest.fn().mockResolvedValue(undefined) };
     const service = new ContractsService(
       contractRepo as any, {} as any, { findOne: jest.fn().mockResolvedValue(viewing) } as any,
       { findOne: jest.fn().mockResolvedValue(property) } as any, leadsService as any, n8n as any, {} as any,
     );
-    return { service, created, leadsService, contractRepo, em };
+    return { service, created, events, contractRepo, em };
   };
-  const eventTypes = (leadsService: any) => leadsService.addEvent.mock.calls.map((c: any[]) => c[1].type);
+  const eventTypes = (events: any[]) => events.map((e) => e.type);
 
   it('có giá thoả thuận: lưu cả hai giá, giá của căn không đổi, ghi sự kiện nêu hợp đồng, hai giá và người lập', async () => {
-    const { service, created, leadsService, em } = make();
+    const { service, created, events, em } = make();
     await service.create({ leadId: 5, depositAmount: 100000000, agreedPrice: 2850000000 } as any, sale);
     expect(created[0]).toMatchObject({ agreedPrice: 2850000000, propertyPrice: 3000000000, depositAmount: 100000000 });
-    expect(em.update).toHaveBeenCalledTimes(1);
-    expect(em.update).toHaveBeenCalledWith(expect.anything(), 11, { status: 'RESERVED' });
-    const event = leadsService.addEvent.mock.calls.find((c: any[]) => c[1].type === 'CONTRACT_PRICE_AGREED')![1];
+    const propertyUpdates = em.update.mock.calls.filter((c: any[]) => c[0].name === 'Property').map((c: any[]) => c.slice(1));
+    expect(propertyUpdates).toEqual([[11, { status: 'RESERVED' }]]);
+    const event = events.find((e) => e.type === 'CONTRACT_PRICE_AGREED')!;
     expect(event.note).toContain('#7');
     expect(event.note).toContain((2850000000).toLocaleString('vi-VN'));
     expect(event.note).toContain((3000000000).toLocaleString('vi-VN'));
@@ -192,18 +206,18 @@ describe('FE-48: giá thoả thuận', () => {
   });
 
   it('bỏ trống giá thoả thuận: cột là null và không có sự kiện CONTRACT_PRICE_AGREED', async () => {
-    const { service, created, leadsService } = make();
+    const { service, created, events } = make();
     await service.create({ leadId: 5, depositAmount: 100000000 } as any, sale);
     expect(created[0].agreedPrice).toBeNull();
-    expect(eventTypes(leadsService)).toContain('CONTRACT_CREATED');
-    expect(eventTypes(leadsService)).not.toContain('CONTRACT_PRICE_AGREED');
+    expect(eventTypes(events)).toContain('CONTRACT_CREATED');
+    expect(eventTypes(events)).not.toContain('CONTRACT_PRICE_AGREED');
   });
 
   it('giá thoả thuận null (web gửi null khi bỏ trống) được hiểu là bỏ trống: lưu null, cọc so với giá niêm yết', async () => {
-    const { service, created, leadsService } = make();
+    const { service, created, events } = make();
     await service.create({ leadId: 5, depositAmount: 100000000, agreedPrice: null } as any, sale);
     expect(created[0].agreedPrice).toBeNull();
-    expect(eventTypes(leadsService)).not.toContain('CONTRACT_PRICE_AGREED');
+    expect(eventTypes(events)).not.toContain('CONTRACT_PRICE_AGREED');
     await expect(service.create({ leadId: 5, depositAmount: 3100000000, agreedPrice: null } as any, sale)).rejects.toThrow(
       'Tiền đặt cọc không được lớn hơn giá căn nhà',
     );
@@ -232,7 +246,7 @@ describe('FE-48: giá thoả thuận', () => {
     expect(contractRepo.manager.transaction).not.toHaveBeenCalled();
   });
 
-  it.each([0, -5, 1.5, '2850000000'])('DTO từ chối giá thoả thuận không hợp lệ: %p', async (agreedPrice) => {
+  it.each([0, -5, 1.5, '2850000000', 1_000_000_000_001])('DTO từ chối giá thoả thuận không hợp lệ: %p', async (agreedPrice) => {
     const dto = plainToInstance(CreateContractDto, { leadId: 5, depositAmount: 100000000, agreedPrice });
     const errors = await validate(dto);
     expect(errors.map((e) => e.property)).toContain('agreedPrice');
@@ -278,5 +292,28 @@ describe('FE-48: giá thoả thuận', () => {
       expect(JSON.stringify(detail)).not.toMatch(/signedFilePath|signed_file_path/);
       expect(detail).toHaveProperty('archive', null);
     });
+  });
+});
+
+describe('Chữ ký gửi lên phải là ảnh PNG thật', () => {
+  // PNG 1x1 hợp lệ
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const errorsOf = async (signature: unknown) =>
+    (await validate(plainToInstance(SignContractDto, { signerName: 'Lan', agree: true, signature }))).map((e) => e.property);
+
+  it('nhận PNG hợp lệ', async () => {
+    expect(await errorsOf(`data:image/png;base64,${png}`)).toEqual([]);
+  });
+
+  it.each([
+    ['chữ thường giả PNG', `data:image/png;base64,${Buffer.from('khong phai anh nhung du dai de qua kiem tra do dai').toString('base64')}`],
+    ['chỉ có phần đầu file', `data:image/png;base64,${Buffer.from(png, 'base64').subarray(0, 8).toString('base64')}`],
+    ['không có dữ liệu ảnh', `data:image/png;base64,${Buffer.concat([Buffer.from(png, 'base64').subarray(0, 33), Buffer.from(png, 'base64').subarray(-12)]).toString('base64')}`],
+    ['rỗng', 'data:image/png;base64,'],
+    ['loại ảnh khác', `data:image/svg+xml;base64,${png}`],
+    ['quá lớn', `data:image/png;base64,${png}${'A'.repeat(90000)}`],
+    ['không phải chuỗi', 5],
+  ])('từ chối: %s', async (_name, signature) => {
+    expect(await errorsOf(signature)).toEqual(['signature']);
   });
 });

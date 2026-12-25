@@ -160,6 +160,8 @@
       "parameters": {
         "method": "GET",
         "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/properties/{{ $json.propertyId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -169,6 +171,12 @@
         200
       ],
       "id": "04658d89-5c38-79ab-b648-721740f9419b",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
       "name": "Lấy thông tin nhà",
       "retryOnFail": true,
       "maxTries": 3,

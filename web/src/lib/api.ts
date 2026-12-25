@@ -130,6 +130,9 @@ export interface Property {
   features?: string[] | null;
   furniture?: string[] | null;
   nearby?: NearbyPlace[] | null;
+  // Chỉ danh sách quản trị trả: số lịch xem đang chờ, và lý do chưa đánh dấu "Đã bán" được (null = được)
+  openViewings?: number;
+  sellBlockedReason?: string | null;
 }
 
 export interface PanoramaRoom {
@@ -263,6 +266,7 @@ export const EVENT_LABELS: Record<string, string> = {
   CONTRACT_SIGNED: "Khách ký hợp đồng",
   CONTRACT_REJECTED: "Hợp đồng bị từ chối",
   CONTRACT_EXPIRED: "Hợp đồng hết hạn",
+  CONTRACT_CANCELLED: "Huỷ hợp đồng đã ký",
   FOLLOWUP_FAILED: "Follow-up bị lỗi",
   STATUS_CHANGED: "Đổi trạng thái",
   VIEWING_NO_SHOW: "Khách không đến xem",
@@ -273,6 +277,7 @@ export const EVENT_LABELS: Record<string, string> = {
   DEPOSIT_RECEIVED: "Đã nhận tiền cọc",
   PROPERTY_RESERVED: "Căn chuyển sang giữ cọc",
   PROPERTY_SOLD: "Căn đã bán",
+  PROPERTY_REOPENED: "Căn mở bán lại",
   CONTACTED: "Đã liên hệ được khách",
   CONTACT_ATTEMPTED: "Đã gọi, chưa liên hệ được",
   LADDER_STEP_SENT: "Đã nhắc theo bậc follow-up",
@@ -351,30 +356,33 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     );
   }
 
-  if (!res.ok) {
-    // Token hết hạn: xoá phiên và đưa về trang đăng nhập. Bỏ qua nếu token đã được thay (vừa đổi mật khẩu)
-    if (res.status === 401 && token && getToken() === token) {
-      const current = window.location.pathname + window.location.search;
-      clearSession();
-      if (!window.location.pathname.startsWith("/admin/login")) {
-        // tải lại cả trang để xoá sạch dữ liệu của phiên cũ
-        window.location.href = loginPath(current);
-      }
-    }
-    let message = `Lỗi ${res.status}`;
-    try {
-      const body = await res.json();
-      const detail = Array.isArray(body.message)
-        ? body.message.join("; ")
-        : body.message;
-      if (detail) message = detail;
-    } catch {
-      // giữ thông báo mặc định
-    }
-    throw new ApiError(message, res.status);
-  }
+  if (!res.ok) await throwApiError(res, token);
 
   return (await res.json()) as T;
+}
+
+// Dùng chung cho mọi lời gọi có kèm token, kể cả tải file
+async function throwApiError(res: Response, token: string | null): Promise<never> {
+  // Token hết hạn: xoá phiên và đưa về trang đăng nhập. Bỏ qua nếu token đã được thay (vừa đổi mật khẩu)
+  if (res.status === 401 && token && getToken() === token) {
+    const current = window.location.pathname + window.location.search;
+    clearSession();
+    if (!window.location.pathname.startsWith("/admin/login")) {
+      // tải lại cả trang để xoá sạch dữ liệu của phiên cũ
+      window.location.href = loginPath(current);
+    }
+  }
+  let message = `Lỗi ${res.status}`;
+  try {
+    const body = await res.json();
+    const detail = Array.isArray(body.message)
+      ? body.message.join("; ")
+      : body.message;
+    if (detail) message = detail;
+  } catch {
+    // giữ thông báo mặc định
+  }
+  throw new ApiError(message, res.status);
 }
 
 export function getProperties(): Promise<Property[]> {
@@ -422,8 +430,9 @@ export function createProperty(input: PropertyInput): Promise<Property> {
   });
 }
 
-export function updateProperty(id: number, input: Partial<PropertyInput>): Promise<Property> {
-  return request<Property>(`/properties/${id}`, {
+// cancelledViewings: số lịch xem đã huỷ khi chuyển sang "Đã bán"
+export function updateProperty(id: number, input: Partial<PropertyInput>): Promise<Property & { cancelledViewings?: number }> {
+  return request(`/properties/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -481,7 +490,16 @@ export async function getLeadFeedback(leadId: number): Promise<Feedback | null> 
 
 // ---- Hợp đồng đặt cọc ----
 
-export type ContractStatus = "DRAFTING" | "PENDING_APPROVAL" | "SENT" | "SIGNED" | "REJECTED" | "EXPIRED";
+export type ContractStatus = "DRAFTING" | "PENDING_APPROVAL" | "SENT" | "SIGNED" | "REJECTED" | "EXPIRED" | "CANCELLED";
+
+// Cách xử lý tiền cọc khi huỷ hợp đồng đã ký (Điều 4)
+export type ContractSettlement = "NOT_RECEIVED" | "FORFEITED" | "REFUNDED" | "COMPENSATED";
+export const SETTLEMENT_LABELS: Record<ContractSettlement, string> = {
+  NOT_RECEIVED: "Chưa nhận cọc",
+  FORFEITED: "Khách mất cọc",
+  REFUNDED: "Hoàn cọc cho khách",
+  COMPENSATED: "Hoàn cọc và bồi thường",
+};
 
 export interface ContractRow {
   id: number;
@@ -528,6 +546,15 @@ export interface ContractDetail {
   // Bản lưu trữ PDF đã ký (FE-48); null là chưa lưu. Backend không trả đường dẫn file.
   archive?: ContractArchive | null;
   expiresAt: string | null;
+  // Hạn quản lý duyệt, và ngày hết giữ căn (30 ngày từ lúc tạo hợp đồng)
+  approvalDueAt: string | null;
+  holdUntil: string | null;
+  // Chỉ có khi quản lý huỷ hợp đồng đã ký
+  cancelledAt: string | null;
+  cancelledBy: string | null;
+  cancelReason: string | null;
+  settlement: ContractSettlement | null;
+  refundAmount: string | number | null;
   createdAt: string;
   signUrl: string | null;
   lead: { id: number; name: string; email: string | null; phone: string } | null;
@@ -572,16 +599,7 @@ export async function downloadSignedFile(id: number): Promise<{ blob: Blob; file
   } catch {
     throw new ApiError(`Không kết nối được backend (${API_URL}). Hãy kiểm tra backend đã chạy chưa.`, 0);
   }
-  if (!res.ok) {
-    let message = `Lỗi ${res.status}`;
-    try {
-      const body = await res.json();
-      if (body.message) message = Array.isArray(body.message) ? body.message.join("; ") : body.message;
-    } catch {
-      // giữ thông báo mặc định
-    }
-    throw new ApiError(message, res.status);
-  }
+  if (!res.ok) await throwApiError(res, token);
   const fileName = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `HD-${id}.pdf`;
   return { blob: await res.blob(), fileName, verified: res.headers.get("X-Archive-Verified") === "true" };
 }
@@ -614,15 +632,28 @@ export function retryContractArchive(id: number): Promise<ArchiveRetryResult> {
   return request<ArchiveRetryResult>(`/contracts/${id}/archive-retry`, { method: "POST" });
 }
 
-export function approveContract(id: number): Promise<{ ok: true }> {
+// emailSent=false: chưa gửi được thư cho khách, quản lý phải tự gửi link ký
+export function approveContract(id: number): Promise<{ ok: true; emailSent: boolean; signUrl: string | null }> {
   return request(`/contracts/${id}/approve`, { method: "POST" });
 }
 
-export function rejectContract(id: number, reason: string): Promise<{ ok: true }> {
+// Chờ duyệt thì là từ chối; đã gửi khách thì là rút lại (emailSent: đã báo khách bằng email chưa)
+export function rejectContract(id: number, reason: string): Promise<{ ok: true; emailSent?: boolean }> {
   return request(`/contracts/${id}/reject`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ reason }),
+  });
+}
+
+export function cancelSignedContract(
+  id: number,
+  body: { settlement: ContractSettlement; refundAmount?: number; reason: string },
+): Promise<ContractDetail> {
+  return request<ContractDetail>(`/contracts/${id}/cancel-signed`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
 }
 
@@ -644,8 +675,9 @@ export interface SignInfo {
   approvedBy: string | null;
   signedAt: string | null;
   signerName: string | null;
-  // Chỉ có khi hợp đồng đã ký
+  // Chỉ có khi hợp đồng đã ký (kể cả đã huỷ sau khi ký)
   signature: string | null;
+  cancelledAt: string | null;
 }
 
 export function getSignInfo(token: string): Promise<SignInfo> {

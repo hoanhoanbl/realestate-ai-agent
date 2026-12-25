@@ -14,6 +14,7 @@ import { LeadEvent } from '../leads/entities/lead-event.entity';
 import { User } from '../users/entities/user.entity';
 import { Property } from '../properties/entities/property.entity';
 import { Viewing } from '../viewings/entities/viewing.entity';
+import { ViewingRescheduleTask } from '../viewings/entities/viewing-reschedule-task.entity';
 import { Contract } from '../contracts/entities/contract.entity';
 import { LeadsService } from '../leads/leads.service';
 import { addWorkingHours } from '../leads/intake-rules';
@@ -35,7 +36,7 @@ integration('L5: feedback work with real PostgreSQL transactions and HTTP guards
   beforeAll(async () => {
     const target=new URL(url!);
     if(!['localhost','127.0.0.1'].includes(target.hostname)||target.port!=='55433'||target.pathname!=='/fe33_test') throw new Error('Chỉ dùng localhost:55433/fe33_test');
-    db=new DataSource({type:'postgres',url,synchronize:true,entities:[FeedbackWork,FeedbackWorkHistory,FeedbackWorkAlert,Feedback,Lead,LeadEvent,User,Property,Viewing,Contract]});
+    db=new DataSource({type:'postgres',url,synchronize:true,entities:[FeedbackWork,FeedbackWorkHistory,FeedbackWorkAlert,Feedback,Lead,LeadEvent,User,Property,Viewing,ViewingRescheduleTask,Contract]});
     await db.initialize();
     leads=new LeadsService(db.getRepository(Lead),db.getRepository(LeadEvent),db.getRepository(Viewing),db.getRepository(Property),n8n as any);
     work=new FeedbackWorkService(db,n8n as any,leads);
@@ -43,7 +44,7 @@ integration('L5: feedback work with real PostgreSQL transactions and HTTP guards
   });
   afterAll(async () => { if(db?.isInitialized) await db.destroy(); });
   beforeEach(async () => {
-    await db.query('TRUNCATE feedback_work_alerts,feedback_work_history,feedback_work,feedbacks,contracts,viewings,leads,lead_events,properties,users RESTART IDENTITY');
+    await db.query('TRUNCATE feedback_work_alerts,feedback_work_history,feedback_work,feedbacks,contracts,viewing_reschedule_tasks,viewings,leads,lead_events,properties,users RESTART IDENTITY');
     n8n.callWebhook.mockReset(); n8n.callWebhook.mockResolvedValue(undefined);
     const users=await db.getRepository(User).save(['SALE','SALE','MANAGER'].map((role,i)=>({role:role as 'SALE'|'MANAGER',name:`User ${i}`,email:`user${i}@example.invalid`,passwordHash:'test'})));
     [owner,other,manager]=users;
@@ -171,6 +172,22 @@ integration('L5: feedback work with real PostgreSQL transactions and HTTP guards
     expect((await db.getRepository(Lead).findOneByOrFail({id:lead.id})).lostReason).toBe('NOT_INTERESTED');
     expect((await db.getRepository(Viewing).findOneByOrFail({id:v2.id})).status).toBe('CANCELLED');
     expect(await db.getRepository(FeedbackWork).countBy({status:'COMPLETED'})).toBe(2);expect(await work.due()).toEqual([]);
+  });
+  it('NOT_BUYING keeps the detailed reason readable for reports, closes reschedule requests and records the first response',async()=>{
+    const w=await createWork();const v2=await db.getRepository(Viewing).save({leadId:lead.id,propertyId:property.id,status:'NEW',viewingTime:new Date(future())});
+    await db.getRepository(ViewingRescheduleTask).save({viewingId:v2.id,leadId:lead.id,assignedUserId:owner.id,status:'OPEN',requestedViewingTime:v2.viewingTime,dueAt:new Date(),lastRequestedAt:new Date()});
+    await expect(work.record(w.id,{version:1,outcome:'CONTACTED',note:'x',complete:true,lostReason:'PRICE_TOO_HIGH'},owner)).rejects.toThrow('lý do');
+    await work.record(w.id,{version:1,outcome:'NOT_BUYING',note:'Vượt ngân sách',lostReason:'PRICE_TOO_HIGH'},owner);
+    const saved=await db.getRepository(Lead).findOneByOrFail({id:lead.id});
+    expect(saved).toMatchObject({status:'LOST',lostReason:'PRICE_TOO_HIGH'});expect(saved.firstResponseAt).toBeInstanceOf(Date);
+    expect((await db.getRepository(LeadEvent).findOneByOrFail({type:'STATUS_CHANGED'})).note).toMatch(/^VIEWED -> LOST: PRICE_TOO_HIGH - /);
+    expect((await db.getRepository(ViewingRescheduleTask).findOneByOrFail({viewingId:v2.id}))).toMatchObject({status:'CANCELLED',resolvedBy:owner.name});
+  });
+  it('any recorded outcome counts as the first response, without moving an earlier one',async()=>{
+    const w=await createWork();await work.record(w.id,{version:1,outcome:'UNREACHABLE',note:'Máy bận',nextDueAt:future()},owner);
+    const first=(await db.getRepository(Lead).findOneByOrFail({id:lead.id})).firstResponseAt;expect(first).toBeInstanceOf(Date);
+    await work.record(w.id,{version:2,outcome:'CONTACTED',note:'Đã gọi',complete:true},owner);
+    expect((await db.getRepository(Lead).findOneByOrFail({id:lead.id})).firstResponseAt).toEqual(first);
   });
   it.each(['NOT_BUYING','NEXT_VIEWING'] as const)('contract creation racing %s cannot leave an active contract on a closed/new-booking lead',async outcome=>{
     const w=await createWork();

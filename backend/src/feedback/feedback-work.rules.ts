@@ -13,5 +13,7 @@ export function workDecision(dto: RecordFeedbackWorkDto, now: Date) {
     throw new BadRequestException('Chọn căn nhà và giờ để tạo lịch xem thật');
   if (dto.outcome !== 'NEXT_VIEWING' && (dto.propertyId || dto.viewingTime))
     throw new BadRequestException('Chỉ nhập căn và giờ khi hẹn xem tiếp');
+  if (dto.lostReason && dto.outcome !== 'NOT_BUYING')
+    throw new BadRequestException('Chỉ chọn lý do khi khách không mua');
   return { completes, due };
 }

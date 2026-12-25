@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { FeedbackOutboxEvent } from './feedback-outbox.entity';
 import { Feedback } from './entities/feedback.entity';
 import { Lead } from '../leads/entities/lead.entity';
@@ -9,6 +9,7 @@ import { DeliveryAction } from '../delivery/delivery-action.entity';
 import { DeliveryActionsService } from '../delivery/delivery-actions.service';
 import { N8nService } from '../n8n/n8n.service';
 
+// Chưa tới được n8n thì cứ thử lại, giãn dần tới 30 phút một lần; không bao giờ bỏ phản hồi của khách
 const BACKOFF_MS = [60_000, 120_000, 300_000, 900_000, 1_800_000];
 const HANDOFF_RECHECK_MS = 5 * 60_000;
 
@@ -72,6 +73,12 @@ export class FeedbackOutboxService implements OnModuleInit, OnModuleDestroy {
   }
 
   async processDue(now: Date = new Date()): Promise<{ processed: number; dispatched: number; failed: number; review: number }> {
+    // Sự kiện cũ bị xếp REVIEW vì n8n tắt lâu: chưa có hành động gửi nào nên phát lại không sợ trùng.
+    await this.db.query(
+      `UPDATE feedback_outbox_events e SET status='PENDING',next_attempt_at=$1
+        WHERE e.status='REVIEW' AND NOT EXISTS (SELECT 1 FROM delivery_actions a WHERE a.entity_type='FEEDBACK' AND a.entity_id=e.feedback_id)`,
+      [now],
+    );
     const rows = await this.db
       .getRepository(FeedbackOutboxEvent)
       .createQueryBuilder('e')
@@ -129,7 +136,8 @@ export class FeedbackOutboxService implements OnModuleInit, OnModuleDestroy {
         if (!row || row.status === 'COMPLETED' || row.status === 'REVIEW') return 'SKIPPED' as const;
         row.attempts += 1;
         row.lastError = message;
-        if (row.attempts >= row.maxAttempts) {
+        // Chỉ dừng chờ người đối soát khi có thư chưa rõ đã gửi hay chưa; còn lại phát lại an toàn vì L5 bỏ qua bước đã xong.
+        if (row.attempts >= row.maxAttempts && (await this.hasUncertainSend(em, row.feedbackId))) {
           row.status = 'REVIEW';
           await repo.save(row);
           return 'REVIEW' as const;
@@ -141,6 +149,12 @@ export class FeedbackOutboxService implements OnModuleInit, OnModuleDestroy {
         return 'FAILED' as const;
       });
     }
+  }
+
+  private hasUncertainSend(em: EntityManager, feedbackId: number): Promise<boolean> {
+    return em.getRepository(DeliveryAction).exists({
+      where: { entityType: 'FEEDBACK', entityId: feedbackId, status: In(['STARTED', 'REVIEW']) },
+    });
   }
 
   // Bên nhận (L5) ghi dấu tiếp nhận bền vững và lấy tiến độ từng hành động độc lập.

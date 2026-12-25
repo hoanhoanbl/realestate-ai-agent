@@ -20,6 +20,10 @@ describe('Theo dõi sau phản hồi: quyết định nghiệp vụ', () => {
     expect(() => workDecision({ ...base, note: '  ', complete: true }, now)).toThrow();
     expect(() => workDecision({ ...base, complete: true, propertyId: 1 }, now)).toThrow();
   });
+  it('lý do không mua chỉ đi kèm kết quả Không mua', () => {
+    expect(workDecision({ ...base, outcome: 'NOT_BUYING', lostReason: 'PRICE_TOO_HIGH' }, now).completes).toBe(true);
+    expect(() => workDecision({ ...base, complete: true, lostReason: 'PRICE_TOO_HIGH' }, now)).toThrow('lý do');
+  });
   it('20:30 nhận phản hồi: hạn đầu 09:30 hôm sau, báo quản lý 11:30', () => {
     const due = addWorkingHours(new Date('2026-11-12T20:30:00+07:00'),2);
     expect(due.toISOString()).toBe('2026-11-13T02:30:00.000Z');

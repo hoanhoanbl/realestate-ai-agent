@@ -27,7 +27,7 @@ GRANT SELECT (id, name, email, phone, budget, needs, score, level, reason, statu
               automation_status, automation_error, created_at, source, assigned_user_id,
               assigned_at, response_due_at, first_response_at) ON leads TO n8n_readonly;
 GRANT SELECT (id, lead_id, property_id, title, deposit_amount, property_price, status,
-              approved_by, created_by, signed_at, created_at) ON contracts TO n8n_readonly;
+              approved_by, created_by, signed_at, deposit_received_at, created_at) ON contracts TO n8n_readonly;
 GRANT SELECT (id, lead_id, rating, interest, comment, submitted_at,
               ai_sentiment, ai_summary, ai_next_action, created_at) ON feedbacks TO n8n_readonly;
 -- Bảng users (mật khẩu băm, chat id Telegram) không được cấp gì.

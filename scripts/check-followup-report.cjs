@@ -5,6 +5,10 @@ const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const workflow = JSON.parse(read('n8n-workflows/luong-4-bao-cao.json'));
 const node = name => workflow.nodes.find(n => n.name === name);
+const contractGrant = read('backend/sql/readonly-role.sql').match(/GRANT SELECT\s*\(([^()]*)\)\s+ON contracts TO n8n_readonly/i);
+assert.ok(contractGrant, 'Missing column-level SELECT grant on contracts');
+assert.ok(contractGrant[1].split(',').map(column => column.trim()).includes('deposit_received_at'),
+  'Weekly reports require SELECT on contracts.deposit_received_at');
 if (process.argv.includes('--sql')) {
   const current = node('Số liệu tuần này').parameters.query;
   const previous = node('Số liệu tuần trước').parameters.query;

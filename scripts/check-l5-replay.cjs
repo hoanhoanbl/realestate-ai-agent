@@ -19,6 +19,12 @@ function render(value) {
   return value.replace(/\{\{(.*?)\}\}/gs, (_, expression) =>
     new Function('$', 'return (' + expression + ')')(lookup));
 }
+context = prepare(input({ ...ack, rating: 2, comment: 'Nhà ồn, muốn xem căn khác' }))[0].json;
+const prompt = render(params('Basic LLM Chain').text);
+for (const line of ['Khách: <Lan>', 'Căn nhà: Căn A', 'Đánh giá: 2/5 sao',
+  'Khách chọn: Muốn xem thêm căn khác', 'Góp ý của khách: Nhà ồn, muốn xem căn khác']) assert.ok(prompt.includes(line), line);
+context = prepare(input(ack))[0].json;
+assert.ok(render(params('Basic LLM Chain').text).includes('Góp ý của khách: (không ghi)'));
 const gate = name => render(params(name).conditions.conditions[0].leftValue);
 const alert = () => render(params('Email cảnh báo quản lý').html);
 assert.equal(gate('Cần báo quản lý?'), '=true');

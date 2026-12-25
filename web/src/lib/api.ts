@@ -18,6 +18,8 @@ export const FEEDBACK_WORK_OUTCOMES: Record<string, string> = {
 };
 export interface FeedbackWorkInput {
   version: number; outcome: string; note: string; complete?: boolean; nextDueAt?: string; propertyId?: number; viewingTime?: string;
+  // Chỉ gửi khi outcome là NOT_BUYING
+  lostReason?: LostReason;
 }
 export interface FeedbackAlertReview { id: number; workId: number; kind: string; state: string; error: string | null }
 export function getFeedbackWork(filter = "OPEN", leadId?: number): Promise<FeedbackWork[]> {
@@ -191,6 +193,8 @@ export interface LeadEvent {
 
 // GET /leads/:id trả thêm viewing và property (null nếu khách chưa có lịch)
 export type LeadDetail = Lead & {
+  // Lần liên hệ được trong phiên của người đang phụ trách; null khi phiên này chưa liên hệ được (FE-44)
+  sessionContactedAt: string | null;
   assignedUser: { id: number; name: string; email: string; role: "SALE" | "MANAGER"; telegramChatId: string | null; acceptingLeads: boolean } | null;
   viewing: Viewing | null;
   property: Property | null;
@@ -266,6 +270,7 @@ export const EVENT_LABELS: Record<string, string> = {
   CONTACT_ATTEMPTED: "Đã gọi, chưa liên hệ được",
   LADDER_STEP_SENT: "Đã nhắc theo bậc follow-up",
   LADDER_APPROVED: "Nhân viên duyệt thư gửi khách",
+  LADDER_SKIPPED: "Nhân viên bỏ qua lời nhắc",
   LEAD_STALE_CLOSED: "Đóng khách im lặng quá 14 ngày",
   REBOOK_INVITE_SENT: "Đã mời khách hẹn xem lại",
   REBOOK_INVITE_SKIPPED: "Không gửi thư mời hẹn lại",
@@ -858,6 +863,8 @@ export interface Funnel {
   total: number;
   byStatus: Record<LeadStatus, number>;
   conversionRate: number;
+  // Khách từng ký, kể cả hợp đồng sau đó bị huỷ
+  signedLeads: number;
   pendingApproval: number;
   failedAutomation: number;
   viewingsToday: number;
@@ -918,7 +925,7 @@ export const CONTACT_ATTEMPT_OPTIONS = [
 ] as const;
 export type ContactAttemptResult = (typeof CONTACT_ATTEMPT_OPTIONS)[number]["value"];
 
-export function markLeadContacted(id: number): Promise<Lead & { contactedAt: string }> {
+export function markLeadContacted(id: number): Promise<Lead & { sessionContactedAt: string }> {
   return request(`/leads/${id}/contacted`, { method: "POST" });
 }
 
@@ -979,6 +986,11 @@ export interface TaskRow {
   assigneeName?: string | null;
   dueAt?: string;
   requestCount?: number;
+  propertyStatus?: PropertyStatus;
+  cancelledAt?: string;
+  contractId?: number;
+  signedAt?: string | null;
+  holdUntil?: string | null;
 }
 
 export interface Tasks {
@@ -987,6 +999,10 @@ export interface Tasks {
   notInterested: TaskRow[];
   reservedBackups: TaskRow[];
   customerRequests: TaskRow[];
+  customerCancelled: TaskRow[];
+  depositUnconfirmed: TaskRow[];
+  // Chỉ quản lý nhận được dữ liệu; sale luôn nhận mảng rỗng
+  holdExpired: TaskRow[];
 }
 
 export function getTasks(): Promise<Tasks> {
@@ -1080,6 +1096,9 @@ export interface LadderLinkInfo {
   suggestion: { action: LadderSuggestionAction; reason: string; emailDraft: string | null };
   // true khi state là OPEN, không có refusal và suggestion.action khác WAIT.
   canSend: boolean;
+  // Đã duyệt nhưng lần gửi trước chưa tới được n8n: gửi lại đúng approvedText, không sửa được nữa
+  retryPending: boolean;
+  approvedText: string | null;
 }
 
 export type LadderDecision = "SEND" | "SKIP";

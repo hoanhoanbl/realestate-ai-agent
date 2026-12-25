@@ -63,7 +63,7 @@ const REASON_ICONS: Partial<Record<LostReason, IconName>> = {
   OTHER: "dots",
 };
 // "Lý do khác" để cuối cho dễ quét mắt
-const REASONS = [...MANUAL_LOST_REASONS].sort((a, b) => Number(a === "OTHER") - Number(b === "OTHER"));
+export const REASONS = [...MANUAL_LOST_REASONS].sort((a, b) => Number(a === "OTHER") - Number(b === "OTHER"));
 
 export function LoseModal(props: ActionModalProps) {
   return (

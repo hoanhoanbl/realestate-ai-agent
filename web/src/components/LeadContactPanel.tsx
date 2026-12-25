@@ -9,9 +9,12 @@ import { formatShort } from "@/lib/time";
 
 interface Props {
   leadId: number;
-  contactedAt: string | null;
+  // Trong phiên của người đang phụ trách; chuyển sale hoặc mở lại khách thì về null
+  sessionContactedAt: string | null;
+  // Lần đầu tiên liên hệ được, giữ làm lịch sử
+  firstContactedAt: string | null;
   canEdit: boolean;
-  onMarkContacted: () => Promise<{ contactedAt: string }>;
+  onMarkContacted: () => Promise<{ sessionContactedAt: string }>;
   onRecordAttempt: (result: ContactAttemptResult) => Promise<unknown>;
 }
 
@@ -29,14 +32,15 @@ export function LeadContactSection({ lead, onChanged }: { lead: LeadDetail; onCh
   return (
     <div>
       <LeadContactPanel
-        key={`${lead.id}:${lead.assignedUserId}`}
+        key={`${lead.id}:${lead.assignedUserId}:${lead.assignedAt}`}
         leadId={lead.id}
-        contactedAt={lead.contactedAt ?? null}
+        sessionContactedAt={lead.sessionContactedAt}
+        firstContactedAt={lead.contactedAt ?? null}
         canEdit={canEdit}
         onMarkContacted={async () => {
           const saved = await markLeadContacted(lead.id);
           onChanged();
-          return { contactedAt: saved.contactedAt };
+          return { sessionContactedAt: saved.sessionContactedAt };
         }}
         onRecordAttempt={async result => {
           await recordLeadContactAttempt(lead.id, result);
@@ -47,7 +51,7 @@ export function LeadContactSection({ lead, onChanged }: { lead: LeadDetail; onCh
   );
 }
 
-function ContactPanel({ contactedAt, canEdit, onMarkContacted, onRecordAttempt }: Props) {
+function ContactPanel({ sessionContactedAt, firstContactedAt, canEdit, onMarkContacted, onRecordAttempt }: Props) {
   const id = useId();
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -55,7 +59,7 @@ function ContactPanel({ contactedAt, canEdit, onMarkContacted, onRecordAttempt }
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const reachedAt = contactedAt ?? savedContactAt;
+  const reachedAt = sessionContactedAt ?? savedContactAt;
 
   async function markContacted() {
     // Ref also stops a second click before React has rendered disabled buttons.
@@ -66,7 +70,7 @@ function ContactPanel({ contactedAt, canEdit, onMarkContacted, onRecordAttempt }
     setMessage(null);
     try {
       const response = await onMarkContacted();
-      setSavedContactAt(response.contactedAt);
+      setSavedContactAt(response.sessionContactedAt);
       setMessage("Đã ghi nhận liên hệ được với khách.");
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Chưa lưu được kết quả liên hệ. Vui lòng thử lại.");
@@ -84,6 +88,11 @@ function ContactPanel({ contactedAt, canEdit, onMarkContacted, onRecordAttempt }
         <p className="font-semibold text-slate-900">
           {reachedAt ? <>Đã liên hệ được, <time dateTime={reachedAt}>{formatShort(reachedAt)}</time></> : "Chưa ghi nhận gọi được"}
         </p>
+        {!reachedAt && firstContactedAt && (
+          <p className="mt-0.5 text-xs text-slate-600">
+            Lần đầu liên hệ được: <time dateTime={firstContactedAt}>{formatShort(firstContactedAt)}</time>, trước khi khách được giao lại.
+          </p>
+        )}
         {canEdit ? (
           <>
             <div className="mt-1.5 flex flex-wrap gap-1.5">

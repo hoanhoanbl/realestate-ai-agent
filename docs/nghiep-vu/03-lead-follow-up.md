@@ -12,7 +12,7 @@ Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
 |---|---|---|---|
 | Mục tiêu | Nói chuyện được với khách | Biết khách nghĩ gì sau buổi xem, gọi lại đúng hạn | Lead nguội được nhắc; lead bị bỏ quên được đóng |
 | Bắt đầu khi | Lead được giao, chưa "đã liên hệ được" | Khách đã đến xem 2 giờ | Lead "Đang tư vấn" hoặc "Đã xem nhà" đã liên hệ được, im 7 ngày |
-| Kết thúc khi | Sale bấm "Đã liên hệ được", hoặc hết bậc nhắc | Việc chăm sóc hoàn tất | Có hoạt động mới, hoặc đóng `STALE` sau 14 ngày |
+| Kết thúc khi | Sale bấm "Đã liên hệ được", hoặc hết bậc nhắc | Việc chăm sóc hoàn tất | Có hoạt động mới, hoặc đóng `STALE` (im 14 ngày và đã được nhắc ít nhất 7 ngày trước) |
 | Khách làm | Nghe máy | Chấm sao, chọn mong muốn | Nhận thư sale đã duyệt (chỉ khi đã bật quyền nhận thư L9 gắn với email hiện tại) |
 | Sale, quản lý làm | Sale gọi, ghi kết quả từng lần | Sale ghi kết quả gọi. Quản lý nhận báo khi quá hạn, khi cảm nhận tiêu cực | Sale đọc gợi ý AI, sửa và duyệt thư tại `/duyet-thu/[token]`. Quản lý nhận báo khi lead bị đóng |
 | Hệ thống tự động | Nhắc sale ngày 1, 3, 7 kèm gợi ý AI | Gửi link cảm nhận, outbox L5 phát lại bền vững, tách song song AI / L5b / cảnh báo quản lý / thư cảm ơn | Nhắc sale kèm gợi ý AI và nháp thư; kiểm tra hiệu lực thống nhất ở mở link, duyệt, nhận việc và bắt đầu gửi; tự đóng `STALE` |
@@ -41,7 +41,8 @@ Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
      L9 nhắc sale + AI gợi ý + nháp thư                 |
      -> sale duyệt -> gửi khách (nếu đồng ý nhận tin)   |
                   |                                     |
-     im 14 ngày, không lịch mở, không hợp đồng <--------+
+     im 14 ngày VÀ đã nhắc từ 7 ngày trước <------------+
+     (không lịch mở, không hợp đồng)
                   v
      LOST (STALE), báo quản lý
 ```
@@ -52,7 +53,7 @@ Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
 |---|---|---|---|
 | Bậc nhắc lead chưa liên hệ được | Ngày 1, 3, 7 sau lúc giao (ngày 0 là hạn 2 giờ đã có) | `LADDER_REACH_DAYS` trong `backend/src/followups/followup-policy.ts` | [FE-45 triển khai local, chưa phát hành] |
 | Nhắc lead im lặng | 7 ngày không có hoạt động | `LADDER_QUIET_DAYS` (cùng file) | [FE-45 triển khai local, chưa phát hành] |
-| Tự đóng lead im lặng | 14 ngày không có hoạt động | `LADDER_STALE_DAYS` (cùng file) | [FE-45 triển khai local, chưa phát hành] |
+| Tự đóng lead im lặng | 14 ngày không có hoạt động, **và** ít nhất 7 ngày kể từ lời nhắc L9 gần nhất của đợt im đó | `LADDER_STALE_DAYS`, `LADDER_STALE_AFTER_REMINDER_DAYS` (cùng file) | [FE-45 triển khai local, chưa phát hành] |
 | Giờ L9 được nhắc sale | 08:00–20:00 giờ Việt Nam, chạy mỗi giờ | Trigger lịch của luồng 9 | [FE-45 triển khai local, chưa phát hành] |
 | Hỏi cảm nhận | Đã qua giờ hẹn 2 giờ, khách đã được điểm danh "có đến" | Luồng 2 (chạy mỗi giờ) | [Đang chạy] |
 | Hạn sale xử lý phản hồi | 2 giờ làm việc từ lúc nhận phản hồi; quá hạn nhắc sale, thêm 2 giờ báo quản lý | Theo dõi phản hồi (L5b) | [Đang chạy] |
@@ -69,10 +70,10 @@ Ngành coi đây là giai đoạn **mất khách nhiều nhất**: sale gọi m�
 
 | Thao tác trên trang lead | Quy tắc |
 |---|---|
-| **Đã liên hệ được** | Lần bấm đầu lưu giờ và người bấm (cột `leads.contacted_at`, sự kiện `CONTACTED`). Bấm lại không đổi giờ đã lưu. Lead "Không mua" thì bị từ chối |
+| **Đã liên hệ được** | Tính **theo phiên phụ trách**: phiên mới bắt đầu khi giao, chuyển sale hoặc mở lại lead. Lần bấm đầu của mỗi phiên ghi sự kiện `CONTACTED` kèm giờ và người bấm; bấm lại trong phiên không đổi gì. Sale mới nhận khách thấy "chưa liên hệ được" và ghi được mốc của mình. Cột `leads.contacted_at` giữ lần liên hệ được **đầu tiên** làm lịch sử. Lead "Không mua" thì bị từ chối |
 | **Ghi lần gọi không được** | Chọn một kết quả: **không nghe máy**, **máy bận**, **hẹn gọi lại**, **sai số**. Ghi sự kiện `CONTACT_ATTEMPTED` kèm kết quả và giờ. Không tính là đã liên hệ được |
-| Tính là thao tác đầu tiên | Cả hai thao tác đều ghi `first_response_at` nếu chưa có, nên lời nhắc 2 giờ dừng lại |
-| **Điểm danh "có đến" tự ghi "đã liên hệ được"** | Sale đã gặp khách ở buổi xem tức là đã liên hệ được. Khi sale điểm danh "có đến" mà lead chưa có mốc này, hệ thống tự ghi giờ điểm danh và người điểm danh (sự kiện `CONTACTED`, ghi chú "từ điểm danh"). Đã có mốc thì giữ nguyên. Điểm danh "không đến" không tính |
+| Tính là thao tác đầu tiên | Cả hai thao tác đều ghi `first_response_at` nếu chưa có, nên lời nhắc 2 giờ dừng lại. Khách quay lại đặt lịch thì hạn 2 giờ tính lại từ đầu và quản lý được báo lại nếu quá hạn |
+| **Điểm danh "có đến" tự ghi "đã liên hệ được"** | Sale đã gặp khách ở buổi xem tức là đã liên hệ được. Khi sale điểm danh "có đến" mà phiên hiện tại chưa có mốc này, hệ thống tự ghi giờ điểm danh và người điểm danh (sự kiện `CONTACTED`, ghi chú "từ điểm danh"). Phiên đã có mốc thì giữ nguyên. Điểm danh "không đến" không tính |
 | Dữ liệu cũ | Khi nâng cấp (FE-43), lead đã có buổi xem "Khách đã đến" được ghi mốc "đã liên hệ được" bằng giờ của buổi xem đến sớm nhất |
 
 API: `POST /api/leads/:id/contacted`, `POST /api/leads/:id/contact-attempts`.
@@ -81,20 +82,20 @@ API: `POST /api/leads/:id/contacted`, `POST /api/leads/:id/contact-attempts`.
 
 | Quy tắc | Nội dung |
 |---|---|
-| Áp dụng cho | Lead **"Đang tư vấn" hoặc "Mới"** chưa "đã liên hệ được" |
-| Không áp cho | Lead "Đã chốt lịch": sale và khách đã thống nhất giờ xem. Lead "Đã xem nhà": đã tự ghi "đã liên hệ được" khi điểm danh |
+| Áp dụng cho | Lead **"Đang tư vấn" hoặc "Mới"** chưa "đã liên hệ được" trong phiên hiện tại; lead **"Đã xem nhà"** vừa chuyển sale hoặc mở lại mà sale mới chưa liên hệ được (và không còn việc chăm sóc sau phản hồi đang mở) |
+| Không áp cho | Lead "Đã chốt lịch": sale và khách đã thống nhất giờ xem |
 | Bậc | Ngày 1, 3, 7 kể từ lúc giao. Mỗi bậc gửi tối đa một lần cho mỗi lần giao |
 | Đã liên hệ được trước bậc | Các bậc sau không gửi nữa (ví dụ bấm ngày 2 thì không có nhắc ngày 3, ngày 7) |
-| Chuyển sale | Các bậc tính lại từ lúc giao mới và gửi cho sale mới |
+| Chuyển sale | Các bậc tính lại từ lúc giao mới và gửi cho sale mới, kể cả khi sale cũ đã liên hệ được |
 | Mốc "đủ điều kiện từ lúc" | Lúc gần nhất lead **bắt đầu** ở "Đang tư vấn" hoặc "Mới": lúc tạo lead, lúc giao hoặc chuyển sale, lúc mở lại lead, hoặc lần đổi trạng thái gần nhất vào một trong hai trạng thái này. Một bậc chỉ gửi khi **mốc ≤ giờ của bậc ≤ hiện tại < giờ bậc kế tiếp** (bậc 7 không có giờ kế tiếp) |
 | Lịch bị huỷ, lead về "Đang tư vấn" | Giờ các bậc vẫn tính từ lúc giao cũ, nhưng bậc nào rơi vào lúc lead đang "Đã chốt lịch" thì bỏ, **không gửi bù**. Ví dụ giao ngày 0, chốt lịch ngày 1, huỷ ngày 2: mốc là ngày 2, nên không có nhắc ngày 1, vẫn có nhắc ngày 3 và 7 |
 | Mở lại lead đã "Không mua" | Mở lại là giao lại, nên các bậc tính lại từ lúc mở; không gửi bậc nào của lần giao trước |
 | Mỗi lời nhắc | Kèm gợi ý của AI (mục 4.3) |
-| Hết bậc 7 vẫn chưa liên hệ được | Không nhận thêm nhắc im lặng (mục 4.2). Không ai làm gì thì lead bị đóng `STALE` khi đủ 14 ngày im; sale có thể đóng trước với lý do "Không liên lạc được" |
+| Hết bậc 7 vẫn chưa liên hệ được | Không nhận thêm nhắc im lặng (mục 4.2). Không ai làm gì thì lead bị đóng `STALE` khi đủ 14 ngày im (nhắc bậc 7 đã được 7 ngày); sale có thể đóng trước với lý do "Không liên lạc được" |
 
 ## 2. Hỏi cảm nhận sau buổi xem **[Đang chạy]**
 
-**Khi nào:** lead "Đã xem nhà", buổi xem "Khách đã đến", đã qua giờ hẹn 2 giờ, khách có email, chưa được hỏi và chưa gửi cảm nhận. Chưa điểm danh thì chưa hỏi ([01-visits.md](01-visits.md) mục 4.1).
+**Khi nào:** lead "Đã xem nhà", buổi xem "Khách đã đến", đã qua giờ hẹn 2 giờ, khách có email, chưa được hỏi và chưa gửi cảm nhận. Có nhiều buổi thì hỏi theo **buổi đã đến gần nhất**, kể cả khi khách đặt thêm buổi sau rồi huỷ. Chưa điểm danh thì chưa hỏi ([01-visits.md](01-visits.md) mục 4.1).
 
 **Hệ thống làm:**
 
@@ -125,11 +126,11 @@ Lý do không tự đóng: "không quan tâm căn này" chưa chắc là "không
 
 Mỗi phản hồi mới tạo **một việc** cho sale, có hạn, có nhắc, có báo quản lý và lịch sử. Gợi ý căn thay thế tự động chưa thuộc phạm vi.
 
-**Tạo việc và người phụ trách:** lưu phản hồi, event và việc trong cùng transaction; gửi đồng thời cùng link chỉ thành công một lần. AI hoặc n8n lỗi không làm mất việc. Mỗi việc gắn đúng buổi xem của token `v<id>_<32 hex>` (token hex cũ gắn buổi đầu); không xác định được thì để trống, không lấy nhầm buổi mới nhất. Việc đi theo sale đang phụ trách lead; chuyển sale giữ nguyên hạn, sale cũ không sửa được nữa. Quản lý xem và xử lý toàn bộ.
+**Tạo việc và người phụ trách:** lưu phản hồi, event và việc trong cùng transaction; gửi đồng thời cùng link chỉ thành công một lần. AI hoặc n8n lỗi không làm mất việc. n8n tắt lâu thì backend tiếp tục phát lại sự kiện, giãn tối đa 30 phút một lần, cho tới khi L5 nhận; chỉ dừng chờ đối soát khi có thư chưa rõ đã gửi hay chưa. Mỗi việc gắn đúng buổi xem của token `v<id>_<32 hex>` (token hex cũ gắn buổi đầu); không xác định được thì để trống, không lấy nhầm buổi mới nhất. Việc đi theo sale đang phụ trách lead; chuyển sale giữ nguyên hạn, sale cũ không sửa được nữa. Quản lý xem và xử lý toàn bộ.
 
 **Hạn:** lần xử lý đầu trong 2 giờ làm việc (08:00–21:00 mỗi ngày, UTC+7) từ lúc backend nhận phản hồi. Ví dụ nhận 20:30 thì hạn 09:30 hôm sau. Hết hạn nhắc sale; thêm 2 giờ làm việc chưa xử lý thì báo quản lý. L2 quét mỗi giờ, nên thông báo xuất hiện ở lần quét tiếp theo; nếu lần quét đã qua cả mốc báo quản lý thì chỉ gửi mốc quản lý.
 
-**Trạng thái việc:** `PENDING` (chưa xử lý), `IN_PROGRESS` (đang xử lý), `COMPLETED` (hoàn tất). "Quá hạn" là nhãn tính từ hạn, không phải trạng thái lead. Mỗi lần ghi kết quả cần ghi chú, lưu người làm và thời điểm. Hai người sửa cùng phiên bản: người đến sau nhận 409.
+**Trạng thái việc:** `PENDING` (chưa xử lý), `IN_PROGRESS` (đang xử lý), `COMPLETED` (hoàn tất). "Quá hạn" là nhãn tính từ hạn, không phải trạng thái lead. Mỗi lần ghi kết quả cần ghi chú, lưu người làm và thời điểm. Hai người sửa cùng phiên bản: người đến sau nhận 409. Ghi kết quả nào cũng tính là phản hồi đầu tiên (`first_response_at`) nếu chưa có.
 
 | Kết quả sale ghi | Yêu cầu | Sau khi lưu |
 |---|---|---|
@@ -137,15 +138,13 @@ Mỗi phản hồi mới tạo **một việc** cho sale, có hạn, có nhắc,
 | Cần thêm thời gian (`NEEDS_TIME`) | Lý do + hạn liên hệ tiếp | Đang xử lý |
 | Chưa liên hệ được (`UNREACHABLE`) | Ghi lần gọi + hạn thử lại | Đang xử lý |
 | Hẹn xem tiếp (`NEXT_VIEWING`) | Chọn căn đang bán và giờ trong 08:00–19:00 (quy tắc giờ của nhân viên); kiểm tra cả lịch của sale ([01-visits.md](01-visits.md) mục 1.6) | Tạo buổi xem thật, lead "Mới" chờ duyệt, hoàn tất việc |
-| Không mua (`NOT_BUYING`) | Lý do; bị chặn nếu lead đang làm hợp đồng hoặc còn hợp đồng hiệu lực | Lead "Không mua" (hiện ghi lý do `NOT_INTERESTED`), huỷ lịch đang chờ, hoàn tất các việc còn mở |
+| Không mua (`NOT_BUYING`) | Ghi chú và **một trong sáu lý do** ở mục 4.4; bị chặn nếu lead đang làm hợp đồng hoặc còn hợp đồng hiệu lực | Lead "Không mua" với lý do đã chọn (client cũ không gửi lý do thì ghi `NOT_INTERESTED`), huỷ lịch đang chờ, đóng yêu cầu đổi giờ còn mở, hoàn tất các việc còn mở |
 
 Đóng lead hoặc ký hợp đồng ở các luồng khác cũng kết thúc việc còn mở; khách quay lại không làm sống lại việc cũ. Phản hồi đến sau khi lead đã đóng hoặc đã ký được lưu nhưng việc kết thúc ngay.
 
-**Còn mở:** kết quả "Không mua" có chuyển sang dùng lý do chi tiết của FE-43 không (mục 4.4). Hậu quyết định ở PR sau.
-
 **Giao diện:** menu "Theo dõi phản hồi" `/admin/theo-doi-phan-hoi`, lọc việc mở, chưa xử lý, đang xử lý, hạn hôm nay, quá hạn, hoàn tất, tất cả; tối đa 200 dòng mỗi lượt, hạn cũ trước. Hồ sơ khách hiện mọi việc của khách.
 
-**Thông báo:** mỗi phiên bản hạn và người phụ trách có các mốc NEW, REMIND, ESCALATE riêng. Sale hẹn lại thì tính nhắc theo hạn mới, không gửi thêm NEW. Gửi lỗi hoặc mất phản hồi thì giữ `REVIEW`, không tự gửi lại; quản lý đối soát rồi xác nhận đã gửi hoặc cho thử lại. Chi tiết, API và nghiệm thu: [luồng theo dõi phản hồi](../luong/luong-5-theo-doi-sau-phan-hoi.md). Không backfill phản hồi cũ.
+**Thông báo:** mỗi phiên bản hạn và người phụ trách có các mốc NEW, REMIND, ESCALATE riêng. Sale hẹn lại thì tính nhắc theo hạn mới, không gửi thêm NEW. Tin chỉ gửi riêng cho sale phụ trách hoặc email quản lý, không vào nhóm Telegram chung. Gửi lỗi hoặc mất phản hồi thì giữ `REVIEW`, không tự gửi lại; quản lý đối soát rồi xác nhận đã gửi hoặc cho thử lại. Chi tiết, API và nghiệm thu: [luồng theo dõi phản hồi](../luong/luong-5-theo-doi-sau-phan-hoi.md). Không backfill phản hồi cũ.
 
 ## 4. Lead im lặng và đóng lead
 
@@ -156,14 +155,15 @@ Mỗi phản hồi mới tạo **một việc** cho sale, có hạn, có nhắc,
 | Quy tắc | Nội dung |
 |---|---|
 | Áp dụng cho | Lead "Đang tư vấn" hoặc "Đã xem nhà", **mọi mức** HOT, WARM, COLD, **có hay không** đồng ý nhận tin |
-| Im 7 ngày | Nhắc sale phụ trách, kèm gợi ý AI (mục 4.3). Chỉ cho lead **đã liên hệ được**: lead chưa liên hệ được đã có bậc nhắc ở mục 1.2, nên ngày 7 không nhận cả hai lời nhắc |
+| Im 7 ngày | Nhắc sale phụ trách, kèm gợi ý AI (mục 4.3). Chỉ cho lead **đã liên hệ được** trong phiên hiện tại: lead chưa liên hệ được đã có bậc nhắc ở mục 1.2, nên ngày 7 không nhận cả hai lời nhắc |
 | Ngoại lệ: lead chưa liên hệ được đã lỡ hết bậc | Khi giờ bậc 7 rơi trước mốc "đủ điều kiện từ lúc" (mục 1.2), không bậc nào còn gửi được nữa. Lead này được nhắc im lặng như lead đã liên hệ được. Ví dụ giao ngày 0, chốt lịch ngày 1, khách huỷ ngày 10 và không ai làm gì thêm: không có bậc nhắc, nhắc im lặng ngày 17, đóng `STALE` ngày 24. Không có ngoại lệ này thì lead bị đóng mà sale chưa nhận lời nhắc nào |
 | Không nhắc, không đóng khi | Lead còn **việc chăm sóc sau phản hồi chưa hoàn tất** (mục 3). Việc đó đã có hạn, nhắc sale và báo quản lý riêng, nên luồng 9 im lặng. Ví dụ sale ghi "Cần thêm thời gian", hẹn gọi lại sau 21 ngày: lead không bị nhắc ngày 7, không bị đóng ngày 14. Việc hoàn tất thì đếm 7 ngày lại từ lúc đó |
 | Im 14 ngày | Tự đóng "Không mua" lý do **`STALE`** (Lead nguội, không ai xử lý), ghi `LEAD_STALE_CLOSED`, báo quản lý. Áp dụng cho cả lead đã và chưa liên hệ được |
+| **Không đóng khi chưa nhắc** | Chỉ đóng khi một lời nhắc L9 (bậc liên hệ hoặc im lặng) đã gửi xong **sau** hoạt động cuối cùng và đã qua ít nhất 7 ngày. Chưa có thì nhắc im lặng trước. Vì vậy khách cũ im nhiều tháng không bị đóng hàng loạt khi vừa bật L9: ngày đầu nhận lời nhắc, sớm nhất 7 ngày sau mới đóng |
 | Đóng rồi mà luồng dừng trước khi báo quản lý | Lượt chạy sau vẫn tìm lại được việc đóng đó (lead "Không mua" lý do `STALE`, có `LEAD_STALE_CLOSED` ghi đúng mã việc) và chỉ chạy nốt bước báo quản lý, không đóng lại lần nữa. Cách làm giống việc đóng lead quá hạn `EXPIRED` của luồng 2 |
-| Không đóng khi | Lead có buổi xem đang mở, có hợp đồng chưa bị từ chối, chưa hết hạn, hoặc có việc chăm sóc chưa hoàn tất |
+| Không đóng khi | Lead có buổi xem đang mở, có hợp đồng còn hiệu lực (chưa bị từ chối, chưa hết hạn, chưa huỷ), hoặc có việc chăm sóc chưa hoàn tất |
 | Mở lại | Nhân viên mở lại lead `STALE` (hoặc khách đặt lịch lại) thì đếm lại từ lúc mở |
-| Hoạt động là gì | Thời điểm muộn nhất trong: lúc tạo lead, và các sự kiện ghi chú, đã liên hệ được, ghi lần gọi, đổi trạng thái, giao hoặc chuyển sale, mở lại lead, khách gửi cảm nhận, duyệt lịch, khách không đến, huỷ lịch, đổi giờ, khách xin đổi lịch, sale ghi kết quả chăm sóc phản hồi, sale duyệt thư L9 |
+| Hoạt động là gì | Thời điểm muộn nhất trong: lúc tạo lead, và các sự kiện ghi chú, đã liên hệ được, ghi lần gọi, đổi trạng thái, giao hoặc chuyển sale, mở lại lead, khách gửi cảm nhận, duyệt lịch, khách không đến, huỷ lịch, đổi giờ, khách xin đổi lịch, sale ghi kết quả chăm sóc phản hồi, sale duyệt gửi thư L9. **Bỏ qua** thư (`LADDER_SKIPPED`) không phải hoạt động nên không đặt lại đồng hồ |
 | Vì sao là danh sách cố định | Một việc tự động mới thêm sau này (ví dụ gửi thư) không vô tình làm đồng hồ đếm lại |
 
 Ví dụ: sale ghi chú ngày thứ 5 của đợt im lặng thì không có nhắc ngày 7 của đợt cũ; đợt 7 ngày mới bắt đầu từ ghi chú đó.
@@ -179,13 +179,14 @@ Mỗi lời nhắc của luồng 9 (bậc liên hệ ở mục 1.2 và nhắc im
 | Bước | Nội dung |
 |---|---|
 | AI gợi ý | Gemini trả kết quả có cấu trúc: **việc nên làm tiếp** (gọi, gửi thư, mời xem căn mới, chờ), **lý do** ngắn, **nháp thư** cho khách |
-| Kiểm tra nội dung (guardrail) | Bỏ nháp nếu hứa giá hoặc giảm giá, nêu thông tin không có trong dữ liệu lead, rỗng hoặc quá dài. Bỏ nháp hoặc AI lỗi thì sale vẫn nhận lời nhắc, chỉ không có nháp |
+| Kiểm tra nội dung (guardrail) | Bỏ nháp nếu hứa giá hoặc giảm giá, nêu thông tin không có trong dữ liệu lead, rỗng hoặc quá dài. AI chỉ được ghép nháp từ danh sách câu mẫu ghi sẵn trong lời nhắc (chào, hỏi nhu cầu, mời phản hồi, cảm ơn; được thêm tên khách). Bỏ nháp hoặc AI lỗi thì sale vẫn nhận lời nhắc, chỉ không có nháp |
 | Báo sale | Qua "Thông báo nhân viên", kèm việc nên làm, lý do và link duyệt |
 | Sale duyệt | Mở link `/duyet-thu/<mã>` (không cần đăng nhập): xem tóm tắt lead, sửa nháp (tối đa 1500 ký tự, chữ thường), bấm "Gửi cho khách" hoặc "Bỏ qua" |
 | Gửi khách | Chỉ khi khách **có email và đã đồng ý nhận tin**. Không đồng ý thì lời nhắc không có nút gửi, sale được nhắc liên hệ trực tiếp |
+| Gửi hỏng rồi thử lại | Nội dung đã duyệt được lưu trước khi gửi. n8n không nhận thì mở lại link thấy đúng nội dung đó, chỉ đọc, với hai nút "Gửi lại" và "Bỏ qua" |
 | Link | Dùng một lần; hết hiệu lực khi lead đã đóng hoặc đã có bậc nhắc mới hơn. Mở lại sau khi gửi: "đã xử lý" |
 | Hai việc tách nhau | Việc nhắc (`LADDER_REACH`, `LADDER_QUIET`) **xong ngay khi đã báo sale**, kèm gợi ý AI đã lưu. Sale bấm "Gửi cho khách" thì hệ thống tạo **một việc riêng** `LADDER_EMAIL` (mã `LADDER_EMAIL:<mã việc nhắc>`) để gửi thư. Mã này là duy nhất, nên sale bấm hai lần hay mở hai tab cũng chỉ một thư đi; lần bấm sau thấy "đã xử lý". Ghi kết quả gửi không xoá gợi ý AI đã lưu |
-| Nhật ký | `LADDER_STEP_SENT` khi nhắc sale, `LADDER_APPROVED` khi sale duyệt |
+| Nhật ký | `LADDER_STEP_SENT` khi nhắc sale, `LADDER_APPROVED` khi sale duyệt gửi, `LADDER_SKIPPED` khi sale bỏ qua |
 
 Vì sao không gửi thẳng cho khách: đề bài yêu cầu bước người duyệt (Human Approval), và thư do AI viết gửi khách mà không ai xem là rủi ro.
 
@@ -203,7 +204,7 @@ Sale đóng lead bằng tay chỉ chọn được: **Giá cao**, **Chọn căn k
 | AI | Gemini với output có cấu trúc, guardrail kiểm tra nháp |
 | Người duyệt | Sale duyệt thư qua link (mục 4.3) |
 | Hành động | Nhắc sale; gửi thư sau khi duyệt (lối vào thứ hai của luồng); quá bậc cuối thì báo quản lý; đóng `STALE` |
-| Log và lỗi | Ghi `lead_events`; retry 3 lần ở node HTTP, email, AI; lỗi đẩy sang Error workflow |
+| Log và lỗi | Ghi `lead_events`; retry 3 lần ở node HTTP và AI, **không** tự gửi lại thư khách và tin nhân viên; lỗi của một khách không dừng các khách khác, cuối lượt mới đẩy một lỗi tổng hợp sang Error workflow |
 
 ## 5. Tìm tiếp: gợi ý căn khác **[Làm sau]**
 

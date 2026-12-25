@@ -282,8 +282,8 @@ Quy tắc nghiệp vụ: [nghiep-vu/00-tiep-nhan.md](nghiep-vu/00-tiep-nhan.md).
 | GET | `/api/leads/lookup?phone=` | JWT | Tra khách theo số điện thoại; trả `{lead}` (`null` nếu chưa có). `lead` có `canOpen`; khách của người khác thì `name`, `status` là `null` |
 | PUT | `/api/leads/{id}/assignee` | Quản lý | `{assignedUserId, note?}`: chuyển khách sang sale khác |
 | POST | `/api/leads/{id}/notes` | JWT | `{note}`: ghi chú kết quả liên hệ vào dòng thời gian |
-| POST | `/api/leads/{id}/contacted` | JWT, người phụ trách hoặc quản lý | FE-44 local: body rỗng, trả lead có `contactedAt`; lặp lại giữ mốc và không thêm `CONTACTED` lần nữa |
-| POST | `/api/leads/{id}/contact-attempts` | JWT, người phụ trách hoặc quản lý | FE-44 local: `{result: NO_ANSWER \| BUSY \| CALL_BACK \| WRONG_NUMBER}`; trả lead, ghi `CONTACT_ATTEMPTED`, không đặt `contactedAt` |
+| POST | `/api/leads/{id}/contacted` | JWT, người phụ trách hoặc quản lý | FE-44: body rỗng, trả lead có `contactedAt` (lần đầu, lịch sử) và `sessionContactedAt` (mốc của phiên phụ trách hiện tại). Mỗi phiên một `CONTACTED`; lặp lại trong phiên không thêm. `GET /api/leads/{id}` cũng trả `sessionContactedAt`, `null` khi vừa chuyển sale hoặc mở lại |
+| POST | `/api/leads/{id}/contact-attempts` | JWT, người phụ trách hoặc quản lý | FE-44 local: `{result: NO_ANSWER \| BUSY \| CALL_BACK \| WRONG_NUMBER}`; trả lead (kèm `sessionContactedAt`), ghi `CONTACT_ATTEMPTED`, không đặt `contactedAt` |
 | POST | `/api/leads/{id}/approve` | JWT | Duyệt lịch từ web admin (gọi luồng 1b) |
 | PUT | `/api/leads/{id}/admin-status` | JWT | Đổi trạng thái từ web admin; cùng quy tắc mục 2.3 |
 | GET | `/api/users` | Quản lý | Danh sách tài khoản |
@@ -342,9 +342,9 @@ Cách luồng n8n chạy: [luong-4-bao-cao.md](luong/luong-4-bao-cao.md).
 | GET | `/api/reports/{id}` | Quản lý | Một báo cáo. Không có: `404` |
 | POST | `/api/reports/run` | Quản lý | Tạo báo cáo ngay (gọi webhook `report-requested`) |
 | GET | `/api/stats` | JWT | `{total, hot, warm, cold, bySource, byAssignee, overdueResponses}` |
-| GET | `/api/stats/tasks` | JWT | `{pendingAttendance, wantsDeposit, notInterested, reservedBackups, customerRequests}`: việc cần làm trên trang tổng quan |
-| GET | `/api/stats/funnel` | JWT | `{total, byStatus, noShow, conversionRate, pendingApproval, failedAutomation, viewingsToday}`: phễu bán hàng |
-| GET | `/api/stats/team?period=now\|week\|month` | Quản lý | Trang Đội sale: `{period, from, to, acceptingSales, totalSales, owners[], totals}`. Mỗi phần tử `owners`: `{id, name, role, acceptingLeads, open:{CONSULTING, NEW, CONFIRMED, VIEWED, DEPOSIT, total}, overdue, idle, assigned, attended, signed, lost}`. `now` (mặc định) điền `open`, `overdue` (quá hạn phản hồi), `idle` (khách mở không có sự kiện quá 7 ngày); `week`/`month` điền `assigned`, `attended`, `signed`, `lost` theo người đang phụ trách, mốc 00:00 thứ Hai hoặc ngày 1 giờ Việt Nam. Mọi sale đều có dòng; quản lý và `id: null` (chưa phân công) chỉ hiện khi có số. `period` khác ba giá trị trên trả `400`, sale trả `403` |
+| GET | `/api/stats/tasks` | JWT | `{pendingAttendance, wantsDeposit, notInterested, reservedBackups, customerRequests, customerCancelled, depositUnconfirmed, holdExpired}`: việc cần làm trên trang tổng quan, sale chỉ thấy khách mình phụ trách. `reservedBackups`: còn lịch xem mở trên căn `RESERVED`/`SOLD`/`HIDDEN`, kèm `propertyStatus`. `customerCancelled`: khách tự huỷ lịch trong 2 ngày qua, chưa đặt lại và sale chưa liên hệ (`cancelledAt`). `depositUnconfirmed`: đã ký quá 48 giờ chưa xác nhận cọc. `holdExpired`: quá `hold_until` mà căn còn `RESERVED`, chỉ quản lý (sale nhận mảng rỗng). Hai nhóm hợp đồng kèm `contractId, signedAt, holdUntil` |
+| GET | `/api/stats/funnel` | JWT | `{total, byStatus, signedLeads, noShow, conversionRate, pendingApproval, failedAutomation, viewingsToday}`: phễu bán hàng. `signedLeads` là khách từng ký, kể cả hợp đồng sau đó bị huỷ; `conversionRate` tính theo số này |
+| GET | `/api/stats/team?period=now\|week\|month` | Quản lý | Trang Đội sale: `{period, from, to, acceptingSales, totalSales, owners[], totals}`. Mỗi phần tử `owners`: `{id, name, role, acceptingLeads, open:{CONSULTING, NEW, CONFIRMED, VIEWED, DEPOSIT, total}, overdue, idle, assigned, attended, signed, lost}`. `now` (mặc định) điền `open`, `overdue` (quá hạn phản hồi), `idle` (khách mở không có liên hệ hay hoạt động chăm sóc quá 7 ngày, nhắc tự động không tính); `week`/`month` điền `assigned`, `attended`, `signed` (theo ngày ký), `lost` theo người đang phụ trách, mốc 00:00 thứ Hai hoặc ngày 1 giờ Việt Nam. Mọi sale đều có dòng; quản lý và `id: null` (chưa phân công) chỉ hiện khi có số. `period` khác ba giá trị trên trả `400`, sale trả `403` |
 
 ### 3.9. Lịch xem và nhà (web admin, khách tự quản lý)
 
@@ -397,7 +397,9 @@ Token là `base64url({t: taskId, p: "ladder-email-approval", exp: unixSeconds}).
     "reason": "Khách chưa nghe máy 2 lần, nên gọi buổi chiều",
     "emailDraft": "Chào anh A, ..."
   },
-  "canSend": true
+  "canSend": true,
+  "retryPending": false,
+  "approvedText": null
 }
 ```
 
@@ -409,6 +411,7 @@ Token là `base64url({t: taskId, p: "ladder-email-approval", exp: unixSeconds}).
 | `propertyName` | Căn của buổi xem gần nhất, `null` nếu khách chưa đặt lịch |
 | `suggestion` | `action` là `CALL`, `SEND_EMAIL`, `OFFER_VIEWING` hoặc `WAIT`. `emailDraft` là `null` khi AI lỗi hoặc nháp bị guardrail bỏ |
 | `canSend` | `true` khi `state = OPEN`, `refusal = null` và action khác `WAIT`. `false` thì trang chỉ hiện gợi ý và nút "Bỏ qua" |
+| `retryPending`, `approvedText` | `true` kèm nội dung đã duyệt khi lần gửi trước chưa tới được n8n: trang hiện nội dung đó chỉ đọc với "Gửi lại" và "Bỏ qua". `SEND` lúc này luôn gửi `approvedText`, bỏ qua `text` trong body |
 
 Không trả số điện thoại, email của khách hay token việc.
 
@@ -417,7 +420,7 @@ Không trả số điện thoại, email của khách hay token việc.
 | Trường hợp | Trả về |
 |---|---|
 | `SEND` hợp lệ | Lưu nội dung sale đã sửa, tạo việc `LADDER_EMAIL` (khoá `LADDER_EMAIL:{taskId}`), ghi `LADDER_APPROVED`, gọi lối vào thứ hai của luồng 9 để gửi. Trả `{ok: true, decision: "SEND"}` |
-| `SKIP` | Không gửi gì, link hết hiệu lực. Trả `{ok: true, decision: "SKIP"}` |
+| `SKIP` | Không gửi gì, ghi `LADDER_SKIPPED` (không tính là hoạt động chăm sóc), link hết hiệu lực. Trả `{ok: true, decision: "SKIP"}` |
 | Bấm lại sau khi đã gửi hoặc đã bỏ qua, kể cả hai tab cùng lúc | `{ok: true, decision, already: true}`; không gửi thêm thư |
 | `text` rỗng sau khi bỏ khoảng trắng, hoặc dài quá 1500 ký tự (chỉ xét với `SEND`) | 400 |
 | Lead đã đóng, đã có việc nhắc mới hơn, khách chưa đồng ý nhận tin, khách không có email | 400 kèm lý do, cùng mã với `state`/`refusal` ở trên |
@@ -524,7 +527,7 @@ Backend tạo `feedback_work` cùng transaction nhận phản hồi; một dòng
 |---|---|---|
 | GET | `/api/feedback-work?filter=OPEN` | JWT; sale chỉ thấy việc khách đang phụ trách, quản lý thấy tất cả. OPEN/PENDING/IN_PROGRESS/TODAY/OVERDUE/COMPLETED/ALL; tối đa 200 dòng, hạn cũ trước |
 | GET | `/api/feedback-work/lead/{leadId}` | JWT chủ khách/quản lý; tất cả việc của khách, có lịch sử |
-| POST | `/api/feedback-work/{id}/result` | JWT chủ khách/quản lý; `{version,outcome,note,complete?,nextDueAt?,propertyId?,viewingTime?}` |
+| POST | `/api/feedback-work/{id}/result` | JWT chủ khách/quản lý; `{version,outcome,note,complete?,nextDueAt?,propertyId?,viewingTime?,lostReason?}`. `lostReason` chỉ đi với `NOT_BUYING`, một trong sáu `MANUAL_LOST_REASONS`, bỏ trống thì ghi `NOT_INTERESTED` |
 | GET | `/api/feedback-work/context/{feedbackId}` | `X-Webhook-Secret`; dữ liệu phẳng phục vụ AI L5, đúng buổi xem của phản hồi |
 | GET | `/api/feedback-work/alerts/due` | `X-Webhook-Secret`; mảng tối đa 200 `{workId,version,assigneeId,kind}` |
 | POST | `/api/feedback-work/alerts/start` | `X-Webhook-Secret`; body một item từ due. Kiểm tra lại hạn, chủ khách, phiên bản, khóa lead/việc; trả `{allowed:false}` hoặc `{allowed:true,alertId,token,kind,leadId,assigneeId?,title,message,actions}` |
@@ -561,7 +564,7 @@ Các endpoint bổ sung phục vụ quyền nhận thư L9, việc đổi giờ,
 | POST | `/api/delivery-actions/review/{id}/resolve` | Quản lý (JWT) | `{resolution, receipt?, note}`; đối soát thủ công trước khi thử lại hay rollback |
 | GET | `/api/followups/review` | Quản lý (JWT) | Danh sách tác vụ `followup_tasks` ở trạng thái `REVIEW` (kèm biên nhận và thông tin đối soát) |
 | POST | `/api/followups/review/{id}/resolve` | Quản lý (JWT) | `{resolution: 'delivered' \| 'not-delivered', note?}`; đối soát tác vụ L2/L9 |
-| POST | `/api/reports/funnel-metrics` | Secret | `{periodStart, periodEnd}`; trả chỉ số L4 `version: 2` tách sản lượng trong kỳ (`activity`), tỷ lệ chuyển đổi cùng nhóm 7 ngày (`cohort`: `READY`/`NO_DATA`/`INCOMPLETE_WINDOW`) và 3 mốc hợp đồng (lập, ký, xác nhận thực thu cọc theo `deposit_received_at`) |
+| POST | `/api/reports/funnel-metrics` | Secret | `{periodStart, periodEnd}`; trả chỉ số L4 `version: 2` tách sản lượng trong kỳ (`activity`), tỷ lệ chuyển đổi cùng nhóm 7 ngày (`cohort`: `READY`/`NO_DATA`/`INCOMPLETE_WINDOW`) và 3 mốc hợp đồng (lập, ký theo `signed_at` kể cả đã huỷ, xác nhận thực thu cọc theo `deposit_received_at`). `viewedLeads` chỉ đếm buổi `ATTENDED`. L4 gọi hai lần: kỳ hiện tại lấy `activity`, tuần trước lấy `cohort` |
 
 Các event mới trên `lead_events`: `CARE_EMAIL_CONSENT_GRANTED`, `CARE_EMAIL_CONSENT_REVOKED`, `LADDER_BLOCKED`, `RESCHEDULE_TASK_RESOLVED`.
 

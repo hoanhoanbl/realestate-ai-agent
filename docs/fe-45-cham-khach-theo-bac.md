@@ -4,25 +4,25 @@ Nhánh làm việc: `codex/fe45-followup-ladder`, PR #98 kế thừa FE-44 / PR 
 
 ## Backend
 
-- REACH ngày 1/3/7 cho CONSULTING/NEW chưa liên hệ được; chỉ bậc cao nhất còn hợp lệ. Mốc giao lại/mở lại bắt đầu phiên mới. Hủy lịch rồi về CONSULTING chỉ cho các bậc chưa rơi vào thời gian CONFIRMED.
-- QUIET sau 7 ngày, STALE sau 14 ngày hoạt động cuối. Chỉ các sự kiện trong allow-list FE-43 đặt lại đồng hồ. Note, lần gọi và cập nhật việc chăm phản hồi tính là hoạt động; AI/log tự động không tính.
+- REACH ngày 1/3/7 cho CONSULTING/NEW (và VIEWED vừa đổi phiên phụ trách) chưa liên hệ được trong phiên; chỉ bậc cao nhất còn hợp lệ. Mốc giao lại/mở lại bắt đầu phiên mới. Hủy lịch rồi về CONSULTING chỉ cho các bậc chưa rơi vào thời gian CONFIRMED.
+- QUIET sau 7 ngày hoạt động cuối. STALE sau 14 ngày **và** đã có LADDER_REACH/LADDER_QUIET hoàn tất sau hoạt động cuối ít nhất 7 ngày; chưa có thì QUIET trước. Chỉ các sự kiện trong allow-list FE-43 đặt lại đồng hồ. Note, lần gọi và cập nhật việc chăm phản hồi tính là hoạt động; AI/log tự động không tính.
 - Không nhắc QUIET/đóng STALE khi có lịch mở, hợp đồng còn hiệu lực hoặc feedback_work chưa COMPLETED. Lead chưa liên hệ được chỉ vào QUIET nếu đã lỡ hẳn bậc 7; không nhận cả REACH và QUIET cùng lúc.
 - Claim khóa lead rồi task; đóng STALE và ghi sự kiện trong cùng transaction. Selector khôi phục việc đã đóng nhưng chưa báo; ACTION_DONE chỉ hoàn tất DB. ACTION_STARTED hết lease vào REVIEW vì chưa biết dịch vụ ngoài đã nhận hay chưa, không tự gửi lại.
 - Link HMAC dùng khóa riêng LADDER_LINK_SECRET (ngẫu nhiên >=32 byte, khác WEBHOOK_SECRET), purpose cố định và hạn 7 ngày. Preview chỉ SELECT, không transaction/FOR UPDATE, không trả email/điện thoại/token worker và không cache. Link cũ hết hiệu lực khi có bậc mới, lead đóng/cọc/ký hoặc đổi người/phiên nhận khách; token cũ ký bằng WEBHOOK_SECRET không còn được chấp nhận.
-- SEND lưu nội dung đã trim và một sự kiện LADDER_APPROVED, tạo riêng LADDER_EMAIL theo task cha. Hai confirm đồng thời không tạo hai thư. SKIP không tạo thư. WAIT, thiếu email hoặc consent đều chặn SEND ở backend; start kiểm lại trước gửi.
-- Webhook lỗi trả 502. Lần thử lại dùng đúng nội dung đã duyệt lần đầu, không âm thầm thay nội dung. Preview còn OPEN khi chờ retry dispatch; worker định kỳ còn khôi phục các thư đã được nhận nhưng chưa bắt đầu. Khi giao nhận không rõ thì REVIEW, cần đối chiếu nhà cung cấp rồi resolve.
+- SEND lưu nội dung đã trim và một sự kiện LADDER_APPROVED, tạo riêng LADDER_EMAIL theo task cha. Hai confirm đồng thời không tạo hai thư. SKIP không tạo thư, ghi LADDER_SKIPPED và không đặt lại đồng hồ im lặng. WAIT, thiếu email hoặc consent đều chặn SEND ở backend; start kiểm lại trước gửi.
+- Webhook lỗi trả 502. Lần thử lại dùng đúng nội dung đã duyệt lần đầu, không âm thầm thay nội dung. Preview còn OPEN khi chờ retry dispatch, kèm `retryPending: true` và `approvedText` để trang hiện chỉ đọc; worker định kỳ còn khôi phục các thư đã được nhận nhưng chưa bắt đầu. Khi giao nhận không rõ thì REVIEW, cần đối chiếu nhà cung cấp rồi resolve.
 - action-done giữ result.suggestion. L2 selector nguồn không còn chọn HOT_NUDGE/WARM_NUDGE/COLD_NURTURE và không nhận checkpoint L9; enum cũ vẫn giữ cho lịch sử. JSON L2 đã đồng bộ câu SQL chọn việc, giữ nguyên mọi node và connection khác; FE-46 tiếp tục gỡ các node Mautic không còn dùng.
 
 ## Luồng 9
 
-`n8n-workflows/luong-9-follow-up-bac.json` gồm 57 node (51 node xử lý/trigger/sub-node và 6 sticky note), import ở trạng thái tắt. Một workflow có hai lối vào:
+`n8n-workflows/luong-9-follow-up-bac.json` gồm 67 node (61 node xử lý/trigger/sub-node và 6 sticky note), import ở trạng thái tắt. Một workflow có hai lối vào:
 
 1. Chạy tay hoặc lịch `0 8-20 * * *`, timezone Asia/Ho_Chi_Minh: lấy việc, claim, context, AI + guardrail, lưu gợi ý, tạo link, start, báo sale/quản lý qua sub-workflow, action-done, complete. Đồng thời lấy các thư đã duyệt cần khôi phục.
 2. Webhook secret `ladder-email-approved`: claim LADDER_EMAIL, context nội dung đã duyệt, start kiểm lại consent/trạng thái, escape HTML, SMTP, action-done, complete.
 
-Guardrail cố ý thận trọng: nháp tự động chỉ giữ các câu chào/hỏi nhu cầu/hướng dẫn phản hồi theo mẫu an toàn; chặn số, URL, HTML, hứa giá/giảm giá và phát biểu thông tin chưa xác minh. Nháp bị bỏ vẫn có lời nhắc và sale có thể tự soạn trên FE-56. AI lỗi ghi FOLLOWUP_FAILED rồi dùng mẫu CALL không có nháp. Thư do sale duyệt là văn bản thuần, được escape khi render HTML.
+Guardrail cố ý thận trọng: nháp tự động chỉ ghép từ các câu chào/hỏi nhu cầu/hướng dẫn phản hồi liệt kê sẵn trong lời nhắc AI, nối bằng dấu chấm, hỏi hoặc phẩy, được kèm tên khách; chặn số, URL, HTML, hứa giá/giảm giá và phát biểu thông tin chưa xác minh. Nháp bị bỏ vẫn có lời nhắc và sale có thể tự soạn trên FE-56. AI lỗi ghi FOLLOWUP_FAILED rồi dùng mẫu CALL không có nháp. Thư do sale duyệt là văn bản thuần, được escape khi render HTML.
 
-HTTP, AI, email và báo nhân viên retry tối đa 3 lần. Khi bước gửi không rõ thành công, backend giữ REVIEW thay vì tự gửi lại. Nhánh lỗi ghi fail nếu đã có checkpoint rồi Stop and Error để Error workflow nhận lỗi; không kết thúc success im lặng.
+HTTP và AI retry tối đa 3 lần; gửi thư khách và báo nhân viên không tự retry. Khi bước gửi không rõ thành công, backend giữ REVIEW thay vì tự gửi lại. Lỗi của một khách được ghi fail nếu đã có checkpoint và gom lại, các khách khác vẫn chạy; cuối lượt Stop and Error một lần để Error workflow nhận lỗi, không kết thúc success im lặng.
 
 ## Kiểm thử
 

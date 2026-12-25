@@ -5,7 +5,7 @@ Ngày cập nhật: 21/11/2026. **Đã có PR #96; đang sửa theo review của
 ## Hành vi đã làm
 
 - Hai API JWT `POST /api/leads/:id/contacted` và `POST /api/leads/:id/contact-attempts`; chỉ người phụ trách hoặc quản lý được ghi liên hệ. Lead LOST/SIGNED bị từ chối, người khác được xem như trước.
-- Bấm đã liên hệ: giữ mốc đầu tiên và một event CONTACTED. Ghi lần gọi NO_ANSWER/BUSY/CALL_BACK/WRONG_NUMBER chỉ thêm CONTACT_ATTEMPTED. Actor lấy từ JWT, thời gian lấy tại server; cả hai thao tác đặt first_response_at khi trống.
+- Bấm đã liên hệ: mỗi **phiên phụ trách** (từ `assigned_at`) có một event CONTACTED; `contacted_at` giữ mốc đầu tiên làm lịch sử. API trả thêm `sessionContactedAt`: mốc của phiên hiện tại, `null` khi khách vừa chuyển sale hoặc mở lại. Màn hình, bậc nhắc L9 và báo cáo đều dùng mốc theo phiên. Ghi lần gọi NO_ANSWER/BUSY/CALL_BACK/WRONG_NUMBER chỉ thêm CONTACT_ATTEMPTED. Actor lấy từ JWT, thời gian lấy tại server; cả hai thao tác đặt first_response_at khi trống.
 - Khoá lead FOR UPDATE và lưu lead/event cùng transaction. Hai yêu cầu đồng thời chỉ tạo một CONTACTED.
 - Theo review Hoàng: ghi liên hệ/lần gọi phát hook lead-changed sau commit (`contacted`/`contact_attempted`). Rollback không phát hook; bấm lại đã liên hệ không thay đổi gì thì không phát trùng.
 - Điểm danh Có đến trong LeadsService.markAttended (được ViewingsService gọi): đọc lại lead/lịch có khoá, kiểm điều kiện, đặt ATTENDED/VIEWED, mốc liên hệ và nhật ký trong một transaction. Không đến không đánh dấu liên hệ. Giữ quyền điểm danh hiện có; first response vẫn theo người phụ trách/quản lý như trước.

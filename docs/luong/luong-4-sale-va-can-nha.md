@@ -82,7 +82,7 @@ Nguồn đồng bộ phần JSON/email: `scripts/sync-report-breakdowns.cjs` và
 
 ## 4. Ý nghĩa các con số cần giữ nguyên
 
-- `assignedLeads`: khách duy nhất đã giao cho từng người trong kỳ; một khách chuyển người có thể ở hai dòng. Lịch sử lấy từ event FE-33 `LEAD_ASSIGNED` / `LEAD_REASSIGNED` và mốc giao hiện tại. Không cộng các dòng để suy ra số khách mới toàn công ty.
+- `assignedLeads`: khách duy nhất đã giao cho từng người trong kỳ; một khách chuyển người có thể ở hai dòng. Lịch sử lấy từ event `LEAD_ASSIGNED` / `LEAD_REASSIGNED` / `LEAD_REOPENED`; mốc giao hiện tại (`assigned_at`) chỉ thêm khi không có event cùng người trong vòng 5 giây, vì hai mốc ghi bằng hai đồng hồ. Không cộng các dòng để suy ra số khách mới toàn công ty.
 - `activeLeads` / `overdueUnanswered`: ảnh chụp **lúc tạo báo cáo (`asOf`)**, không phải số tại cuối kỳ quá khứ; gồm CONSULTING/NEW/CONFIRMED/VIEWED/DEPOSIT. Quá hạn dùng `responseDueAt <= asOf` và chưa `firstResponseAt`.
 - `respondedOnTime`: **chỉ phiên giao hiện tại bắt đầu trong kỳ** và phản hồi trước/bằng deadline FE-33. Phiên cũ đã chuyển không còn mốc firstResponse trong lead nên không đoán lại từ ghi chú. Không dùng chỉ số này để tính tỉ lệ trên mọi lần giao lịch sử.
 - `viewedLeads`: khách duy nhất theo sale, buổi ATTENDED có giờ hẹn trong kỳ. `depositLeads` / `signedLeads`: khách duy nhất có hợp đồng tạo/ký trong kỳ. Người phụ trách được tra ở thời điểm giờ xem/tạo/ký từ timeline; thiếu lịch sử thì vào dòng chưa xác định, không gán ngược cho sale hiện tại.

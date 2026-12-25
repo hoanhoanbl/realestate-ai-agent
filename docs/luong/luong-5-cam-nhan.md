@@ -15,7 +15,7 @@ Khách, web `/cam-nhan/[token]`, backend, PostgreSQL, n8n L5, Gemini, sale đang
 ## 3. Từng bước
 
 1. Khách nộp form. Backend khóa lead và phản hồi; lưu phản hồi, FEEDBACK_RECEIVED và công việc trong cùng transaction. Gửi trùng cùng link trả 409.
-2. Backend gọi webhook `feedback-submitted` bất đồng bộ sau commit.
+2. Backend gọi webhook `feedback-submitted` bất đồng bộ sau commit. n8n không nhận thì sự kiện giữ `PENDING` và được phát lại, giãn dần tới 30 phút một lần, không giới hạn số lần. Chỉ chuyển `REVIEW` khi đã có thư đang gửi dở mà chưa rõ kết quả. Sự kiện `REVIEW` cũ chưa từng tới n8n (không có `delivery_actions`) tự về `PENDING`.
 3. `Cấu hình` -> `Chuẩn hoá` -> `Lấy cảm nhận`: HTTP gọi context backend thay SQL nối buổi xem mới nhất. `Có cảm nhận?` kiểm tra dữ liệu.
 4. `Chuẩn bị` escape HTML -> `Basic LLM Chain`/Gemini và parser -> `Kiểm tra AI`. Prompt coi góp ý khách là dữ liệu, không làm theo chỉ dẫn trong góp ý. AI lỗi/thiếu dùng mẫu dự phòng; guard không cho 4–5 sao mang cảm xúc NEGATIVE hoặc 1–2 sao mang POSITIVE.
 5. Backend lưu kết quả AI và ghi FEEDBACK_ANALYZED trong cùng giao dịch. Gọi lại cùng phản hồi chỉ cập nhật kết quả.

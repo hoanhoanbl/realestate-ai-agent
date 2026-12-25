@@ -1,6 +1,6 @@
 # Luồng 4: Báo cáo kinh doanh hằng tuần (AI Agent có công cụ)
 
-File: `n8n-workflows/luong-4-bao-cao.json` (19 node, không tính ghi chú; id `luong4Realestat0`).
+File: `n8n-workflows/luong-4-bao-cao.json` (20 node, không tính ghi chú; id `luong4Realestat0`).
 Kích hoạt: **Schedule** thứ Hai 8:00 (cron `0 8 * * 1`), nút **Chạy tay** trong n8n, hoặc quản lý bấm **Tạo báo cáo ngay** trên web (webhook `POST /webhook/report-requested`, có header `X-Webhook-Secret`).
 
 Khung chung của các tài liệu luồng: [README.md](README.md).
@@ -14,8 +14,8 @@ Quản lý văn phòng không có số liệu: không biết tuần này có bao
 Mỗi sáng thứ Hai, luồng này tự làm giúp:
 
 1. Đếm số liệu 7 ngày vừa qua và 7 ngày trước đó từ database.
-2. Tính **phễu chuyển đổi** (khách mới → chốt lịch → đã xem → đặt cọc → ký) và so sánh hai tuần.
-3. Phát hiện **điểm bất thường** bằng quy tắc cố định (khách mới giảm mạnh, có hợp đồng cọc mà không ai ký, duyệt lịch quá chậm...).
+2. Tính **phễu chuyển đổi** (khách mới → chốt lịch → đã xem → đặt cọc → ký) trên nhóm khách mới của tuần trước, và so sánh số lượng hai tuần.
+3. Phát hiện **điểm bất thường** bằng quy tắc cố định (khách mới giảm mạnh, có hợp đồng cọc mà không ai ký, đã ký mà chưa xác nhận thu cọc...).
 4. Một **AI Agent** đọc số liệu và tự **tra cứu thêm** trong database (ví dụ căn nào được đặt xem nhiều nhất, vì sao mất khách) để viết nhận định và đề xuất cho tuần tới.
 5. Lưu báo cáo, gửi email cho quản lý, có điểm bất thường thì gửi thêm email cảnh báo.
 
@@ -78,8 +78,10 @@ Workflow chia thành bốn nhóm bằng ghi chú: **1. Kích hoạt và lấy s�
 | 1 | Thứ Hai 8h / Chạy tay / Quản lý bấm tạo ngay | Ba cách khởi động, cùng dẫn vào một đường |
 | 2 | Cấu hình | Địa chỉ backend, web, email quản lý |
 | 3 | Kỳ báo cáo (Code) | Từ 00:00 bảy ngày trước đến 00:00 hôm nay, giờ Việt Nam |
-| 4–5 | Số liệu tuần này / tuần trước (Postgres) | Đếm khách, trạng thái, hợp đồng, cảm nhận, thời gian duyệt và số lead quá hạn không xử lý (`expired`). Bổ sung thống kê cơ cấu nguồn khách (`sources_breakdown`) và các chiến dịch nuôi dưỡng (`campaign_warm`, `campaign_cold`, `hot_followup`) (FE-23). |
-| 6 | Tính phễu và cảnh báo (Code) | Tỉ lệ chuyển đổi, chênh lệch, cơ cấu nguồn khách (`sources`), số liệu chiến dịch nuôi dưỡng (`campaigns`), **quy tắc cảnh báo cố định** (gồm cảnh báo nguồn marketing sụt giảm > 50%) |
+| 4–5 | Số liệu tuần này / tuần trước (Postgres) | Đếm khách, buổi xem có đến, hợp đồng (ký theo `signed_at`; huỷ sau ký theo `cancelled_at`, kèm hoàn tiền), cảm nhận và số lead quá hạn không xử lý (`expired`). Bổ sung thống kê cơ cấu nguồn khách (`sources_breakdown`) (FE-23). |
+| 5b | Phễu và hợp đồng chuẩn (HTTP) | `POST /api/reports/funnel-metrics` với kỳ hiện tại, lấy sản lượng `activity` |
+| 5c | Phễu nhóm khách tuần trước (HTTP) | Cùng API với `prevStart` đến `start`, lấy tỷ lệ `cohort`. Khách tuần này chưa đủ 7 ngày nên không dùng để tính tỷ lệ |
+| 6 | Tính phễu và cảnh báo (Code) | Tỉ lệ chuyển đổi, chênh lệch, cơ cấu nguồn khách (`sources`), kỳ của nhóm khách (`cohort.period`), **quy tắc cảnh báo cố định** (gồm cảnh báo nguồn marketing sụt giảm > 50%) |
 | 7 | AI Agent phân tích | Gemini + công cụ tra cứu + bộ phân tích đầu ra có cấu trúc. Tối đa 6 vòng suy luận |
 | 8 | Kiểm tra AI (Code) | **Guardrail**: AI thiếu hoặc lỗi thì dựng báo cáo tối thiểu từ số liệu, báo cáo vẫn được gửi |
 | 9 | Lưu báo cáo | Backend lưu vào bảng `weekly_reports` |
@@ -106,7 +108,7 @@ Workflow chia thành bốn nhóm bằng ghi chú: **1. Kích hoạt và lấy s�
 | Workflow id | `luong4Realestat0` |
 | Credential | Header Auth `iYLrhsH8b8dDkZ0n` (webhook `report-requested` và lưu báo cáo), Postgres chỉ đọc `pgReadonly00001` (user `n8n_readonly`), Gemini `wU5LeG7gXaoUdMXQ`, SMTP `hfJ9bBGUGsjH8qDP` |
 | Biến `.env` | `N8N_READONLY_DB_PASSWORD` (mật khẩu user chỉ đọc), `PUBLIC_WEB_URL`, `WEBHOOK_SECRET` |
-| Việc làm tay | Chạy `backend/sql/readonly-role.sql` một lần để tạo user chỉ đọc; bảng `weekly_reports` tự tạo khi backend khởi động |
+| Việc làm tay | Chạy `backend/sql/readonly-role.sql` để tạo user chỉ đọc. **Chạy lại trước khi import bản này**: luồng đọc thêm `contracts.cancelled_at, settlement, refund_amount`, thiếu quyền thì hai node số liệu lỗi; bảng `weekly_reports` tự tạo khi backend khởi động |
 | Cấu hình trong node `Cấu hình` | `backendUrl`, `webUrl`, `managerEmail` (đang ghi sẵn trong node, kiểm tra trước khi dùng thật) |
 | Error workflow | Chọn `errorWfRealestat` trong Settings |
 

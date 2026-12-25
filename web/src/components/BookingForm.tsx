@@ -8,10 +8,10 @@ import {
   createViewing,
   formatVnd,
   getViewingSlots,
-  type Lead,
   type Property,
   type ViewingSlots,
 } from "@/lib/api";
+import { normalizePhoneInput } from "@/lib/customer";
 import { dayLabel, formatDate, formatTime } from "@/lib/time";
 
 interface FormState {
@@ -45,7 +45,7 @@ function validate(form: FormState): string | null {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
     return "Email không đúng định dạng.";
   }
-  if (!/^[0-9+\s.-]{8,15}$/.test(form.phone.trim())) {
+  if (!normalizePhoneInput(form.phone.trim())) {
     return "Số điện thoại không hợp lệ (8 đến 15 chữ số).";
   }
   const budget = Number(form.budget);
@@ -67,7 +67,7 @@ export default function BookingForm({ property }: { property: Property }) {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<Lead | null>(null);
+  const [created, setCreated] = useState<{ id: number; name: string; phone: string } | null>(null);
   // Ô bẫy bot: ẩn với người dùng, bot tự điền thì backend từ chối
   const [website, setWebsite] = useState("");
 
@@ -129,7 +129,8 @@ export default function BookingForm({ property }: { property: Property }) {
         careEmailConsent: form.careEmailConsent,
         website: website || undefined,
       });
-      setCreated(result.lead);
+      // Máy chủ chỉ trả mã; phần còn lại là điều khách vừa gõ
+      setCreated({ id: result.lead.id, name: form.name.trim(), phone: form.phone.trim() });
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Gửi yêu cầu thất bại.");
       // Khung vừa bị đặt hoặc giờ không còn hợp lệ: tải lại để khách chọn khung khác
@@ -144,8 +145,10 @@ export default function BookingForm({ property }: { property: Property }) {
       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6">
         <h2 className="text-xl font-bold text-emerald-800">Đã nhận yêu cầu xem nhà</h2>
         <p className="mt-3 text-emerald-900">
-          Cảm ơn <b>{created.name}</b>. Chúng tôi sẽ gửi email tới <b>{created.email}</b> và
-          nhân viên sẽ liên hệ xác nhận lịch xem <b>{property.name}</b>.
+          Cảm ơn <b>{created.name}</b>. Nhân viên sẽ liên hệ số <b>{created.phone}</b> để xác nhận lịch xem <b>{property.name}</b>.
+        </p>
+        <p className="mt-1 text-sm text-emerald-800">
+          Chúng tôi cũng gửi email về yêu cầu này. Nếu số điện thoại đã từng đăng ký, email đi tới địa chỉ đã đăng ký trước đó.
         </p>
         <p className="mt-1 text-sm text-emerald-800">Mã yêu cầu: #{created.id}</p>
         <div className="mt-5 flex flex-wrap gap-3">

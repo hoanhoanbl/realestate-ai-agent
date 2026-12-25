@@ -34,4 +34,34 @@ END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_contracts_active_lead ON contracts (lead_id)
   WHERE status IN ('DRAFTING', 'PENDING_APPROVAL', 'SENT', 'SIGNED');
 
+-- Số điện thoại viết 84905…, 0084905…, +84 0905… là cùng một số với 0905… (cùng quy tắc với
+-- backend/src/leads/intake-rules.ts). Chỉ ghi lại khi kết quả không trùng khách khác; không gộp, không xoá khách.
+CREATE OR REPLACE FUNCTION pg_temp.ra_soat_sdt(raw text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT regexp_replace(regexp_replace(raw, '[[:space:].()\-]', '', 'g'), '^(?:\+84|0084|84(?=0?[1-9][0-9]{8,9}$))0?', '0')
+$$;
+
+UPDATE leads l
+SET phone_normalized = pg_temp.ra_soat_sdt(COALESCE(l.phone_normalized, l.phone))
+WHERE pg_temp.ra_soat_sdt(COALESCE(l.phone_normalized, l.phone)) IS DISTINCT FROM l.phone_normalized
+  AND pg_temp.ra_soat_sdt(COALESCE(l.phone_normalized, l.phone)) ~ '^[0-9]{8,15}$'
+  AND NOT EXISTS (
+    SELECT 1 FROM leads o
+    WHERE o.id <> l.id
+      AND pg_temp.ra_soat_sdt(COALESCE(o.phone_normalized, o.phone)) = pg_temp.ra_soat_sdt(COALESCE(l.phone_normalized, l.phone))
+  );
+
+-- Các khách cùng một số nhưng chưa ghi lại được, cần xem và xử lý tay (không có dòng nào là tốt):
+SELECT pg_temp.ra_soat_sdt(COALESCE(phone_normalized, phone)) AS so_trung, array_agg(id ORDER BY id) AS ma_khach
+FROM leads
+GROUP BY 1
+HAVING count(*) > 1 AND bool_or(phone_normalized IS DISTINCT FROM pg_temp.ra_soat_sdt(COALESCE(phone_normalized, phone)));
+
+-- Luồng 6 chỉ cho xem lịch của khách đã gắn với đúng cuộc chat, nên tài khoản chỉ đọc cần ba cột này
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'n8n_readonly') AND to_regclass('public.chat_logs') IS NOT NULL THEN
+    GRANT SELECT (channel, chat_id, lead_id) ON chat_logs TO n8n_readonly;
+  END IF;
+END $$;
+
 COMMIT;

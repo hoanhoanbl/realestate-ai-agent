@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -14,6 +15,8 @@ import {
 import { LeadsService } from './leads.service';
 import { LeadIntakeService } from './lead-intake.service';
 import { AssignLeadDto, CreateLeadDto, IntakeLeadDto, LeadNoteDto } from './dto/create-lead.dto';
+import { ReopenLeadDto, UpdateLeadDto } from './dto/update-lead.dto';
+import { normalizePhone } from './intake-rules';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { Lead } from './entities/lead.entity';
@@ -56,7 +59,19 @@ export class LeadsController {
         this.logger.error(`Không gắn được chat vào lead ${result.lead.id}: ${err.message}`),
       );
     }
-    return result;
+    // Khách chat gõ số nào cũng được, và AI đọc được kết quả này: chỉ trả lại điều khách vừa viết cùng mã hồ sơ và
+    // người phụ trách để báo sale. Không trả tên, email, điểm hay tiến độ của hồ sơ đã có.
+    return {
+      lead: {
+        id: result.lead.id,
+        name: dto.name,
+        phone: normalizePhone(dto.phone),
+        needs: dto.needs ?? null,
+        assignedUserId: result.lead.assignedUserId,
+      },
+      created: result.created,
+      reopened: result.reopened,
+    };
   }
 
   // Đặt trước :id để không bị ParseIntPipe coi "lookup" là id.
@@ -71,6 +86,18 @@ export class LeadsController {
   @Roles('MANAGER')
   reassign(@Param('id', ParseIntPipe) id: number, @Body() dto: AssignLeadDto, @Req() req: { user: AuthUser }) {
     return this.intake.reassign(id, dto, req.user);
+  }
+
+  @Patch(':id')
+  @UseGuards(JwtAuthGuard)
+  updateInfo(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateLeadDto, @Req() req: { user: AuthUser }) {
+    return this.intake.updateInfo(id, dto, req.user);
+  }
+
+  @Post(':id/reopen')
+  @UseGuards(JwtAuthGuard)
+  reopen(@Param('id', ParseIntPipe) id: number, @Body() dto: ReopenLeadDto, @Req() req: { user: AuthUser }) {
+    return this.intake.reopen(id, dto, req.user);
   }
 
   @Post(':id/notes')

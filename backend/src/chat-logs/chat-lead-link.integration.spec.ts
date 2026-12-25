@@ -146,12 +146,17 @@ integration('FE-36: gắn lịch sử chat Telegram vào lead (PostgreSQL thật
   it('body của công cụ n8n: tạo lead không consent, gắn chat; số trùng khác định dạng dùng lại lead và không đổi chủ', async () => {
     await log('555', 'cho mình xin tư vấn');
     const first = await intakeWith(toolBody('0901 234 567')).expect(201);
-    expect(first.body).toMatchObject({ created: true, lead: { source: 'telegram', consentMarketing: false, status: 'CONSULTING' } });
+    expect(first.body).toMatchObject({ created: true, reopened: false });
+    expect(await db.getRepository(Lead).findOneBy({ id: first.body.lead.id })).toMatchObject({
+      name: 'Bình', source: 'telegram', consentMarketing: false, status: 'CONSULTING',
+    });
     expect(await leadIdsOf('555')).toEqual([first.body.lead.id]);
     const again = await intakeWith({ ...toolBody('+84 901-234-567', 'căn 2PN'), name: 'Tên khác' }).expect(201);
     expect(again.body.created).toBe(false);
     expect(again.body.lead.id).toBe(first.body.lead.id);
-    expect(again.body.lead.name).toBe('Bình');
+    // Trả lại đúng tên khách vừa gõ, không trả tên đang lưu; hồ sơ giữ nguyên tên cũ
+    expect(again.body.lead.name).toBe('Tên khác');
+    expect((await db.getRepository(Lead).findOneByOrFail({ id: first.body.lead.id })).name).toBe('Bình');
     expect(again.body.lead.assignedUserId).toBe(first.body.lead.assignedUserId);
     expect(await db.query('SELECT count(*)::int AS n FROM leads')).toEqual([{ n: 1 }]);
   });

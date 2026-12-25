@@ -223,7 +223,8 @@ export const EVENT_LABELS: Record<string, string> = {
   LEAD_CREATED: "Tiếp nhận khách",
   LEAD_ASSIGNED: "Gán người phụ trách",
   LEAD_REASSIGNED: "Chuyển người phụ trách",
-  LEAD_REOPENED: "Khách quay lại",
+  LEAD_REOPENED: "Mở lại khách",
+  LEAD_UPDATED: "Sửa thông tin khách",
   NOTE_ADDED: "Ghi chú",
   RESPONSE_OVERDUE: "Quá hạn phản hồi",
   AI_SCORED: "AI chấm điểm",
@@ -296,9 +297,10 @@ export interface CreateViewingInput {
   website?: string;
 }
 
+// Đường công khai: chỉ trả mã, không trả thông tin khách
 export interface CreateViewingResult {
-  viewing: Viewing;
-  lead: Lead;
+  viewing: Pick<Viewing, "id" | "viewingTime">;
+  lead: Pick<Lead, "id">;
 }
 
 export interface Stats {
@@ -757,6 +759,23 @@ export function createLead(input: CreateLeadInput): Promise<IntakeResult> {
 
 export function reassignLead(id: number, assignedUserId: number, note?: string): Promise<Lead> {
   return request(`/leads/${id}/assignee`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignedUserId, note }) });
+}
+
+// Chỉ gửi ô đã đổi. Số điện thoại: chỉ quản lý.
+export interface UpdateLeadInput {
+  name?: string;
+  phone?: string;
+  email?: string | null;
+  budget?: number | null;
+  needs?: string | null;
+}
+
+export function updateLeadInfo(id: number, input: UpdateLeadInput): Promise<Lead> {
+  return request(`/leads/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+}
+
+export function reopenLead(id: number, input: { note?: string; assignedUserId?: number }): Promise<Lead> {
+  return request(`/leads/${id}/reopen`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
 }
 
 export function addLeadNote(id: number, note: string): Promise<LeadEvent> {

@@ -111,7 +111,7 @@ export class ViewingsService {
     assertCustomerSlot(viewingDate);
 
     // Kiểm tra trùng và ghi trong cùng một transaction, khoá theo căn để hai yêu cầu cùng lúc không lọt cả hai
-    const { savedLead, savedViewing } = await this.viewingRepository.manager.transaction(async (em) => {
+    const { savedLead, savedViewing, emailAdded } = await this.viewingRepository.manager.transaction(async (em) => {
       await lockProperty(em, propertyId);
       // Đọc lại trong khoá: hợp đồng cọc có thể vừa chuyển căn sang RESERVED
       const current = await em.findOne(Property, { where: { id: propertyId } });
@@ -121,7 +121,7 @@ export class ViewingsService {
       await assertNoBookingConflict(em, propertyId, viewingDate);
 
       const isTelegramBot = (source || '').trim().toLowerCase() === 'telegram';
-      const { lead: savedLead } = await this.intake.receive(em, {
+      const { lead: savedLead, emailAdded } = await this.intake.receive(em, {
         name, email, phone, budget, needs, source: source || 'direct',
         interestedPropertyIds: [propertyId],
       }, {
@@ -140,11 +140,14 @@ export class ViewingsService {
           manageToken: crypto.randomBytes(16).toString('hex'),
         }),
       );
-      return { savedLead, savedViewing };
+      return { savedLead, savedViewing, emailAdded };
     });
 
+    // Thư xác nhận đi tới email vừa gõ, mà hồ sơ cũ chưa có email để đối chiếu: chỉ dùng tên, nhu cầu, ngân sách người
+    // đặt vừa gõ, không gửi thông tin đã lưu của chủ số điện thoại.
+    const mailLead = emailAdded ? { ...savedLead, name, needs: needs ?? null, budget } : savedLead;
     // Call n8n webhook asynchronously so lead/viewing saving isn't blocked by n8n failure
-    this.triggerN8nWebhook(savedLead, propertyId, normalizedViewingTime, savedViewing.manageToken, savedViewing.id).catch((err) => {
+    this.triggerN8nWebhook(mailLead, propertyId, normalizedViewingTime, savedViewing.manageToken, savedViewing.id).catch((err) => {
       this.logger.error(`Error triggering n8n webhook: ${err.message}`);
     });
 

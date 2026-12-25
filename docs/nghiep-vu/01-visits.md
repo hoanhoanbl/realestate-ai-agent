@@ -106,7 +106,7 @@ Backend kiểm tra theo thứ tự dưới đây, trong một transaction có kh
 | Đặt trước ít nhất 3 giờ làm việc (khách, bot) | "Cần đặt trước ít nhất 3 giờ làm việc. Khung sớm nhất còn đặt được: …" |
 | Không quá 14 ngày tới (khách, bot) | "Chỉ nhận đặt lịch trong vòng 14 ngày tới" |
 | Không có lịch đang chờ nào của căn đó cách giờ chọn dưới 60 phút. "Đang chờ" = buổi xem "Chờ xem" của lead "Mới" hoặc "Đã chốt lịch" | "Khung giờ này đã có khách hẹn xem căn này (lúc …). Vui lòng chọn giờ cách ít nhất 60 phút." |
-| Khách (cùng số điện thoại) chưa có buổi xem nào đang mở, và không đang làm hợp đồng cọc | "Bạn đang có lịch xem lúc …. Nếu cần đổi giờ, hãy dùng link trong email xác nhận hoặc liên hệ nhân viên." hoặc "Bạn đang làm hợp đồng đặt cọc với chúng tôi. Vui lòng liên hệ nhân viên để đặt thêm lịch xem." |
+| Khách (cùng số điện thoại) chưa có buổi xem nào đang mở, và không đang làm hợp đồng cọc | "Số điện thoại này đang có lịch hoặc hồ sơ đang xử lý; nhân viên sẽ liên hệ với anh/chị." Cùng một câu cho mọi trường hợp, vì ai cũng gõ được số của người khác |
 
 Giờ sai quy tắc trả mã 400; trùng lịch và khách đã có lịch trả 409; giới hạn đặt lịch trả 429. Trợ lý AI nhận lý do từ backend và nói lại cho khách.
 
@@ -131,10 +131,9 @@ Mỗi khách có **tối đa một buổi xem đang mở**; buổi đã xem, kh�
 | "Đang tư vấn" | Được. Buổi xem mới gắn vào lead này, lead sang "Mới" |
 | "Đã xem nhà" | Được. Lead về "Mới" (buổi cũ vẫn "Khách đã đến") |
 | "Không mua" | Được. Mở lại lead, xoá lý do đóng, buổi xem mới |
-| "Mới", "Đã chốt lịch" | 409, báo giờ của buổi đang có |
-| "Đang làm hợp đồng cọc", "Đã ký hợp đồng cọc" | 409, báo liên hệ nhân viên |
+| "Mới", "Đã chốt lịch", "Đang làm hợp đồng cọc", "Đã ký hợp đồng cọc" | 409, một câu chung, không nêu giờ hay hợp đồng |
 
-Giữ nguyên người phụ trách, nguồn, tên và đồng ý nhận tin của lead cũ; email, ngân sách, nhu cầu còn thiếu thì lấy từ form.
+Giữ người phụ trách nếu còn nhận khách, không thì chia lần lượt ([00-tiep-nhan.md](00-tiep-nhan.md) mục 4); hạn phản hồi 2 giờ làm việc luôn tính lại. Giữ nguyên nguồn, tên và đồng ý nhận tin của lead cũ; email, ngân sách, nhu cầu còn thiếu thì lấy từ form.
 
 ### 1.6. Chống trùng lịch theo sale **[Đang chạy]**
 

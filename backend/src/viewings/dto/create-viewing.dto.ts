@@ -22,7 +22,8 @@ export class CreateViewingDto {
   email: string;
 
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @Matches(/^[0-9+\s.-]{8,15}$/, { message: 'phone không hợp lệ (8 đến 15 ký tự số)' })
+  // Chỉ lọc ký tự lạ; số chữ số do normalizePhone kiểm (cho phép cách viết "+84 0905 123 456")
+  @Matches(/^[0-9+\s.()-]{8,25}$/, { message: 'phone không hợp lệ (8 đến 15 chữ số)' })
   phone: string;
 
   @IsInt()

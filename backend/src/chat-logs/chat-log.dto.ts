@@ -12,3 +12,7 @@ export class CreateChatLogDto {
   @IsOptional() @IsBoolean() staffNotified?: boolean;
   @IsOptional() @IsString() @MaxLength(40) executionId?: string;
 }
+
+export class ChatOwnerQueryDto {
+  @IsString() @MinLength(1) @MaxLength(40) chatId: string;
+}

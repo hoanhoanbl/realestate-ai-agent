@@ -19,6 +19,7 @@ import { Lead } from '../leads/entities/lead.entity';
 import { Viewing } from '../viewings/entities/viewing.entity';
 import { Property } from '../properties/entities/property.entity';
 import { LeadsService } from '../leads/leads.service';
+import { assertLeadAccess, canAccessLead, ownerScope } from '../leads/lead-access';
 import { lockProperty } from '../viewings/booking-rules';
 import { N8nService } from '../n8n/n8n.service';
 import { ArchiveMode, ContractArchiveService } from './archive/contract-archive.service';
@@ -55,18 +56,29 @@ export class ContractsService {
     return contract;
   }
 
-  // 409 nếu căn đã có hợp đồng còn hiệu lực, nêu rõ hợp đồng và khách để nhân viên biết
-  private async assertNoActiveContract(em: EntityManager, propertyId: number): Promise<void> {
-    const rows: { id: number; status: string; name: string }[] = await em.query(
-      `SELECT c.id, c.status, l.name
+  // Sale chỉ xem và xử lý hợp đồng của khách mình phụ trách
+  private async assertLeadOwner(leadId: number, user: AuthUser): Promise<void> {
+    if (ownerScope(user) !== null) await this.leadsService.findOneFor(leadId, user);
+  }
+
+  async assertAccess(id: number, user: AuthUser): Promise<void> {
+    const contract = await this.findOneOrFail(id);
+    await this.assertLeadOwner(contract.leadId, user);
+  }
+
+  // 409 nếu căn đã có hợp đồng còn hiệu lực. Tên khách chỉ nêu cho quản lý và sale phụ trách khách đó
+  private async assertNoActiveContract(em: EntityManager, propertyId: number, user: AuthUser): Promise<void> {
+    const rows: { id: number; status: string; name: string; owner: number | null }[] = await em.query(
+      `SELECT c.id, c.status, l.name, l.assigned_user_id AS owner
          FROM contracts c JOIN leads l ON l.id = c.lead_id
         WHERE c.property_id = $1 AND c.status = ANY($2)
         LIMIT 1`,
       [propertyId, ACTIVE_CONTRACT_STATUSES],
     );
     if (rows.length > 0) {
+      const who = canAccessLead({ assignedUserId: rows[0].owner }, user) ? ` của khách ${rows[0].name}` : '';
       throw new ConflictException(
-        `Căn này đang có hợp đồng #${rows[0].id} (${rows[0].status}) của khách ${rows[0].name}, không lập thêm hợp đồng được`,
+        `Căn này đang có hợp đồng #${rows[0].id} (${rows[0].status})${who}, không lập thêm hợp đồng được`,
       );
     }
   }
@@ -93,7 +105,7 @@ export class ContractsService {
   // ---- Nhân viên tạo hợp đồng ----
 
   async create(dto: CreateContractDto, user: AuthUser): Promise<Contract> {
-    const lead = await this.leadsService.findOne(dto.leadId);
+    const lead = await this.leadsService.findOneFor(dto.leadId, user);
     if (lead.status !== 'VIEWED') {
       throw new BadRequestException('Chỉ tạo hợp đồng cho khách đã xem nhà (trạng thái VIEWED)');
     }
@@ -135,10 +147,11 @@ export class ContractsService {
         await lockProperty(em, property.id);
         // Serialize against feedback outcomes which may close the client or book another viewing.
         const currentLead = await em.findOne(Lead, { where: { id: lead.id }, lock: { mode: 'pessimistic_write' } });
+        if (currentLead) assertLeadAccess(currentLead, user);
         if (!currentLead || currentLead.status !== 'VIEWED') throw new ConflictException('Khách vừa thay đổi trạng thái, hãy tải lại trước khi lập hợp đồng');
         if (await em.getRepository(Viewing).existsBy({ leadId: lead.id, status: 'NEW' }))
           throw new ConflictException('Khách đang có lịch xem chờ xử lý');
-        await this.assertNoActiveContract(em, property.id);
+        await this.assertNoActiveContract(em, property.id, user);
         const current = await em.findOne(Property, { where: { id: property.id } });
         if (!current || current.status !== 'AVAILABLE') {
           throw new BadRequestException('Căn này đang ẩn hoặc không còn mở bán, không lập hợp đồng được');
@@ -184,8 +197,9 @@ export class ContractsService {
 
   // ---- Danh sách và chi tiết (admin) ----
 
-  findAll() {
-    return this.contractRepository
+  findAll(user: AuthUser) {
+    const scope = ownerScope(user);
+    const qb = this.contractRepository
       .createQueryBuilder('c')
       .innerJoin(Lead, 'l', 'l.id = c.lead_id')
       .innerJoin(Property, 'p', 'p.id = c.property_id')
@@ -199,13 +213,15 @@ export class ContractsService {
         'l.name AS "leadName"',
         'p.name AS "propertyName"',
       ])
-      .orderBy('c.id', 'DESC')
-      .getRawMany();
+      .orderBy('c.id', 'DESC');
+    if (scope !== null) qb.where('l.assigned_user_id = :scope', { scope });
+    return qb.getRawMany();
   }
 
-  async findDetail(id: number) {
+  async findDetail(id: number, user: AuthUser) {
     const contract = await this.findWithSecrets({ id });
     if (!contract) throw new NotFoundException(`Contract with id ${id} not found`);
+    await this.assertLeadOwner(contract.leadId, user);
     const lead = await this.leadRepository.findOne({ where: { id: contract.leadId } });
     const property = await this.propertyRepository.findOne({ where: { id: contract.propertyId } });
     // Không trả đường dẫn file lưu trữ: chỉ nhân viên cần mã băm, giờ lưu và kết quả kiểm
@@ -285,7 +301,7 @@ export class ContractsService {
       note: `Đã nhận tiền cọc ${Number(contract.depositAmount).toLocaleString('vi-VN')} đ của hợp đồng #${id} (bởi ${user.name})`,
     });
     // Trả cùng dạng với GET /contracts/:id (không lộ sign token)
-    return this.findDetail(id);
+    return this.findDetail(id, user);
   }
 
   // ---- Hợp đồng kẹt ở bước soạn (n8n tắt hoặc lỗi lúc nhân viên bấm tạo) ----
@@ -295,6 +311,7 @@ export class ContractsService {
   // thời điểm gọi làm trong một câu UPDATE nên hai người bấm cùng lúc chỉ một người gọi được.
   async retryDraft(id: number, user: AuthUser): Promise<{ ok: true }> {
     const contract = await this.findOneOrFail(id);
+    await this.assertLeadOwner(contract.leadId, user);
     if (contract.status !== 'DRAFTING') throw new BadRequestException('Chỉ soạn lại được hợp đồng đang ở bước soạn');
     const previous = contract.updatedAt;
     const touched: unknown[] = await this.contractRepository.query(
@@ -326,6 +343,7 @@ export class ContractsService {
   // saveDraft bị từ chối vì hợp đồng không còn ở trạng thái soạn.
   async cancelDraft(id: number, user: AuthUser): Promise<{ ok: true }> {
     const contract = await this.findOneOrFail(id);
+    await this.assertLeadOwner(contract.leadId, user);
     if (contract.status !== 'DRAFTING') throw new BadRequestException('Chỉ huỷ được hợp đồng đang ở bước soạn. Hợp đồng đã có bản nháp thì để quản lý từ chối');
     const reason = `Huỷ khi chưa soạn xong (bởi ${user.name})`;
     const changed: unknown[] = await this.contractRepository.query(

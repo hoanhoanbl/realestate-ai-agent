@@ -17,6 +17,7 @@ import { Viewing } from '../viewings/entities/viewing.entity';
 import { closeFeedbackWork } from '../feedback/feedback-work.lifecycle';
 import { formatVn } from '../viewings/viewing-time';
 import { assertNotMidVisit, assertSaleFree, findSaleConflict, lockSale } from '../viewings/booking-rules';
+import { canAccessLead } from './lead-access';
 import type { AuthUser } from '../auth/auth.types';
 import { AssignLeadDto, CreateLeadDto } from './dto/create-lead.dto';
 import {
@@ -62,7 +63,8 @@ export class LeadIntakeService {
       .orderBy('l.id', 'ASC');
   }
 
-  async lookup(phone: string) {
+  // Sale tra trúng khách của người khác: chỉ biết số đã có và ai phụ trách, không thấy tên hay tiến độ
+  async lookup(phone: string, actor: AuthUser) {
     const lead = await this.phoneQuery(
       this.leads.manager,
       normalizePhone(phone),
@@ -71,10 +73,12 @@ export class LeadIntakeService {
     const owner = lead.assignedUserId
       ? await this.leads.manager.findOneBy(User, { id: lead.assignedUserId })
       : null;
+    const canOpen = canAccessLead(lead, actor);
     return {
       id: lead.id,
-      name: lead.name,
-      status: lead.status,
+      canOpen,
+      name: canOpen ? lead.name : null,
+      status: canOpen ? lead.status : null,
       assignedUserId: lead.assignedUserId,
       assignedUserName: owner?.name ?? null,
     };
@@ -122,7 +126,7 @@ export class LeadIntakeService {
         ? await em.findOneBy(User, { id: existing.assignedUserId })
         : null;
       throw new ConflictException({
-        message: `Số này đã có: lead #${existing.id} ${existing.name}, đang do ${owner?.name ?? 'chưa có nhân viên'} phụ trách`,
+        message: `Số này đã có: lead #${existing.id}${canAccessLead(existing, options.actor) ? ` ${existing.name}` : ''}, đang do ${owner?.name ?? 'chưa có nhân viên'} phụ trách`,
         leadId: existing.id,
         assignedUserId: existing.assignedUserId,
       });

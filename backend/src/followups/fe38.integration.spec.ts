@@ -266,7 +266,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
     it('thống kê đếm khách theo nguồn và sale, không theo số buổi xem', async () => {
       await intake.create(input(1));
       await intake.create(input(2));
-      const stats = await new StatsService(db.getRepository(Lead)).getStats();
+      const stats = await new StatsService(db.getRepository(Lead)).getStats(manager);
       expect(stats.total).toBe(2);
       expect(stats.bySource).toEqual([{ source: 'hotline', count: 2 }]);
       expect(stats.byAssignee).toEqual([{ assignedUserId: sale.id, count: 2 }]);

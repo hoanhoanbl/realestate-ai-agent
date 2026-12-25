@@ -18,7 +18,7 @@ describe('FE-34: hợp đồng cọc dùng buổi xem đã đến gần nhất',
       createQueryBuilder: () => ({ where: () => ({ getCount: async () => 0 }) }),
       manager: { transaction: jest.fn().mockRejectedValue(new Error('dừng sau khi chọn căn')) },
     };
-    const leadsService = { findOne: jest.fn().mockResolvedValue({ id: 5, status: 'VIEWED' }) };
+    const leadsService = { findOneFor: jest.fn().mockResolvedValue({ id: 5, status: 'VIEWED' }) };
     const service = new ContractsService(
       contractRepo as any, {} as any, { findOne: findViewing } as any, { findOne: findProperty } as any,
       leadsService as any, {} as any, {} as any,
@@ -53,7 +53,7 @@ describe('Sale chọn căn khi lập hợp đồng (LH-22)', () => {
       createQueryBuilder: () => ({ where: () => ({ getCount: async () => 0 }) }),
       manager: { transaction: jest.fn().mockRejectedValue(new Error('dừng sau khi chọn căn')) },
     };
-    const leadsService = { findOne: jest.fn().mockResolvedValue({ id: 5, status: 'VIEWED' }) };
+    const leadsService = { findOneFor: jest.fn().mockResolvedValue({ id: 5, status: 'VIEWED' }) };
     const findProperty = jest.fn().mockResolvedValue({ id: 12, name: 'Nhà B', price: 3000000000, status: 'AVAILABLE' });
     const service = new ContractsService(
       contractRepo as any, {} as any, { findOne: findViewing } as any, { findOne: findProperty } as any,
@@ -151,7 +151,7 @@ describe('FE-48: giá thoả thuận', () => {
     // em giả cho transaction: đủ các lời gọi mà create() dùng
     const em: any = {
       query: jest.fn().mockResolvedValue([]),
-      findOne: jest.fn(async (entity: any) => (entity?.name === 'Lead' ? { id: 5, status: 'VIEWED' } : property)),
+      findOne: jest.fn(async (entity: any) => (entity?.name === 'Lead' ? { id: 5, status: 'VIEWED', assignedUserId: sale.id } : property)),
       getRepository: () => ({ existsBy: jest.fn().mockResolvedValue(false) }),
       create: jest.fn((_entity: any, data: any) => data),
       save: jest.fn(async (data: any) => {
@@ -165,7 +165,7 @@ describe('FE-48: giá thoả thuận', () => {
       manager: { transaction: jest.fn(async (fn: any) => fn(em)) },
     };
     const leadsService = {
-      findOne: jest.fn().mockResolvedValue({ id: 5, status: 'VIEWED' }),
+      findOneFor: jest.fn().mockResolvedValue({ id: 5, status: 'VIEWED' }),
       updateStatus: jest.fn().mockResolvedValue(undefined),
       addEvent: jest.fn().mockResolvedValue(undefined),
     };
@@ -269,12 +269,12 @@ describe('FE-48: giá thoả thuận', () => {
     });
 
     it('findDetail: có và không có giá thoả thuận', async () => {
-      expect((await build(2850000000).findDetail(7)).agreedPrice).toBe(2850000000);
-      expect((await build(null).findDetail(7)).agreedPrice).toBeNull();
+      expect((await build(2850000000).findDetail(7, manager)).agreedPrice).toBe(2850000000);
+      expect((await build(null).findDetail(7, manager)).agreedPrice).toBeNull();
     });
 
     it('findDetail: không lộ đường dẫn file lưu trữ, có khối archive', async () => {
-      const detail = await build(null).findDetail(7);
+      const detail = await build(null).findDetail(7, manager);
       expect(JSON.stringify(detail)).not.toMatch(/signedFilePath|signed_file_path/);
       expect(detail).toHaveProperty('archive', null);
     });

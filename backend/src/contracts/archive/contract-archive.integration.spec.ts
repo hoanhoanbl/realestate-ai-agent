@@ -9,6 +9,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { Contract } from '../entities/contract.entity';
 import { Lead } from '../../leads/entities/lead.entity';
+import { LeadsService } from '../../leads/leads.service';
 import { LeadEvent } from '../../leads/entities/lead-event.entity';
 import { User } from '../../users/entities/user.entity';
 import { Property } from '../../properties/entities/property.entity';
@@ -29,6 +30,7 @@ const databaseUrl = process.env.FE33_TEST_DATABASE_URL;
   let app: Awaited<ReturnType<typeof NestFactory.create>>;
   let token: string;
   let managerToken: string;
+  let otherSaleToken: string;
   const SECRET = 'fe49-local-test-secret';
   const previousSecret = process.env.WEBHOOK_SECRET;
   let dir: string;
@@ -48,7 +50,8 @@ const databaseUrl = process.env.FE33_TEST_DATABASE_URL;
     archive = new ContractArchiveService(db.getRepository(Contract));
     const contracts = new ContractsService(
       db.getRepository(Contract), db.getRepository(Lead), db.getRepository(Viewing), db.getRepository(Property),
-      {} as any, {} as any, archive,
+      new LeadsService(db.getRepository(Lead), db.getRepository(LeadEvent), db.getRepository(Viewing), db.getRepository(Property), {} as any),
+      {} as any, archive,
     );
     const jwt = new JwtService({ secret: 'fe48-local-test-only' });
     @Module({
@@ -66,6 +69,7 @@ const databaseUrl = process.env.FE33_TEST_DATABASE_URL;
     await app.init();
     token = await jwt.signAsync({ sub: 1, role: 'SALE', name: 'Sale', email: 's@example.test' });
     managerToken = await jwt.signAsync({ sub: 2, role: 'MANAGER', name: 'Trần Quản Lý', email: 'm@example.test' });
+    otherSaleToken = await jwt.signAsync({ sub: 3, role: 'SALE', name: 'Sale khác', email: 'k@example.test' });
     process.env.WEBHOOK_SECRET = SECRET;
   });
   afterAll(async () => {
@@ -80,7 +84,7 @@ const databaseUrl = process.env.FE33_TEST_DATABASE_URL;
     dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fe48-archive-'));
     process.env.CONTRACT_ARCHIVE_DIR = dir;
     await db.query('TRUNCATE contracts, lead_events, leads, properties RESTART IDENTITY CASCADE');
-    await db.query(`INSERT INTO leads (name, phone) VALUES ('Khách thử', '0900000001')`);
+    await db.query(`INSERT INTO leads (name, phone, assigned_user_id) VALUES ('Khách thử', '0900000001', 1)`);
     await db.query(`INSERT INTO properties (name, address, price, area, type, status) VALUES ('Nhà A', '1 Lê Lợi', 3000000000, 80, 'HOUSE', 'RESERVED')`);
   });
   afterEach(async () => {
@@ -396,6 +400,16 @@ const databaseUrl = process.env.FE33_TEST_DATABASE_URL;
       expect(noLogin.headers['content-type']).not.toMatch(/pdf/);
       await auth(`/api/contracts/${id}/signed-file`).expect(404);
       await auth('/api/contracts/9999/signed-file').expect(404);
+    });
+
+    it('sale không phụ trách khách: danh sách rỗng, chi tiết và bản đã ký trả 403', async () => {
+      const id = await seed();
+      await archive.store(id, pdf('bản đã ký'), 'auto');
+      const other = (p: string) => get(p).auth(otherSaleToken, { type: 'bearer' });
+      await other(`/api/contracts/${id}/signed-file`).expect(403);
+      await other(`/api/contracts/${id}`).expect(403);
+      expect((await other('/api/contracts').expect(200)).body).toEqual([]);
+      expect((await auth('/api/contracts').expect(200)).body).toHaveLength(1);
     });
 
     it('đã lưu: trả đúng byte, Content-Type application/pdf và X-Archive-Verified true', async () => {

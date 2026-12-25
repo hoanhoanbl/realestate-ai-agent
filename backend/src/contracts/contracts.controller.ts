@@ -46,20 +46,25 @@ export class ContractsController {
 
   @Get()
   @UseGuards(JwtAuthGuard)
-  findAll() {
-    return this.contractsService.findAll();
+  findAll(@Req() req: { user: AuthUser }) {
+    return this.contractsService.findAll(req.user);
   }
 
   @Get(':id')
   @UseGuards(JwtAuthGuard)
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.contractsService.findDetail(id);
+  findOne(@Param('id', ParseIntPipe) id: number, @Req() req: { user: AuthUser }) {
+    return this.contractsService.findDetail(id, req.user);
   }
 
   // Tải bản đã ký (PDF). Kiểm lại SHA-256 khi tải; kết quả ở header X-Archive-Verified.
   @Get(':id/signed-file')
   @UseGuards(JwtAuthGuard)
-  async signedFile(@Param('id', ParseIntPipe) id: number, @Res({ passthrough: true }) res: Response) {
+  async signedFile(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: { user: AuthUser },
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await this.contractsService.assertAccess(id, req.user);
     const file = await this.archiveService.read(id);
     if (!file) throw new NotFoundException('Hợp đồng này chưa có bản lưu trữ');
     if (!file.buffer) throw new NotFoundException(ARCHIVE_BROKEN_MESSAGE);

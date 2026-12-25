@@ -10,7 +10,7 @@ Trạng thái: triển khai local trên `feature/FE-33-nen-tiep-nhan`, chưa PR,
 - Tạo/nhận khách, đổi chủ và đổi công tắc nhận khách dùng chung khoá PostgreSQL trong transaction. Đặt lịch lưu lead và buổi xem trong cùng transaction, nên thất bại không để lại khách/nhật ký/lượt chia dở dang.
 - Số điện thoại bỏ dấu cách, chấm, gạch, ngoặc, đổi `+84` thành `0`; sau đó phải có 8–15 chữ số. Mọi API tiếp nhận và tra trùng dùng cùng hàm chuẩn hoá.
 - Webhook intake trùng số trả lead cũ (`created: false`), không ghi đè tên, email, consent, nguồn, điểm hoặc sale; nếu có `note` thì ghi thêm `NOTE_ADDED` cho lead cũ. Tin nhắn khách không được tính là sale đã phản hồi. Lead `LOST` quay lại mở `CONSULTING`, xoá lý do đóng và link duyệt cũ, đặt lại hạn; giữ sale cũ nếu còn nhận khách, ngược lại chia lại. Khách chưa đóng vẫn giữ sale cũ kể cả sale đang tắt nhận khách mới.
-- Nhập tay trùng số trả 409 kèm `leadId` và `assignedUserId`, không sửa hay mở lại lead cũ. `lookup` trả tên và chủ để giao diện mời mở hồ sơ cũ.
+- Nhập tay trùng số trả 409 kèm `leadId` và `assignedUserId`, không sửa hay mở lại lead cũ. `lookup` trả tên và chủ để giao diện mời mở hồ sơ cũ; khách của người khác thì sale chỉ thấy tên người phụ trách.
 - Chỉ quản lý chuyển chủ; chọn lại cùng người không gia hạn. Chuyển chủ đặt lại hạn phản hồi và `firstResponseAt`. Sale phụ trách hoặc quản lý được ghi chú; ghi chú đầu tiên, duyệt/đổi lịch/đóng lead thành công ghi nhận phản hồi đầu tiên. Callback `NEW -> CONFIRMED` và các sự kiện nhân viên `APPROVED`, `RESCHEDULE_REQUESTED`, `VIEWING_RESCHEDULED` từ n8n cũng ghi nhận thời điểm này trong cùng transaction. Ghi chú/sự kiện sau không đè thời điểm cũ; AI, nhắc lịch và timeout không được tính là phản hồi.
 - Hạn phản hồi cộng hai giờ trong 08:00–21:00 hằng ngày, theo UTC+7: 09:00 → 11:00; 20:00 → 09:00 hôm sau; 23:00 → 10:00 hôm sau. Task FE-38 sẽ dùng dữ liệu này để gửi cảnh báo, FE-33 chưa đổi lịch nhắc của luồng 2.
 - Nhật ký mới: `LEAD_CREATED`, `LEAD_ASSIGNED`, `LEAD_REASSIGNED`, `LEAD_REOPENED`, `NOTE_ADDED`, `RESPONSE_OVERDUE`; có `actorUserId` khi thao tác từ tài khoản. `chat_logs.lead_id` đã có cột nullable cho FE-36 gắn hội thoại.
@@ -23,7 +23,7 @@ Các đường dẫn dưới đây có tiền tố `/api`. Ngày giờ trả ISO
 |---|---|---|
 | `POST /leads` | JWT | Nhập tay. Trả `{ lead, created: true, reopened: false }`; trùng trả 409 |
 | `POST /leads/intake` | `X-Webhook-Secret` | Cửa nhận cho bot/kênh hệ thống; chia sale tự động, bỏ qua `assignedUserId` do kênh gửi. Trả `{ lead, created, reopened }` |
-| `GET /leads/lookup?phone=...` | JWT | `{ lead: { id, name, status, assignedUserId, assignedUserName } }` hoặc `{ lead: null }` |
+| `GET /leads/lookup?phone=...` | JWT | `{ lead: { id, canOpen, name, status, assignedUserId, assignedUserName } }` (`name`, `status` là `null` khi `canOpen: false`) hoặc `{ lead: null }` |
 | `PUT /leads/:id/assignee` | JWT quản lý | `{ assignedUserId, note? }`, trả lead |
 | `POST /leads/:id/notes` | JWT chủ hoặc quản lý | `{ note }` tối đa 5000 ký tự, trả sự kiện `NOTE_ADDED` |
 | `GET /users/assignees` | JWT | Mảng `{ id, name, role, acceptingLeads }`, không trả password |

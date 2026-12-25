@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { hourRange, placeDay, SLOT_LABEL, slotState, shortDate, tightName, vnMinutes, WEEKDAYS, WEEKDAYS_SHORT, weekDays } from "@/lib/calendar";
+import { hourRange, placeDay, SLOT_LABEL, slotShort, slotState, slotTitle, shortDate, tightName, vnMinutes, WEEKDAYS, WEEKDAYS_SHORT, weekDays } from "@/lib/calendar";
 import type { ScheduleRow } from "@/lib/api";
 import { formatTime } from "@/lib/time";
 
@@ -70,14 +70,15 @@ export default function WeekView({ day, today, now, byDay, onDay, onOpen }: Prop
                       type="button"
                       className="cal-slot"
                       data-state={state}
+                      data-other={!row.canOpen || undefined}
                       data-tight={lanes > 1 ? lanes : undefined}
-                      title={`${formatTime(row.viewingTime)} ${row.leadName}, ${row.propertyName} (${SLOT_LABEL[state]})`}
+                      title={`${formatTime(row.viewingTime)} ${slotTitle(row)}, ${row.propertyName} (${SLOT_LABEL[state]})`}
                       style={{ top: at(start), height: `${(60 / total) * 100}%`, left: `${(lane / lanes) * 100}%`, width: `${100 / lanes}%`, "--i": col + i } as CSSProperties}
                       onClick={() => onOpen(row)}
                     >
                       <span className="cal-slot-in">
                         <b>
-                          <span className="cal-slot-time">{formatTime(row.viewingTime)}</span> {tightName(row.leadName, lanes)}
+                          <span className="cal-slot-time">{formatTime(row.viewingTime)}</span> {tightName(slotShort(row), lanes)}
                         </b>
                         <span>{row.propertyName}</span>
                       </span>

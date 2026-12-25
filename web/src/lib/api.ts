@@ -735,10 +735,12 @@ export interface CreateLeadInput {
 }
 
 export interface IntakeResult { lead: Lead; created: boolean; reopened: boolean }
+// Khách của người khác: canOpen = false, máy chủ không trả tên và tiến độ
 export interface LeadLookup {
   id: number;
-  name: string;
-  status: LeadStatus;
+  canOpen: boolean;
+  name: string | null;
+  status: LeadStatus | null;
   assignedUserId: number | null;
   assignedUserName: string | null;
 }
@@ -866,20 +868,39 @@ export function getFunnel(): Promise<Funnel> {
   return request<Funnel>("/stats/funnel");
 }
 
-export interface ScheduleRow {
+interface ScheduleBase {
   id: number;
   viewingTime: string;
-  leadId: number;
-  leadName: string;
-  leadPhone: string;
-  leadLevel: Level | null;
-  leadStatus: LeadStatus;
   viewingStatus: ViewingStatus;
+  assignedUserId: number | null;
+  assignedUserName: string | null;
   propertyId: number;
   propertyName: string;
   propertyAddress: string;
   propertyStatus: PropertyStatus;
 }
+
+// Buổi xem của khách mình phụ trách (quản lý: mọi khách)
+export interface OwnScheduleRow extends ScheduleBase {
+  canOpen: true;
+  leadId: number;
+  leadName: string;
+  leadPhone: string;
+  leadLevel: Level | null;
+  leadStatus: LeadStatus;
+}
+
+// Buổi xem của khách người khác: máy chủ chỉ trả giờ, căn và tên sale
+export interface OtherScheduleRow extends ScheduleBase {
+  canOpen: false;
+  leadId: null;
+  leadName: null;
+  leadPhone: null;
+  leadLevel: null;
+  leadStatus: "NEW" | "CONFIRMED" | null;
+}
+
+export type ScheduleRow = OwnScheduleRow | OtherScheduleRow;
 
 export function getSchedule(): Promise<ScheduleRow[]> {
   return request<ScheduleRow[]>("/viewings/schedule");

@@ -49,9 +49,11 @@ import {
   lockSale,
 } from './booking-rules';
 import { LeadsService } from '../leads/leads.service';
+import { assertLeadAccess, ownerScope } from '../leads/lead-access';
 import { LeadIntakeService } from '../leads/lead-intake.service';
 import { N8nService } from '../n8n/n8n.service';
 import type { AuthUser } from '../auth/auth.types';
+import { scheduleFor, type ScheduleRow, type VisibleScheduleRow } from './schedule-view';
 import { signStaffLink, staffLinkRefusal, staffLinkUrl, verifyStaffLink } from './staff-link';
 
 const fmt = (d: Date) => new Date(d).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
@@ -252,16 +254,25 @@ export class ViewingsService {
     return { earliest: earliest.toISOString(), latest: latest.toISOString(), days };
   }
 
-  findAll(): Promise<Viewing[]> {
-    return this.viewingRepository.find();
+  // Kèm manageToken của khách nên sale chỉ được lấy buổi xem của khách mình phụ trách
+  findAll(user: AuthUser): Promise<Viewing[]> {
+    const qb = this.viewingRepository.createQueryBuilder('v');
+    const scope = ownerScope(user);
+    if (scope !== null) {
+      qb.innerJoin(Lead, 'l', 'l.id = v.lead_id').where('l.assigned_user_id = :scope', { scope });
+    }
+    return qb.orderBy('v.id', 'ASC').getMany();
   }
 
-  // Lịch xem kèm thông tin khách và căn nhà, cho trang "Lịch xem" của admin
-  async findSchedule() {
-    return this.viewingRepository
+  // Lịch xem kèm thông tin khách và căn nhà, cho trang "Lịch xem" của admin.
+  // Sale thấy giờ của cả nhóm để biết ai bận, nhưng buổi của khách người khác chỉ còn giờ, căn và tên sale
+  // (canOpen = false); buổi đã huỷ của người khác không ảnh hưởng tới lịch của mình nên không trả về.
+  async findSchedule(user: AuthUser): Promise<VisibleScheduleRow[]> {
+    const rows: ScheduleRow[] = await this.viewingRepository
       .createQueryBuilder('v')
       .innerJoin(Lead, 'l', 'l.id = v.lead_id')
       .innerJoin(Property, 'p', 'p.id = v.property_id')
+      .leftJoin(User, 'u', 'u.id = l.assigned_user_id')
       .select([
         'v.id AS "id"',
         'v.viewing_time AS "viewingTime"',
@@ -271,6 +282,8 @@ export class ViewingsService {
         'l.phone AS "leadPhone"',
         'l.level AS "leadLevel"',
         'l.status AS "leadStatus"',
+        'l.assigned_user_id AS "assignedUserId"',
+        'u.name AS "assignedUserName"',
         'p.id AS "propertyId"',
         'p.name AS "propertyName"',
         'p.address AS "propertyAddress"',
@@ -278,6 +291,7 @@ export class ViewingsService {
       ])
       .orderBy('v.viewing_time', 'ASC')
       .getRawMany();
+    return scheduleFor(rows, user);
   }
 
   // Nhân viên đổi giờ xem. Khách đã chốt lịch (CONFIRMED) thì n8n gửi email báo giờ mới.
@@ -285,7 +299,7 @@ export class ViewingsService {
     const viewing = await this.viewingRepository.findOne({ where: { id } });
     if (!viewing) throw new NotFoundException(`Viewing with id ${id} not found`);
 
-    const lead = await this.leadsService.findOne(viewing.leadId);
+    const lead = await this.leadsService.findOneFor(viewing.leadId, user);
     if (lead.status !== 'NEW' && lead.status !== 'CONFIRMED') {
       throw new BadRequestException('Chỉ đổi giờ được khi khách đang ở trạng thái NEW hoặc CONFIRMED');
     }
@@ -317,6 +331,7 @@ export class ViewingsService {
       if (!currentLead || !['NEW', 'CONFIRMED'].includes(currentLead.status) || !currentViewing || currentViewing.status !== 'NEW') {
         throw new BadRequestException('Khách hoặc lịch đã được xử lý, hãy tải lại trước khi đổi giờ.');
       }
+      assertLeadAccess(currentLead, user); // có thể vừa được chuyển cho người khác
       await assertNoBookingConflict(em, viewing.propertyId, date, viewing.id);
       // FE-53: sale phụ trách không được có buổi xem ở căn khác cách giờ mới dưới 90 phút
       if (currentLead.assignedUserId) {
@@ -361,7 +376,7 @@ export class ViewingsService {
   async recordAttendance(id: number, dto: AttendanceDto, user: AuthUser) {
     const viewing = await this.viewingRepository.findOne({ where: { id } });
     if (!viewing) throw new NotFoundException(`Viewing with id ${id} not found`);
-    const lead = await this.leadsService.findOne(viewing.leadId);
+    const lead = await this.leadsService.findOneFor(viewing.leadId, user);
 
     if (dto.outcome === 'ATTENDED') {
       return this.leadsService.markAttended(lead, viewing, user, dto.note);
@@ -397,6 +412,7 @@ export class ViewingsService {
           visit.viewingTime.getTime() !== viewing.viewingTime?.getTime()) {
         throw new BadRequestException('Khách hoặc lịch đã thay đổi, hãy tải lại trước khi điểm danh.');
       }
+      assertLeadAccess(current, user);
       assertViewingStarted(visit.viewingTime);
       await views.update(visit.id, { status: 'NO_SHOW', noShowAt: new Date() });
       await this.closeOpenRescheduleTasks(em, visit.id, 'CANCELLED', user.name, 'Khách không đến buổi xem');
@@ -639,9 +655,9 @@ export class ViewingsService {
       .where("rt.status = 'OPEN'")
       .orderBy('rt.due_at', 'ASC')
       .addOrderBy('rt.id', 'ASC');
-    if (user.role !== 'MANAGER') {
-      qb.andWhere('rt.assigned_user_id = :uid', { uid: user.id });
-    }
+    // Theo người đang phụ trách khách, không theo người được giao lúc tạo việc: khách có thể đã chuyển sale
+    const scope = ownerScope(user);
+    if (scope !== null) qb.andWhere('l.assigned_user_id = :scope', { scope });
     return qb.getRawMany();
   }
 
@@ -663,8 +679,7 @@ export class ViewingsService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!task) throw new NotFoundException('Buổi xem này không có yêu cầu đổi giờ đang mở');
-      const isOwner = task.assignedUserId === user.id || lead.assignedUserId === user.id;
-      if (user.role !== 'MANAGER' && !isOwner) {
+      if (user.role !== 'MANAGER' && lead.assignedUserId !== user.id) {
         throw new ForbiddenException('Chỉ người phụ trách hoặc quản lý được đóng yêu cầu đổi giờ');
       }
       const now = new Date();

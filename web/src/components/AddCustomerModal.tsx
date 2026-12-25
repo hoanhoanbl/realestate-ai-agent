@@ -84,15 +84,16 @@ const EMPTY: Values = {
   propertyIds: [],
 };
 
-export default function AddCustomerModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+// onHandedOff: sale vừa nhập khách cho người khác phụ trách nên không mở được hồ sơ đó
+export default function AddCustomerModal({ open, onClose, onHandedOff }: { open: boolean; onClose: () => void; onHandedOff: (message: string) => void }) {
   return (
     <Modal open={open} onClose={onClose} width={1000} icon="userPlus" title="Thêm khách" description="Khách gọi hotline, đến văn phòng, hỏi qua Zalo cá nhân, được giới thiệu hoặc thấy biển treo.">
-      <AddCustomerForm />
+      <AddCustomerForm onHandedOff={onHandedOff} />
     </Modal>
   );
 }
 
-function AddCustomerForm() {
+function AddCustomerForm({ onHandedOff }: { onHandedOff: (message: string) => void }) {
   const router = useRouter();
   const session = useSession();
   const me = session?.user;
@@ -232,7 +233,12 @@ function AddCustomerForm() {
     try {
       const result = await createLead(input);
       setSaved(true);
-      router.push(`/admin/leads/${result.lead.id}`);
+      if (me?.role === "MANAGER" || result.lead.assignedUserId === me?.id) {
+        router.push(`/admin/leads/${result.lead.id}`);
+      } else {
+        const name = ownerOptions.find((u) => u.id === result.lead.assignedUserId)?.name ?? "người khác";
+        onHandedOff(`Đã lưu khách ${result.lead.name} và giao cho ${name} phụ trách.`);
+      }
     } catch (e: unknown) {
       setSaving(false);
       if (e instanceof ApiError && e.status === 409) {
@@ -342,12 +348,14 @@ function AddCustomerForm() {
             <div className="animate-fade-up flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-amber-100 px-3 py-2.5 text-[13px] text-amber-800">
               <Icon name="alert" className="h-5 w-5 shrink-0" />
               <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                Số này đã có: <b>{duplicate.name}</b> (#{duplicate.id}), {duplicate.assignedUserName ? `đang do ${duplicate.assignedUserName} phụ trách` : "chưa có người phụ trách"}.
+                {duplicate.name ? <>Số này đã có: <b>{duplicate.name}</b> (#{duplicate.id})</> : <>Số này đã có hồ sơ (#{duplicate.id})</>}, {duplicate.assignedUserName ? `đang do ${duplicate.assignedUserName} phụ trách` : "chưa có người phụ trách"}.
               </p>
-              <LeadStatusBadge status={duplicate.status} short />
-              <Link href={`/admin/leads/${duplicate.id}`} className="inline-flex min-h-11 items-center font-bold underline sm:min-h-7">
-                Mở hồ sơ
-              </Link>
+              {duplicate.status && <LeadStatusBadge status={duplicate.status} short />}
+              {duplicate.canOpen && (
+                <Link href={`/admin/leads/${duplicate.id}`} className="inline-flex min-h-11 items-center font-bold underline sm:min-h-7">
+                  Mở hồ sơ
+                </Link>
+              )}
             </div>
           )}
         </div>

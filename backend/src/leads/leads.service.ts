@@ -20,6 +20,7 @@ import { User } from '../users/entities/user.entity';
 import { closeFeedbackWork } from '../feedback/feedback-work.lifecycle';
 import { manualLostReason, planContactAttempt, planContactMark } from './contact.rules';
 import { assertSaleFreeForApproval } from '../viewings/booking-rules';
+import { assertLeadAccess, ownerScope } from './lead-access';
 
 // Khách đang DEPOSIT có hợp đồng còn hiệu lực và căn đang "Đang giữ cọc". Đóng lead lúc này thì hợp đồng
 // vẫn còn và căn bị khoá. Quản lý phải từ chối hợp đồng trước: lead tự về VIEWED, căn tự về "Đang bán" (BF-06).
@@ -47,17 +48,20 @@ export class LeadsService {
     private readonly n8nService: N8nService,
   ) {}
 
-  findAll(level?: string): Promise<Lead[]> {
-    if (level) {
-      return this.leadRepository.find({
-        where: { level },
-        order: { createdAt: 'DESC' },
-      });
-    }
-
+  // Sale chỉ thấy khách mình phụ trách, quản lý thấy tất cả
+  findAll(user: AuthUser, level?: string): Promise<Lead[]> {
+    const scope = ownerScope(user);
     return this.leadRepository.find({
+      where: { ...(level ? { level } : {}), ...(scope !== null ? { assignedUserId: scope } : {}) },
       order: { createdAt: 'DESC' },
     });
+  }
+
+  // Lấy khách và chặn người không phụ trách
+  async findOneFor(id: number, user: AuthUser): Promise<Lead> {
+    const lead = await this.findOne(id);
+    assertLeadAccess(lead, user);
+    return lead;
   }
 
   async findOne(id: number): Promise<Lead> {
@@ -75,8 +79,8 @@ export class LeadsService {
   }
 
   // Cho GET /leads/:id: tra them viewing va property
-  async findDetail(id: number) {
-    const lead = await this.findOne(id);
+  async findDetail(id: number, user: AuthUser) {
+    const lead = await this.findOneFor(id, user);
     const viewing = await this.viewingRepository.findOne({
       where: { leadId: id },
       order: { id: 'DESC' },
@@ -100,9 +104,10 @@ export class LeadsService {
          LEFT JOIN LATERAL (SELECT * FROM viewings WHERE lead_id = l.id ORDER BY id DESC LIMIT 1) v ON true
          LEFT JOIN properties p ON p.id = v.property_id
         WHERE ${NORMALIZED_PHONE_SQL} = $1 AND l.id <> $2
+          AND ($3::int IS NULL OR l.assigned_user_id = $3)
         ORDER BY l.created_at DESC
         LIMIT 20`,
-      [lead.phoneNormalized ?? lead.phone.replace(/[\s.()-]/g, '').replace(/^\+84/, '0'), lead.id],
+      [lead.phoneNormalized ?? lead.phone.replace(/[\s.()-]/g, '').replace(/^\+84/, '0'), lead.id, ownerScope(user)],
     );
     const owner = lead.assignedUserId ? await this.leadRepository.manager.findOne(User, { where: { id: lead.assignedUserId } }) : null;
     const assignedUser = owner ? { id: owner.id, name: owner.name, email: owner.email,
@@ -227,7 +232,8 @@ export class LeadsService {
     });
   }
 
-  findEvents(id: number): Promise<LeadEvent[]> {
+  async findEvents(id: number, user: AuthUser): Promise<LeadEvent[]> {
+    await this.findOneFor(id, user);
     return this.leadEventRepository.find({
       where: { leadId: id },
       order: { createdAt: 'ASC' },
@@ -242,6 +248,7 @@ export class LeadsService {
       .where('l.id = :id', { id })
       .getOne();
     if (!lead) throw new NotFoundException(`Lead with id ${id} not found`);
+    assertLeadAccess(lead, user);
     if (lead.status !== 'NEW') {
       throw new BadRequestException('Chỉ duyệt được khách đang ở trạng thái NEW');
     }
@@ -317,7 +324,7 @@ export class LeadsService {
     user: AuthUser,
   ): Promise<Lead> {
     if (data.status === 'VIEWED') {
-      const lead = await this.findOne(id);
+      const lead = await this.findOneFor(id, user);
       const viewing = await this.viewingRepository.findOne({ where: { leadId: id }, order: { id: 'DESC' } });
       if (!viewing) throw new BadRequestException('Khách chưa có lịch xem');
       return this.markAttended(lead, viewing, user, data.note);
@@ -328,6 +335,7 @@ export class LeadsService {
       const repo = em.getRepository(Lead);
       const lead = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!lead) throw new NotFoundException(`Lead with id ${id} not found`);
+      assertLeadAccess(lead, user);
       if (['SIGNED', 'LOST'].includes(lead.status)) throw new BadRequestException('Khách này đã ký hoặc đã mất, không đổi được');
       assertNotLosingDeposit(lead.status, 'LOST');
       const old = lead.status;
@@ -355,6 +363,7 @@ export class LeadsService {
       const repo = em.getRepository(Lead);
       const current = await repo.findOne({ where: { id: lead.id }, lock: { mode: 'pessimistic_write' } });
       if (!current) throw new NotFoundException(`Lead with id ${lead.id} not found`);
+      assertLeadAccess(current, user);
       const views = em.getRepository(Viewing);
       const currentViewing = await views.findOne({ where: { id: viewing.id, leadId: current.id }, lock: { mode: 'pessimistic_write' } });
       if (!currentViewing) throw new BadRequestException('Buổi xem không thuộc khách này');

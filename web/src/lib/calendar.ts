@@ -1,4 +1,4 @@
-import type { ScheduleRow } from "@/lib/api";
+import type { OwnScheduleRow, ScheduleRow } from "@/lib/api";
 import { vnDayKey } from "@/lib/time";
 
 // Phép tính cho trang Lịch xem. Ngày là chuỗi "2026-12-24" theo giờ Việt Nam; cộng trừ ngày tính bằng UTC nên không
@@ -77,8 +77,16 @@ export function slotState(row: ScheduleRow, now: number): SlotState {
   return row.leadStatus === "NEW" ? "PENDING" : "CONFIRMED";
 }
 
-export const canReschedule = (row: ScheduleRow, now: number) =>
-  (row.leadStatus === "NEW" || row.leadStatus === "CONFIRMED") && row.viewingStatus === "NEW" && new Date(row.viewingTime).getTime() >= now;
+// Tiêu đề buổi xem: khách của mình thì tên khách, khách người khác thì tên sale đang bận
+export const slotTitle = (row: ScheduleRow) =>
+  row.canOpen ? row.leadName : row.assignedUserName ? `Lịch của ${row.assignedUserName}` : "Lịch chưa phân công";
+
+// Bản ngắn cho ô lưới tuần, tháng: chỉ tên gọi của sale ("Hà"), ô viền đứt cho biết là lịch của người khác
+export const slotShort = (row: ScheduleRow) =>
+  row.canOpen ? row.leadName : row.assignedUserName ? row.assignedUserName.trim().split(/\s+/).at(-1)! : "Chưa giao";
+
+export const canReschedule = (row: ScheduleRow, now: number): row is OwnScheduleRow =>
+  row.canOpen && (row.leadStatus === "NEW" || row.leadStatus === "CONFIRMED") && row.viewingStatus === "NEW" && new Date(row.viewingTime).getTime() >= now;
 
 export function groupByDay(rows: ScheduleRow[]): Map<string, ScheduleRow[]> {
   const map = new Map<string, ScheduleRow[]>();

@@ -8,6 +8,7 @@ import { Viewing } from '../viewings/entities/viewing.entity';
 import { Property } from '../properties/entities/property.entity';
 import { LeadsService } from '../leads/leads.service';
 import { N8nService } from '../n8n/n8n.service';
+import type { AuthUser } from '../auth/auth.types';
 import { Lead } from '../leads/entities/lead.entity';
 import { LeadEvent } from '../leads/entities/lead-event.entity';
 import { FeedbackWorkService } from './feedback-work.service';
@@ -131,7 +132,8 @@ export class FeedbackService {
   }
 
   // Cho trang chi tiết khách ở admin
-  findByLead(leadId: number): Promise<Feedback | null> {
+  async findByLead(leadId: number, user: AuthUser): Promise<Feedback | null> {
+    await this.leadsService.findOneFor(leadId, user);
     return this.feedbackRepository.findOne({ where: { leadId }, order: { id: 'DESC' } });
   }
 }

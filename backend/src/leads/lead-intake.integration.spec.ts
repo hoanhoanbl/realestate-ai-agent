@@ -276,7 +276,7 @@ integration(
       await expect(service.create(input(1), manager)).rejects.toThrow(
         ConflictException,
       );
-      expect(await service.lookup('+84 900 000 001')).toMatchObject({
+      expect(await service.lookup('+84 900 000 001', manager)).toMatchObject({
         id: old.lead.id,
         assignedUserName: sales[0].name,
       });
@@ -947,7 +947,7 @@ integration(
         });
         await db.getRepository(Lead).update(lead.id, { status: 'NEW' });
         const { leadsService } = realServices();
-        const detail = await leadsService.findDetail(lead.id);
+        const detail = await leadsService.findDetail(lead.id, manager);
         expect(detail.viewing!.id).toBe(second.id);
         expect(detail.viewings.map((v) => [v.id, v.propertyName, v.status])).toEqual([
           [second.id, 'Nhà B', 'NEW'],

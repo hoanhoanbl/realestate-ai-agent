@@ -154,6 +154,7 @@ function LeadsContent() {
   };
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [assignees, setAssignees] = useState<AssigneeOption[]>([]);
   const owners = useMemo(() => Object.fromEntries(assignees.map((u) => [u.id, u.name])) as Record<number, string>, [assignees]);
@@ -285,7 +286,15 @@ function LeadsContent() {
       />
 
       {error && <Alert className="mt-4">{error}</Alert>}
-      <AddCustomerModal open={adding} onClose={() => setAdding(false)} />
+      {notice && <Alert tone="success" className="mt-4">{notice}</Alert>}
+      <AddCustomerModal
+        open={adding}
+        onClose={() => setAdding(false)}
+        onHandedOff={(message) => {
+          setAdding(false);
+          setNotice(message);
+        }}
+      />
 
       <DataTable
         className="mt-5"

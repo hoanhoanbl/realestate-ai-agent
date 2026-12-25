@@ -5,6 +5,7 @@ import {
   type ContractRow,
   type Funnel,
   type Lead,
+  type OwnScheduleRow,
   type Property,
   type ScheduleRow,
   type Stats,
@@ -69,7 +70,7 @@ const shortDay = (key: string) => `${key.slice(8, 10)}/${key.slice(5, 7)}`;
 
 // Phễu cộng dồn: khách đã ký thì cũng đã xem nhà và đã chốt lịch. Khách "Không mua" được tính tới bước xa nhất đã qua,
 // dựa vào buổi xem và hợp đồng của khách đó, nên tỉ lệ giữa hai bước không bị hụt.
-function reachedSteps(leads: Lead[], schedule: ScheduleRow[], contracts: ContractRow[]): Overview["steps"] {
+function reachedSteps(leads: Lead[], schedule: OwnScheduleRow[], contracts: ContractRow[]): Overview["steps"] {
   const ids = (statuses: string[]) => leads.filter((l) => statuses.includes(l.status)).map((l) => l.id);
   const signed = new Set([...ids(["SIGNED"]), ...contracts.filter((c) => c.status === "SIGNED").map((c) => c.leadId)]);
   const contracted = new Set([...signed, ...ids(["DEPOSIT"]), ...contracts.map((c) => c.leadId)]);
@@ -88,8 +89,8 @@ const signalDetail = (r: TaskRow, extra?: string | null) =>
   [r.propertyName, r.viewingTime ? formatDateTime(r.viewingTime) : null, extra].filter(Boolean).join(", ");
 
 // Việc cần làm, xếp theo mức gấp: khách đang chờ trả lời trước, việc nội bộ sau
-function buildTodos({ funnel, leads, schedule, contracts, signals }: OverviewSource): Todo[] {
-  const nextViewing = new Map<number, ScheduleRow>();
+function buildTodos({ funnel, leads, schedule, contracts, signals }: Omit<OverviewSource, "schedule"> & { schedule: OwnScheduleRow[] }): Todo[] {
+  const nextViewing = new Map<number, OwnScheduleRow>();
   for (const v of schedule) if (v.viewingStatus === "NEW") nextViewing.set(v.leadId, v);
   const signal = (rows: TaskRow[], group: string, todo: Pick<Todo, "tone" | "icon" | "action">, reason: string, extra?: (r: TaskRow) => string | null | undefined): Todo[] =>
     rows.map((r) => ({
@@ -155,7 +156,8 @@ function buildTodos({ funnel, leads, schedule, contracts, signals }: OverviewSou
 
 export function buildOverview(source: OverviewSource, now: Date): Overview {
   const { funnel, stats, leads, contracts, properties } = source;
-  const schedule = source.schedule.filter((v) => v.viewingStatus !== "CANCELLED");
+  // Lịch trả cả giờ bận của sale khác; số liệu ở đây chỉ tính khách người xem được mở
+  const schedule = source.schedule.filter((v): v is OwnScheduleRow => v.canOpen && v.viewingStatus !== "CANCELLED");
   const todayKey = vnDayKey(now);
   const todayRows = schedule.filter((v) => vnDayKey(v.viewingTime) === todayKey);
 

@@ -63,7 +63,7 @@ integration('FE-36: gắn lịch sử chat Telegram vào lead (PostgreSQL thật
       },
     };
     const leadsStub = {
-      findOne: async (id: number) => {
+      findOneFor: async (id: number) => {
         const lead = await db.getRepository(Lead).findOneBy({ id });
         if (!lead) throw new NotFoundException();
         return lead;

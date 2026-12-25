@@ -1,7 +1,7 @@
 "use client";
 
 import type { ScheduleRow } from "@/lib/api";
-import { dayTitle, monthDays, SLOT_LABEL, slotState, WEEKDAYS, WEEKDAYS_SHORT } from "@/lib/calendar";
+import { dayTitle, monthDays, SLOT_LABEL, slotShort, slotState, slotTitle, WEEKDAYS, WEEKDAYS_SHORT } from "@/lib/calendar";
 import { formatTime } from "@/lib/time";
 
 interface Props {
@@ -42,8 +42,8 @@ export default function MonthView({ day, today, now, byDay, onDay, onOpen }: Pro
                 {shown.map((row) => {
                   const state = slotState(row, now);
                   return (
-                    <button key={row.id} type="button" className="cal-chip" data-state={state} title={`${row.leadName}, ${row.propertyName} (${SLOT_LABEL[state]})`} onClick={() => onOpen(row)}>
-                      <b>{formatTime(row.viewingTime)}</b> {row.leadName}
+                    <button key={row.id} type="button" className="cal-chip" data-state={state} data-other={!row.canOpen || undefined} title={`${slotTitle(row)}, ${row.propertyName} (${SLOT_LABEL[state]})`} onClick={() => onOpen(row)}>
+                      <b>{formatTime(row.viewingTime)}</b> {slotShort(row)}
                     </button>
                   );
                 })}

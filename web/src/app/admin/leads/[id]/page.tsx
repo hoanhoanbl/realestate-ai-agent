@@ -45,11 +45,11 @@ function Row({ icon, label, children }: { icon: IconName; label: string; childre
   );
 }
 
-function NotFound() {
+function NotFound({ message }: { message: string }) {
   return (
     <section>
       <BackLink href="/admin/leads">Danh sách khách</BackLink>
-      <p className="mt-6 rounded-lg bg-slate-50 p-4 text-slate-700 ring-1 ring-slate-200">Không tìm thấy khách.</p>
+      <p className="mt-6 rounded-lg bg-slate-50 p-4 text-slate-700 ring-1 ring-slate-200">{message}</p>
     </section>
   );
 }
@@ -72,7 +72,8 @@ function LeadDetailContent() {
   const [events, setEvents] = useState<LeadEvent[]>([]);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [contract, setContract] = useState<ContractDetail | null>(null);
-  const [notFound, setNotFound] = useState(false);
+  // Không mở được: khách không có, hoặc do người khác phụ trách (kể cả vừa được chuyển đi lúc đang mở)
+  const [blocked, setBlocked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   // tăng lên để tải lại ngay sau khi nhân viên bấm một nút
@@ -95,8 +96,8 @@ function LeadDetailContent() {
         })
         .catch((e: unknown) => {
           if (cancelled) return;
-          if (e instanceof ApiError && e.status === 404) {
-            setNotFound(true);
+          if (e instanceof ApiError && (e.status === 404 || e.status === 403)) {
+            setBlocked(e.status === 404 ? "Không tìm thấy khách." : e.message);
             clearInterval(timer);
             return;
           }
@@ -127,7 +128,7 @@ function LeadDetailContent() {
     return () => { cancelled = true; };
   }, [id, invalidId, hasContract, events.length, version]);
 
-  if (invalidId || notFound) return <NotFound />;
+  if (invalidId || blocked) return <NotFound message={blocked ?? "Không tìm thấy khách."} />;
 
   const shownContract = hasContract && contract?.leadId === id ? contract : null;
 

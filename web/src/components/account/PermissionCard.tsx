@@ -22,7 +22,7 @@ const GROUPS: { title: string; rows: Permission[] }[] = [
   {
     title: "Lịch xem và hợp đồng",
     rows: [
-      { feature: "Duyệt lịch, đổi giờ xem", description: "Duyệt lịch khách đặt hoặc đổi sang giờ khác; khách nhận email chốt lịch hoặc báo giờ mới", sale: true },
+      { feature: "Duyệt lịch, đổi giờ xem", description: "Duyệt lịch khách đặt hoặc đổi sang giờ khác; khách nhận email chốt lịch hoặc báo giờ mới (nếu có email)", sale: true },
       { feature: "Điểm danh buổi xem", description: "Ghi nhận khách có đến hay không, từ 30 phút trước giờ hẹn trở đi", sale: true },
       { feature: "Lập hợp đồng đặt cọc", description: "Lập hợp đồng cho khách đã xem nhà; AI soạn và rà nội dung", sale: true },
       { feature: "Duyệt, từ chối hợp đồng", description: "Duyệt để gửi link ký cho khách, hoặc từ chối kèm lý do", sale: false },

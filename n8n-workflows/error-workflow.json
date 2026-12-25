@@ -31,7 +31,7 @@
             {
               "id": "2c976527-2c79-5653-d4e1-8eb9e87540ac",
               "name": "message",
-              "value": "={{ $json.execution.error.message }}",
+              "value": "={{ String($json.execution.error.message ?? '').replace(/[^\\s@<>:;,\"'()]+@[^\\s@<>:;,\"'()]+\\.[A-Za-z]{2,}/g, '***@***').replace(/(?<!\\d)(?:\\+?84|0)\\d{8,10}(?!\\d)/g, '***') }}",
               "type": "string"
             },
             {

@@ -138,7 +138,7 @@ function ManageBookingContent() {
     <section className={box}>
       <h1 className="text-2xl font-bold text-slate-900">Lịch xem nhà của anh/chị</h1>
       <p className="mt-1 text-slate-600">
-        Chào <b className="text-slate-900">{info.leadName}</b>, đây là lịch xem nhà đã đặt.
+        Chào anh/chị, đây là lịch xem nhà đã đặt.
       </p>
       <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
         {info.viewingTime && (

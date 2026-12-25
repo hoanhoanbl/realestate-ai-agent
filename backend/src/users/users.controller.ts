@@ -7,6 +7,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import type { AuthUser } from '../auth/auth.types';
+import { LoginThrottlerGuard } from '../auth/login-throttler.guard';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateRoutingDto } from './dto/update-routing.dto';
 
@@ -20,6 +21,7 @@ export class UsersController {
 
   // Đặt trước :id/password. Trả token mới để tab đang dùng không bị đăng xuất.
   @Put('me/password')
+  @UseGuards(LoginThrottlerGuard)
   async changeMyPassword(@Body() dto: ChangePasswordDto, @Req() req: { user: AuthUser }) {
     const user = await this.usersService.changePassword(req.user.id, dto.currentPassword, dto.newPassword);
     return issueSession(this.jwtService, user);

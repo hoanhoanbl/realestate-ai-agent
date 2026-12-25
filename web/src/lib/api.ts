@@ -1130,7 +1130,6 @@ export function getTasks(): Promise<Tasks> {
 
 // ---- Khách tự quản lý lịch qua link /lich/<token> ----
 export interface ManageBookingInfo {
-  leadName: string;
   propertyName: string | null;
   propertyAddress: string | null;
   viewingTime: string | null;

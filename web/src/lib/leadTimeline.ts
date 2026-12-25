@@ -83,6 +83,8 @@ const LOOK: Record<string, [IconName, TimelineTone]> = {
   CONTRACT_ARCHIVED: ["shield", "slate"],
   PROPERTY_RESERVED: ["shield", "amber"],
   PROPERTY_SOLD: ["home", "green"],
+  PROPERTY_REOPENED: ["home", "blue"],
+  CONTRACT_CANCELLED: ["clock", "rose"],
   DEPOSIT_RECEIVED: ["check", "green"],
   VIEWING_NO_SHOW: ["alert", "rose"],
   VIEWING_CANCELLED: ["close", "rose"],

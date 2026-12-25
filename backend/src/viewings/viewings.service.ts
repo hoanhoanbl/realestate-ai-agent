@@ -538,8 +538,8 @@ export class ViewingsService {
   async getManageInfo(token: string) {
     const { viewing, lead, property } = await this.findByManageToken(token);
     const consented = hasValidCareEmailConsent(lead);
+    // Không trả tên đã lưu: người đặt bằng số điện thoại của khách chưa có email sẽ nhận link này
     return {
-      leadName: lead.name,
       propertyName: property?.name ?? null,
       propertyAddress: property?.address ?? null,
       viewingTime: viewing.viewingTime,

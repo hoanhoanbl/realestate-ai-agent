@@ -5,6 +5,7 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { of } from 'rxjs';
@@ -103,6 +104,7 @@ integration(
     it('HTTP: guard, lookup trước :id, validation và hợp đồng JSON hoạt động cùng nhau', async () => {
       const jwt = new JwtService({ secret: 'fe33-local-test-only' });
       @Module({
+        imports: [ThrottlerModule.forRoot({ throttlers: [{ name: 'login', ttl: 600000, limit: 1000 }] })],
         controllers: [LeadsController, UsersController],
         providers: [
           { provide: LeadIntakeService, useValue: service },

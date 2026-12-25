@@ -249,10 +249,10 @@ Chặn đặt trùng và lạm dụng cho `POST /api/viewings` (khách, bot):
 |---|---|---|---|
 | POST | `/api/viewings/{id}/staff-links` | Secret | `{approveUrl, rescheduleUrl}` trỏ tới `/duyet/<mã>` trên web; 404 nếu buổi xem không có |
 | GET | `/api/viewings/staff-links/{token}` | Công khai (token có chữ ký) | Tóm tắt `{action, leadName, propertyName, propertyAddress, viewingTime, leadStatus, viewingStatus, canAct, refusal}`; không trả SĐT/email, không đổi gì. Token sai: 404 |
-| POST | `/api/viewings/staff-links/{token}/confirm` | Công khai (token có chữ ký) | `{ok, action, already?}`; 400 kèm lý do khi khách đã hủy, đã duyệt, có buổi xem mới hơn, quá giờ hẹn, hoặc AI chưa chấm (chỉ với duyệt); 502 nếu n8n lỗi |
+| POST | `/api/viewings/staff-links/{token}/confirm` | Công khai (token có chữ ký) | `{ok, action, already?, mail?}`; `mail`: `SENDING` / `NO_EMAIL` / `FAILED` (mục 3.9). 400 kèm lý do khi khách đã hủy, đã duyệt, có buổi xem mới hơn, quá giờ hẹn, khách đã chuyển người phụ trách; riêng duyệt còn 400 khi căn `SOLD`/`HIDDEN` hoặc AI chưa chấm trong 10 phút đầu. Duyệt chốt lịch cả khi n8n lỗi; chỉ đổi giờ trả 502 nếu n8n lỗi |
 | GET | `/api/users/{id}/notify-target` | Secret | `{id, name, email, role, telegramChatId}` cho sub-workflow thông báo; không trả hash |
 
-Token là `base64url({v: viewingId, a: approve|reschedule}).HMAC-SHA256(WEBHOOK_SECRET)`; hạn dùng tính theo giờ hẹn hiện tại của buổi xem lúc bấm, không nằm trong token. Xác nhận gọi webhook `viewing-admin-action` với `event` = `approved` | `reschedule_requested` và `viewingId` (luồng 1b). Xem [FE-35](fe-35-thong-bao-phu-trach.md).
+Token là `base64url({v: viewingId, a: approve|reschedule, u: assigneeId}).HMAC-SHA256(WEBHOOK_SECRET)`; `u` là người phụ trách lúc cấp (0 là chưa có), khác người phụ trách hiện tại thì bị từ chối, token cũ không có `u` vẫn dùng được; hạn dùng tính theo giờ hẹn hiện tại của buổi xem lúc bấm, không nằm trong token. Xác nhận gọi webhook `viewing-admin-action` với `event` = `approved` | `reschedule_requested` và `viewingId` (luồng 1b). Xem [FE-35](fe-35-thong-bao-phu-trach.md).
 
 ### 3.3. Lịch sử chat Telegram của lead (FE-36)
 
@@ -284,7 +284,8 @@ Quy tắc nghiệp vụ: [nghiep-vu/00-tiep-nhan.md](nghiep-vu/00-tiep-nhan.md).
 | POST | `/api/leads/{id}/notes` | JWT | `{note}`: ghi chú kết quả liên hệ vào dòng thời gian |
 | POST | `/api/leads/{id}/contacted` | JWT, người phụ trách hoặc quản lý | FE-44 local: body rỗng, trả lead có `contactedAt`; lặp lại giữ mốc và không thêm `CONTACTED` lần nữa |
 | POST | `/api/leads/{id}/contact-attempts` | JWT, người phụ trách hoặc quản lý | FE-44 local: `{result: NO_ANSWER \| BUSY \| CALL_BACK \| WRONG_NUMBER}`; trả lead, ghi `CONTACT_ATTEMPTED`, không đặt `contactedAt` |
-| POST | `/api/leads/{id}/approve` | JWT | Duyệt lịch từ web admin (gọi luồng 1b) |
+| POST | `/api/leads/{id}/approve` | JWT | Duyệt lịch từ web admin: chốt lịch (`CONFIRMED`) rồi mới nhờ luồng 1b gửi thư. Trả `{ok, mail}`. 400 khi không có buổi xem đang mở, đã tới giờ hẹn, căn `SOLD`/`HIDDEN`, hoặc AI chưa chấm trong 10 phút đầu |
+| POST | `/api/leads/{id}/viewings` | JWT | `{propertyId, viewingTime}`: nhân viên đặt lịch hộ khách, chốt luôn. Trả `{viewing, mail}`. 403 không phụ trách; 409 khách đang có lịch mở, đang có hợp đồng cọc, đã đóng, căn không `AVAILABLE`, trùng căn 60 phút hoặc trùng sale 90 phút; 400 giờ không hợp lệ |
 | PUT | `/api/leads/{id}/admin-status` | JWT | Đổi trạng thái từ web admin; cùng quy tắc mục 2.3 |
 | GET | `/api/users` | Quản lý | Danh sách tài khoản |
 | POST | `/api/users` | Quản lý | `{email, name, password, role: MANAGER \| SALE}` tạo tài khoản |
@@ -348,14 +349,16 @@ Cách luồng n8n chạy: [luong-4-bao-cao.md](luong/luong-4-bao-cao.md).
 
 ### 3.9. Lịch xem và nhà (web admin, khách tự quản lý)
 
+`mail` trong các endpoint đổi lịch: `SENDING` là luồng 1b đã nhận việc gửi thư, `NO_EMAIL` là khách không có email, `FAILED` là không gọi được n8n. Hai giá trị sau: lịch vẫn được lưu, nhân viên phải gọi điện báo khách.
+
 | Method | Đường dẫn | Quyền | Nội dung |
 |---|---|---|---|
 | GET | `/api/viewings/schedule` | JWT | Lịch xem kèm khách và căn: `[{id, viewingTime, viewingStatus, canOpen, assignedUserId, assignedUserName, leadId, leadName, leadPhone, leadLevel, leadStatus, propertyId, propertyName, propertyAddress, propertyStatus}]`, theo giờ xem tăng dần |
-| PUT | `/api/viewings/{id}` | JWT | `{viewingTime}`: nhân viên đổi giờ (quy tắc mục 3.1) |
-| PUT | `/api/viewings/{id}/attendance` | JWT | `{outcome: ATTENDED \| NO_SHOW, next?, viewingTime?, note?}`. Với `NO_SHOW`: `next` là `RESCHEDULE` (kèm `viewingTime`) hoặc `CLOSE`. `NO_SHOW` chỉ ghi nhận được khi khách đã chốt lịch (`CONFIRMED`). Buổi xem đã ghi nhận rồi: `400` |
+| PUT | `/api/viewings/{id}` | JWT | `{viewingTime}`: nhân viên đổi giờ (quy tắc mục 3.1). Trả buổi xem kèm `mail` (`null` khi lịch chưa duyệt) |
+| PUT | `/api/viewings/{id}/attendance` | JWT | `{outcome: ATTENDED \| NO_SHOW, next?, viewingTime?, note?}`. Với `NO_SHOW`: `next` là `RESCHEDULE` (kèm `viewingTime`) hoặc `CLOSE`. `ATTENDED` ghi được từ 30 phút trước giờ hẹn, `NO_SHOW` chỉ từ giờ hẹn; `NO_SHOW` chỉ ghi nhận được khi khách đã chốt lịch (`CONFIRMED`). Hẹn lại trả thêm `mail`. Buổi xem đã ghi nhận rồi: `400` |
 | GET | `/api/viewings/manage/{token}` | Công khai | Khách xem thông tin lịch qua link trong email (`/lich/<mã>`) |
-| POST | `/api/viewings/manage/{token}/cancel` | Công khai | Khách tự hủy lịch |
-| POST | `/api/viewings/manage/{token}/reschedule-request` | Công khai | `{note?}`: khách xin đổi lịch |
+| POST | `/api/viewings/manage/{token}/cancel` | Công khai | Khách tự hủy lịch; báo người phụ trách |
+| POST | `/api/viewings/manage/{token}/reschedule-request` | Công khai | `{note?}`: khách xin đổi lịch; báo người phụ trách (một lần trong 10 phút) |
 | GET | `/api/properties/admin/all` | JWT | Mọi căn kể cả căn ẩn, cho trang Quản lý nhà |
 | POST | `/api/properties` | Quản lý | Thêm căn. `status` chỉ nhận `AVAILABLE` hoặc `HIDDEN` (mặc định `AVAILABLE`); `SOLD`: `400` |
 | PUT | `/api/properties/{id}` | Quản lý | Sửa căn, gồm đổi `status` (quy tắc bên dưới) |
@@ -477,7 +480,7 @@ Giá trị `lead_events.type` (danh sách đầy đủ ở `backend/src/leads/le
 - Tiếp nhận và phân công: `LEAD_CREATED`, `LEAD_ASSIGNED`, `LEAD_REASSIGNED`, `LEAD_REOPENED`, `NOTE_ADDED`, `RESPONSE_OVERDUE`
 - Luồng 1: `AI_SCORED`, `APPROVED`, `RESCHEDULE_REQUESTED`, `APPROVAL_TIMEOUT`
 - Luồng 2: `REMINDER_SENT`, `FEEDBACK_ASKED`, `WARM_NUDGE_SENT`, `WARM_NURTURE_STARTED`, `HOT_NUDGE_SENT`, `COLD_NURTURE_STARTED`, `LEAD_EXPIRED`, `LEAD_EXPIRED_NOTIFIED`, `STAFF_NUDGE_SENT`, `FOLLOWUP_FAILED`, `ATTENDANCE_CHECK_SENT`, `ATTENDANCE_ESCALATED`
-- Lịch xem: `VIEWING_RESCHEDULED`, `VIEWING_NO_SHOW`, `VIEWING_CANCELLED`, `CUSTOMER_RESCHEDULE_REQUESTED`
+- Lịch xem: `VIEWING_RESCHEDULED`, `VIEWING_NO_SHOW`, `VIEWING_CANCELLED`, `CUSTOMER_RESCHEDULE_REQUESTED`, `VIEWING_CONFIRMATION_SENT`, `VIEWING_CONFIRMATION_FAILED` (ghi chú `viewing=..;time=..;reason=..`)
 - Cảm nhận: `FEEDBACK_RECEIVED`, `FEEDBACK_ANALYZED`, `FEEDBACK_WORK_CREATED`, `FEEDBACK_WORK_UPDATED`, `FEEDBACK_ALERT_RESOLVED`
 - Hợp đồng: `CONTRACT_CREATED`, `CONTRACT_REDRAFT_REQUESTED`, `CONTRACT_DRAFTED`, `CONTRACT_SENT`, `CONTRACT_SIGNED`, `CONTRACT_REJECTED`, `CONTRACT_EXPIRED`, `DEPOSIT_RECEIVED`, `PROPERTY_RESERVED`, `PROPERTY_SOLD`
 - Trạng thái: `STATUS_CHANGED`
@@ -546,9 +549,10 @@ Các endpoint bổ sung phục vụ quyền nhận thư L9, việc đổi giờ,
 |---|---|---|---|
 | POST | `/api/viewings/manage/{token}/care-email-consent` | Công khai (token lịch) | `{granted: boolean}`; khách tự cấp hoặc rút quyền nhận thư chăm sóc L9 gắn với địa chỉ email hiện tại của hồ sơ (mặc định tắt, tách biệt `consent_marketing`) |
 | GET | `/api/viewings/reschedule-tasks` | JWT | Danh sách việc xử lý yêu cầu đổi giờ (`status=OPEN\|RESOLVED\|ALL`), sale chỉ thấy việc của khách mình phụ trách |
-| POST | `/api/viewings/{id}/reschedule-task/resolve` | JWT | `{note}`; đóng việc đổi giờ đang mở sau khi sale xử lý; L2 tiếp tục xét nhắc lịch hiện hành |
-| POST | `/api/viewings/{id}/l1b-prepare` | Secret | `{event, executionId}`; kiểm tra dấu gửi theo buổi & giờ hẹn, trả `{shouldSend, actionKey, reason?}` |
-| POST | `/api/viewings/{id}/l1b-finalize` | Secret | `{event, outcome, executionId, receipt?, reason?}`; cập nhật `delivery_actions` và bù `CONFIRMED`, `APPROVED`, `VIEWING_CONFIRMATION_SENT` còn thiếu |
+| POST | `/api/viewings/{id}/reschedule-task/resolve` | JWT | `{note}`; đóng việc đổi giờ khi khách đồng ý giữ giờ cũ, gửi khách thư báo lịch không đổi (trả thêm `mail`); L2 tiếp tục xét nhắc lịch hiện hành |
+| POST | `/api/viewings/{id}/l1b-prepare` | Secret | `{event, by?, executionId?, viewingTime?}`; lịch phải đã chốt trước. Trả `{action, actionId, actionKey, reason?}`, `action`: `SEND` / `SKIP` / `REVIEW` / `FINALIZE_ONLY` / `TELL_STAFF` (lịch còn hiệu lực nhưng không gửi thư được: không email, tới giờ hẹn, căn đã bán hoặc ẩn). `viewingTime` khác giờ hiện tại: `SKIP`. Khoá gửi của `rescheduled` kèm mã sự kiện `VIEWING_RESCHEDULED` |
+| POST | `/api/viewings/{id}/l1b-fail` | Secret | `{event, actionId?, executionId?, error}`; ghi kết quả gửi (`FAILED_BEFORE_SEND` khi chắc chưa gửi, `REVIEW` khi không rõ), ghi `VIEWING_CONFIRMATION_FAILED`, trả `{assigneeId, leadId, title, message, note, fields, actions}` để báo sale gọi khách. Gọi lại không ghi trùng |
+| POST | `/api/viewings/{id}/l1b-finalize` | Secret | `{event, actionId, viewingTime, by?, executionId?, receipt?}`; hoàn tất `delivery_actions` và ghi `VIEWING_CONFIRMATION_SENT` nếu còn thiếu. Không đổi trạng thái lead |
 | GET | `/api/contracts/{id}/l3-state` | Secret | Đọc trạng thái hiện tại của hợp đồng trước khi L3 nhắc ký hoặc đóng hết hạn (`{status, canRemind, canExpire, tokenExpired, ...}`) |
 | POST | `/api/feedback/{id}/l5-ack` | Secret | `{eventId, executionId}`; xác nhận n8n L5 đã tiếp nhận sự kiện từ `feedback_outbox_events` |
 | POST | `/api/feedback/{id}/l5-complete` | Secret | `{eventId, executionId}`; đánh dấu outbox L5 hoàn tất |
@@ -557,8 +561,8 @@ Các endpoint bổ sung phục vụ quyền nhận thư L9, việc đổi giờ,
 | POST | `/api/delivery-actions/{id}/delivered` | Secret | Ghi nhận nhà cung cấp đã tiếp nhận (kèm `receipt`) trước khi cập nhật DB phụ |
 | POST | `/api/delivery-actions/{id}/complete` | Secret | Hoàn tất hành động gửi (kèm `receipt`) |
 | POST | `/api/delivery-actions/{id}/fail` | Secret | Ghi kết quả lỗi `BEFORE_SEND` (cho phép thử lại) hoặc `AFTER_SEND` (đưa sang `REVIEW` để đối soát) |
-| GET | `/api/delivery-actions/review` | Quản lý (JWT) | Danh sách hành động cần đối soát (`REVIEW` hoặc `STARTED` quá hạn) |
-| POST | `/api/delivery-actions/review/{id}/resolve` | Quản lý (JWT) | `{resolution, receipt?, note}`; đối soát thủ công trước khi thử lại hay rollback |
+| GET | `/api/delivery-actions/review` | Quản lý (JWT) | Danh sách hành động cần đối soát (`REVIEW` hoặc `STARTED` quá 30 phút), kèm `leadName`. Trang `/admin/can-doi-soat` |
+| POST | `/api/delivery-actions/review/{id}/resolve` | Quản lý (JWT) | `{resolution, receipt?, note}`; đối soát thủ công trước khi thử lại hay rollback. L1B `delivered`: ghi `VIEWING_CONFIRMATION_SENT` theo lúc gửi; L1B `not-delivered`: không tự gửi lại |
 | GET | `/api/followups/review` | Quản lý (JWT) | Danh sách tác vụ `followup_tasks` ở trạng thái `REVIEW` (kèm biên nhận và thông tin đối soát) |
 | POST | `/api/followups/review/{id}/resolve` | Quản lý (JWT) | `{resolution: 'delivered' \| 'not-delivered', note?}`; đối soát tác vụ L2/L9 |
 | POST | `/api/reports/funnel-metrics` | Secret | `{periodStart, periodEnd}`; trả chỉ số L4 `version: 2` tách sản lượng trong kỳ (`activity`), tỷ lệ chuyển đổi cùng nhóm 7 ngày (`cohort`: `READY`/`NO_DATA`/`INCOMPLETE_WINDOW`) và 3 mốc hợp đồng (lập, ký, xác nhận thực thu cọc theo `deposit_received_at`) |
@@ -587,3 +591,4 @@ Các event mới trên `lead_events`: `CARE_EMAIL_CONSENT_GRANTED`, `CARE_EMAIL_
 | 20/11/2026 | Hoàng | FE-48: `POST /api/contracts` nhận `agreedPrice?`; `GET /api/contracts/{id}` thêm `agreedPrice`, khối `archive` và bỏ đường dẫn file; `GET /api/sign/{token}` thêm `agreedPrice`; thêm `GET /api/contracts/{id}/signed-file`; `Content-Disposition` và `X-Archive-Verified` được expose cho CORS |
 | 21/12/2026 | Nhóm phát triển | `harden-core-n8n-workflows`: thêm mục 9 (quyền nhận thư L9, `viewing_reschedule_tasks`, `delivery_actions`, `feedback_outbox_events`, `l1b-prepare/finalize`, `contracts/:id/l3-state`, `reports/funnel-metrics`) và gỡ toàn bộ endpoint/webhook Mautic |
 | 25/12/2026 | Hoàng | Quyền theo người phụ trách (mục 3.11): sale chỉ xem và xử lý khách của mình; `GET /viewings/schedule` thêm `canOpen`, `assignedUserId`, `assignedUserName` và che khách của người khác; `GET /leads/lookup` thêm `canOpen` |
+| 25/12/2026 | Hoàng | Lịch xem: duyệt chốt lịch trước, thư gửi sau (`approve`, `staff-links/confirm`, `PUT /viewings/{id}`, `attendance` trả `mail`); thêm `POST /leads/{id}/viewings`, `POST /viewings/{id}/l1b-fail`; token link duyệt có `u`; `GET /leads/{id}` thêm `approvalBlocked`, `confirmationMail`, `rescheduleRequest`; `NO_SHOW` chỉ từ giờ hẹn |

@@ -329,7 +329,7 @@
     {
       "parameters": {
         "content": "## 2. Kiểm tra lịch",
-        "height": 700,
+        "height": 980,
         "width": 840,
         "color": 6
       },
@@ -345,8 +345,8 @@
     {
       "parameters": {
         "content": "## 3. Gửi thư chốt lịch, báo giờ mới hoặc báo khách hẹn lại giờ\nThư lỗi hoặc khách không có email: ghi lại rồi báo sale gọi khách",
-        "height": 860,
-        "width": 1060,
+        "height": 1040,
+        "width": 1080,
         "color": 1
       },
       "type": "n8n-nodes-base.stickyNote",
@@ -711,8 +711,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2160,
-        420
+        2480,
+        320
       ],
       "credentials": {
         "httpHeaderAuth": {
@@ -742,8 +742,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2160,
-        620
+        2020,
+        820
       ],
       "credentials": {
         "httpHeaderAuth": {
@@ -810,8 +810,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        2400,
-        620
+        2240,
+        820
       ],
       "id": "276988af-125b-52d8-b943-886d55d03cb5",
       "name": "Báo sale gọi khách",
@@ -824,8 +824,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2620,
-        620
+        2460,
+        820
       ],
       "id": "0de0e084-8a93-5bbb-96fd-f8f1d49c0330",
       "name": "Kiểm tra đã báo sale"

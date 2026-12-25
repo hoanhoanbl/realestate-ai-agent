@@ -19,7 +19,7 @@ Toàn bộ 12 workflow sau phục vụ trực tiếp 4 vế đề tài (Visits, 
 | 6 | Bot Telegram tư vấn khách (AI Agent) | Webhook `telegram-khach` | `luong6Realestat0` | [luong-6-telegram-agent.md](luong-6-telegram-agent.md) | Đã bỏ mọi thu thập đồng ý marketing |
 | 6b | Nạp tri thức vào kho vector cho bot | 2 giờ sáng mỗi ngày (và chạy tay) | `luong6bRagNap001` | [luong-6b-nap-tri-thuc.md](luong-6b-nap-tri-thuc.md) | Ổn định (đã bật retry) |
 | 9 | Chăm khách theo bậc, sale duyệt thư, đóng STALE | Mỗi giờ 08:00–20:00; webhook khi sale duyệt | `luong9FollowupLadder` | [luong-9-follow-up-bac.md](luong-9-follow-up-bac.md) | Đã thống nhất kiểm tra REACH/QUIET, dùng quyền nhận thư L9 riêng gắn email, tích hợp FE-56 (`/duyet-thu/[token]`) và đối soát SMTP |
-| Thông báo | Gửi tin cho nhân viên (email, Telegram, push) | Luồng khác gọi | `thongBaoNhanVien` | [thong-bao-nhan-vien.md](thong-bao-nhan-vien.md) | Sub-workflow lõi — phải import và publish trước các luồng gọi |
+| Thông báo | Gửi tin cho nhân viên (email, Telegram) | Luồng khác gọi | `thongBaoNhanVien` | [thong-bao-nhan-vien.md](thong-bao-nhan-vien.md) | Sub-workflow lõi — phải import và publish trước các luồng gọi |
 | Theo dõi phản hồi (L5b) | Giao thông báo việc mới, nhắc sale, báo quản lý | L2/L5 gọi; chạy tay để test | `feedbackWorkNotifications` | [luong-5-theo-doi-sau-phan-hoi.md](luong-5-theo-doi-sau-phan-hoi.md) | Sub-workflow lõi — phải import và publish trước L2 và L5 |
 | Error | Báo quản lý khi một luồng khác lỗi | Luồng khác lỗi | `errorWfRealestat` | [error-workflow.md](error-workflow.md) | Sub-workflow lõi — báo email và Telegram độc lập |
 

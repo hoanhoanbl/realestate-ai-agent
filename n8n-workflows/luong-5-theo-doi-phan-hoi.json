@@ -223,7 +223,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const s=$('Bắt đầu thông báo').item.json;\nif(s.kind==='ESCALATE' && $json.emailSent!==true) throw new Error('Chưa xác nhận email quản lý');\nif($json.emailSent!==true && $json.telegramSent!==true && $json.pushSent!==true) throw new Error('Chưa có kênh nào xác nhận thành công');\nreturn {json:$json};"
+        "jsCode": "const s=$('Bắt đầu thông báo').item.json;\nif(s.kind==='ESCALATE' && $json.emailSent!==true) throw new Error('Chưa xác nhận email quản lý');\nif($json.emailSent!==true && $json.telegramSent!==true) throw new Error('Chưa có kênh nào xác nhận thành công');\nreturn {json:$json};"
       },
       "onError": "continueErrorOutput"
     },

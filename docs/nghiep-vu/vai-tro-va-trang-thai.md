@@ -84,7 +84,7 @@ Mỗi khách có một sale phụ trách: hệ thống chia lần lượt cho c�
 | Thanh toán, hợp đồng mua bán công chứng, sang tên | Hệ thống dừng ở hợp đồng đặt cọc và "đã bán" |
 | Khách tự chọn giờ mới khi đổi lịch | Khách chỉ gửi yêu cầu, nhân viên chọn giờ |
 | Gộp các hồ sơ trùng đã có từ trước trong database | Từ FE-33 khách mới được nhận ra bằng số điện thoại; hồ sơ trùng cũ cần quản lý duyệt riêng |
-| SMS, Zalo, gọi điện tự động | Kênh gửi khách là email, kênh báo nhân viên là email, Telegram, thông báo đẩy. Ở Việt Nam kênh chính là Zalo và điện thoại: ghi là hạn chế đã biết |
+| SMS, Zalo, gọi điện tự động | Kênh gửi khách là email, kênh báo nhân viên là email, Telegram. Ở Việt Nam kênh chính là Zalo và điện thoại: ghi là hạn chế đã biết |
 | Sau bán (xin đánh giá, xin giới thiệu) | Ngoài vòng đời đặt cọc |
 
 ## 4. Vai trò và quyền

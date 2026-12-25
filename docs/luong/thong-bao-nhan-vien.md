@@ -1,6 +1,6 @@
 # Thông báo nhân viên (dùng chung)
 
-File: `n8n-workflows/thong-bao-nhan-vien.json` (12 node, không tính ghi chú; id `thongBaoNhanVien`).
+File: `n8n-workflows/thong-bao-nhan-vien.json` (10 node, không tính ghi chú; id `thongBaoNhanVien`).
 Kích hoạt: do workflow khác gọi bằng node **Execute Workflow** (`Khi được gọi`). Không có webhook và không tự chạy. Chỉ workflow cùng chủ sở hữu được gọi (`callerPolicy: workflowsFromSameOwner`).
 
 Khung chung của các tài liệu luồng: [README.md](README.md).
@@ -10,7 +10,7 @@ Khung chung của các tài liệu luồng: [README.md](README.md).
 Nhiều luồng cần "báo người": lead HOT mới, khách muốn gặp nhân viên, khách đã nóng lên trên Mautic, nhắc điểm danh. Thay vì mỗi luồng tự soạn email và tin Telegram, mọi luồng gọi một chỗ chung. Chỗ này:
 
 - Chọn **đúng người** cần báo (sale phụ trách của khách, hoặc quản lý nếu chưa có ai).
-- Gửi qua **ba kênh**: email, Telegram cá nhân, thông báo đẩy trên app. Kênh nào người đó không có thì bỏ qua.
+- Gửi qua **hai kênh**: email và Telegram cá nhân. Kênh nào người đó không có thì bỏ qua.
 - Trả về kết quả từng kênh để luồng gọi biết có báo được không.
 
 Quy tắc nghiệp vụ (ai nhận thông báo, quản lý nhận khi nào): [nghiep-vu/00-tiep-nhan.md](../nghiep-vu/00-tiep-nhan.md) mục 7.1.
@@ -20,10 +20,10 @@ Quy tắc nghiệp vụ (ai nhận thông báo, quản lý nhận khi nào): [ng
 | Bên | Vai trò |
 |---|---|
 | Luồng gọi | Soạn nội dung (tiêu đề, bảng thông tin, nút) và xác định người nhận |
-| Sale phụ trách | Nhận qua email riêng, Telegram cá nhân, push |
+| Sale phụ trách | Nhận qua email riêng và Telegram cá nhân |
 | Quản lý | Nhận thay khi lead chưa có sale hoặc sale không có kênh nào dùng được |
 | Backend | Cho biết kênh của một nhân viên (`GET /api/users/:id/notify-target`) |
-| SMTP, Telegram, Expo | Dịch vụ gửi |
+| SMTP, Telegram | Dịch vụ gửi |
 
 ## 3. Từng bước
 
@@ -38,8 +38,8 @@ Luồng gọi (Execute Workflow)
                           v
                       Chuẩn hoá
                           |
-[2 Gửi email, Telegram và thông báo đẩy]
-   Gửi email? -> Email nhân viên -> Có Telegram? -> Gửi Telegram -> Có push? -> Gửi thông báo đẩy -> Kết quả
+[2 Gửi email và Telegram]
+   Gửi email? -> Email nhân viên -> Có Telegram? -> Gửi Telegram -> Kết quả
 ```
 
 **1. Nhận yêu cầu thông báo.**
@@ -51,18 +51,18 @@ Luồng gọi (Execute Workflow)
 | `fields` | Các dòng thông tin `{ icon, label, value }` hoặc đường kẻ `{ sep: true }` |
 | `message`, `note` | Đoạn chữ thêm; `note` hiện trong khung trích dẫn |
 | `actions` | Nút bấm `{ label, url }`. Telegram chỉ nhận link `https://`; link khác hiện dạng chữ |
-| `level`, `leadId` | Mức HOT, WARM, COLD (chọn biểu tượng) và mã khách (đi kèm push) |
+| `level`, `leadId` | Mức HOT, WARM, COLD (chọn biểu tượng) và mã khách |
 | `assigneeId` | Mã người phụ trách. **Có khoá này** (kể cả `0` hoặc `null` = chưa có ai) là cách gọi mới |
 | `emailTo`, `emailHtml` | Cách gọi cũ: địa chỉ email và thân thư tự soạn |
 | `mode` | `send` (mặc định) hoặc `update` (sửa tin Telegram cũ) |
 
 `Chuẩn hoá` chọn người nhận:
 
-- **Cách gọi mới (có `assigneeId`):** lấy kênh của người đó qua `Lấy kênh người phụ trách`. Có ít nhất một kênh hợp lệ (email đúng dạng, chat id Telegram số, token Expo) thì chỉ gửi cho người đó qua các kênh họ có. Không có kênh nào dùng được, hoặc `assigneeId` là `0`, hoặc không tìm thấy người đó, thì **gửi email cho quản lý** và đặt `fallbackToManager = true`.
-- **Cách gọi cũ (không có `assigneeId`):** gửi email tới `emailTo` (mặc định `staffEmail`) và tin Telegram tới nhóm chung `TELEGRAM_SALE_CHAT_ID`. Không gửi push.
+- **Cách gọi mới (có `assigneeId`):** lấy kênh của người đó qua `Lấy kênh người phụ trách`. Có ít nhất một kênh hợp lệ (email đúng dạng, chat id Telegram số) thì chỉ gửi cho người đó qua các kênh họ có. Không có kênh nào dùng được, hoặc `assigneeId` là `0`, hoặc không tìm thấy người đó, thì **gửi email cho quản lý** và đặt `fallbackToManager = true`.
+- **Cách gọi cũ (không có `assigneeId`):** gửi email tới `emailTo` (mặc định `staffEmail`) và tin Telegram tới nhóm chung `TELEGRAM_SALE_CHAT_ID`.
 
-**2. Gửi email, Telegram và thông báo đẩy.**
-Ba kênh chạy **độc lập**: kênh nào lỗi cũng không dừng kênh khác. Email dùng nội dung `emailHtml` của luồng gọi, hoặc tự dựng từ `title`, `fields`, `message`, `note`, `actions`. Telegram gửi bằng bot sale (`TELEGRAM_BOT_TOKEN`) dạng HTML, tối đa 4000 ký tự, nút 2 cái mỗi hàng. Push gửi qua dịch vụ Expo (`https://exp.host/--/api/v2/push/send`).
+**2. Gửi email và Telegram.**
+Hai kênh chạy **độc lập**: kênh nào lỗi cũng không dừng kênh khác. Email dùng nội dung `emailHtml` của luồng gọi, hoặc tự dựng từ `title`, `fields`, `message`, `note`, `actions`. Telegram gửi bằng bot sale (`TELEGRAM_BOT_TOKEN`) dạng HTML, tối đa 4000 ký tự, nút 2 cái mỗi hàng.
 
 `Kết quả` trả về:
 
@@ -72,7 +72,6 @@ Ba kênh chạy **độc lập**: kênh nào lỗi cũng không dừng kênh kh�
 | `fallbackToManager` | `true` nếu phải chuyển cho quản lý |
 | `emailSent`, `emailError` | Kết quả email |
 | `telegramSent`, `telegramSkipped`, `telegramError`, `telegramMessageId`, `telegramChatId` | Kết quả Telegram; `Skipped` khi không có chat id hoặc chưa bật bot |
-| `pushSent`, `pushSkipped`, `pushError` | Kết quả push |
 
 Với cách gọi cũ, email lỗi vẫn **ném lỗi** cho luồng gọi (giữ hành vi trước FE-35). Với cách gọi mới thì chỉ ghi vào `emailError`.
 
@@ -90,14 +89,14 @@ Chế độ `update` (sửa tin Telegram bằng `telegramMessageId`) vẫn còn 
 
 [Luồng 3](luong-3-hop-dong.md) **không** gọi sub-workflow này: nó gửi email trực tiếp.
 
-Backend chỉ cung cấp `GET /api/users/:id/notify-target` (header `X-Webhook-Secret`), trả `{ id, name, email, role, telegramChatId, pushToken }`, không trả mật khẩu. Hợp đồng chi tiết: [api-contract.md](../api-contract.md). Sale tự nhập chat id Telegram ở trang Tài khoản (FE-39) và backend có `POST /api/users/me/push-token` để app Expo (FE-27, chưa đưa sang `main`) lưu push token. Thiết kế thông báo đúng người: [FE-35](../fe-35-thong-bao-phu-trach.md).
+Backend chỉ cung cấp `GET /api/users/:id/notify-target` (header `X-Webhook-Secret`), trả `{ id, name, email, role, telegramChatId }`, không trả mật khẩu. Hợp đồng chi tiết: [api-contract.md](../api-contract.md). Sale tự nhập chat id Telegram ở trang Tài khoản (FE-39). Thiết kế thông báo đúng người: [FE-35](../fe-35-thong-bao-phu-trach.md).
 
 ## 5. Khi lỗi thì sao
 
 | Tình huống | Điều xảy ra |
 |---|---|
 | Không lấy được kênh người phụ trách | `Lấy kênh người phụ trách` bắt lỗi và đi tiếp; coi như người đó không có kênh, chuyển quản lý |
-| Một kênh gửi lỗi (SMTP, Telegram, Expo) | Thử lại, rồi ghi `…Error` vào kết quả và chạy tiếp các kênh còn lại |
+| Một kênh gửi lỗi (SMTP, Telegram) | Thử lại, rồi ghi `…Error` vào kết quả và chạy tiếp các kênh còn lại |
 | Thiếu `title`, hoặc thiếu cả `message` lẫn `fields` | `Chuẩn hoá` ném lỗi, luồng gọi nhận lỗi |
 | Cách gọi cũ và email hỏng | Ném lỗi cho luồng gọi |
 
@@ -115,15 +114,15 @@ Luồng gọi tự quyết làm gì với kết quả. Ví dụ luồng 1 chỉ 
 
 Hiện trạng:
 
-- **Server:** [trien-khai.md mục 4](../trien-khai.md) ghi đã bật (5/11), là bản trước FE-35. Bản mô tả ở đây (có `assigneeId`, push, `notify-target`) **chưa lên server**.
+- **Server:** [trien-khai.md mục 4](../trien-khai.md) ghi đã bật (5/11), là bản trước FE-35. Bản mô tả ở đây (có `assigneeId`, `notify-target`) **chưa lên server**.
 - **Thứ tự phát hành:** deploy backend (có `notify-target`), rồi import sub-workflow **trước** luồng 1b và luồng 1. Chi tiết: [trien-khai.md mục 9d](../trien-khai.md#9d-thông-báo-theo-sale-và-duyệt-lịch-qua-link-fe-35). Không SQL, không biến `.env` mới.
 - **Đã kiểm:** `node scripts/check-notification-routing.cjs` (người nhận, kênh thiếu, dự phòng quản lý, cách gọi cũ) và thử trong n8n cô lập với SMTP giả.
-- **Chưa kiểm trên server:** Telegram cá nhân và push thật (mới thử bằng script và nhánh "bỏ qua").
+- **Chưa kiểm trên server:** Telegram cá nhân thật (mới thử bằng script và nhánh "bỏ qua").
 
 ## 7. Cách chạy thử
 
 1. Bảo đảm sub-workflow đang bật và backend có `notify-target`.
 2. Trên trang Tài khoản, nhập chat id Telegram cho một sale; gán một lead cho sale đó.
-3. Đặt một lịch xem cho lead (xem [luồng 1](luong-1-dat-lich.md) mục 7). Mong đợi: **chỉ** sale đó nhận email, Telegram và push (nếu có token); nhóm sale chung không nhận.
+3. Đặt một lịch xem cho lead (xem [luồng 1](luong-1-dat-lich.md) mục 7). Mong đợi: **chỉ** sale đó nhận email và Telegram (nếu có chat id); nhóm sale chung không nhận.
 4. Gán lead cho người không có kênh nào, hoặc để lead chưa có người phụ trách. Mong đợi: quản lý nhận email, kết quả có `fallbackToManager = true`.
-5. Trong n8n Executions, mở lần chạy của sub-workflow và xem node `Kết quả` có đủ `emailSent`, `telegramSent` hoặc `telegramSkipped`, `pushSent` hoặc `pushSkipped`.
+5. Trong n8n Executions, mở lần chạy của sub-workflow và xem node `Kết quả` có đủ `emailSent`, `telegramSent` hoặc `telegramSkipped`.

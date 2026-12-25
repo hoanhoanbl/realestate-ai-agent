@@ -108,7 +108,7 @@ Chủ luồng theo [quy-trinh-git.md](quy-trinh-git.md) mục "Ai giữ phần n
 | L6 Telegram Agent | Hoàng | Giữ | Không đổi logic. Còn việc chạy thử với Gemini và Telegram thật (FE-36) | Trung bình |
 | L6b Nạp tri thức | Hoàng | Giữ, sửa nhẹ | Bật retry khi lỗi (LH-53) | Thấp |
 | L7, L8 Mautic | Hậu | **Đóng băng** | Không làm thêm. Ghi rõ trong báo cáo là phần mở rộng | |
-| Thông báo nhân viên | Hoàng | Giữ, sửa nhẹ | Thêm kênh push Expo khi có app; L9 dùng chung | Thấp |
+| Thông báo nhân viên | Hoàng | Giữ, sửa nhẹ | L9 dùng chung | Thấp |
 | Error workflow | Hoàng | Sửa nhẹ | Thêm báo Telegram (LH-52) | Thấp |
 | **L9 Follow-up theo bậc** | Hậu | **Mới** | Mục 7.1. Task FE-45 | Cao |
 
@@ -146,7 +146,7 @@ Không phải việc n8n, nhưng thiếu thì luồng không chạy được:
 | Chủ của L9 | **Hậu** (follow-up và `followup_tasks` thuộc phần Hậu giữ) |
 | Bước duyệt của L9 | Sale nhận gợi ý của AI qua Telegram hoặc mail, mở link, sửa thư rồi bấm gửi; chỉ khách đã đồng ý nhận tin mới nhận thư. Cùng cách với duyệt lịch (FE-35) |
 | Ai viết PR nền FE-43 | **Hoàng**; Hậu duyệt vì sửa file thuộc phần Hậu giữ |
-| App Expo (FE-27, FE-28) | **Dời** sang "làm sau nếu có time" |
+| App điện thoại (FE-27, FE-28) | **Bỏ** (25/12): môn chỉ yêu cầu web |
 | Langfuse (FE-25) | Giữ nguyên, vẫn là việc đầu tiên bị cắt nếu thiếu giờ |
 | Cấp mã task và cập nhật `danh-sach-task.md`, `danh-sach-lo-hong.md`, `README.md` | Làm ở CH-09 và DC-14 |
 | Lỗ hổng 5, trùng lịch theo sale (18/11) | **Đưa lên làm ngay** thành FE-53, không để "làm sau": đây là ràng buộc thật của nghề và dễ lộ khi demo. Hai buổi của một sale ở hai căn cách nhau 90 phút; chặn khi chia sale và khi duyệt, đổi giờ. Quy tắc: [nghiep-vu/01-visits.md](nghiep-vu/01-visits.md) mục 1.6 |

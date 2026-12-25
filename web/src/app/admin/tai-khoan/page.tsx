@@ -141,7 +141,6 @@ function ManageAccounts() {
         {notice && <Alert tone="success">{notice}</Alert>}
         {error && <Alert>{error}</Alert>}
         <div className="ac-grid">
-          {/* Cột trạng thái app điện thoại ẩn đến khi làm app (FE-27) */}
           <DataTable
             className="ac-table"
             caption="Danh sách tài khoản nhân viên"

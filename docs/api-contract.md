@@ -17,18 +17,18 @@ Tài liệu từng luồng n8n: [docs/luong/](luong/README.md). Quy tắc nghi�
 
 **Cập nhật gần đây (đã vào `dev`):**
 
-- **FE-39:** `GET /api/users/me/routing` có JWT trả cấu hình nhận khách của chính người đăng nhập (`id, name, email, role, telegramChatId, acceptingLeads`), không trả hash hay push token. Sale vẫn không được xem `/users` hay sửa routing của người khác. Xem [FE-39](fe-39-admin-phu-trach.md).
+- **FE-39:** `GET /api/users/me/routing` có JWT trả cấu hình nhận khách của chính người đăng nhập (`id, name, email, role, telegramChatId, acceptingLeads`), không trả hash. Sale vẫn không được xem `/users` hay sửa routing của người khác. Xem [FE-39](fe-39-admin-phu-trach.md).
 - **FE-38:** `POST /feedback/link/:leadId` nhận body tùy chọn `{viewingId}` cho buổi ATTENDED; mỗi buổi có link riêng, link hex cũ thuộc buổi đầu. `/stats` thêm `bySource`, `byAssignee`, `overdueResponses`. `/followups/claim` dùng `type: STAFF_NUDGE, viewingId: 0, viewingTime: assignedAt` cho cảnh báo phản hồi theo phiên; lịch xem vẫn dùng ID và giờ thật. Triển khai, quyền readonly và checkpoint cũ: [FE-38](fe-38-han-phan-hoi.md).
 - **FE-33:** [Hợp đồng API tiếp nhận và phân công sale](fe-33-nen-tiep-nhan.md#hợp-đồng-api) bổ sung `POST /leads`, `POST /leads/intake`, lookup theo số điện thoại, chuyển người phụ trách, ghi chú và cấu hình nhận khách. Lead có trạng thái `CONSULTING`; email và ngân sách có thể `null` với khách chưa đặt lịch. Các API đặt lịch cũ giữ đầu vào bắt buộc; phần chuyển tiếp chống trùng số được ghi tại tài liệu FE-33.
 
 ## Tổng quan luồng
 
 ```
-Khách đăng ký xem nhà (web khu khách; app chỉ dành cho nhân viên)
+Khách đăng ký xem nhà (web khu khách)
   -> Backend lưu lead + viewing (lead.status = NEW, automationStatus = PENDING)
   -> Backend POST webhook sang n8n (luồng 1)
   -> n8n: AI chấm điểm, gửi email "đã nhận yêu cầu" cho khách,
-          báo sale phụ trách (email, Telegram, push; kèm link Duyệt / Đổi giờ)
+          báo sale phụ trách (email, Telegram; kèm link Duyệt / Đổi giờ)
   -> n8n gọi ngược Backend để cập nhật điểm (automationStatus = COMPLETED); luồng 1 kết thúc, không chờ duyệt
   -> Nhân viên bấm Duyệt (link /duyet/<mã> hoặc web admin) -> Backend gọi luồng 1b
      -> n8n gửi email chốt lịch, PUT status = CONFIRMED
@@ -120,7 +120,7 @@ Chung cho mọi callback:
 
 - `level`: `HOT` | `WARM` | `COLD` (HOT khi score >= 70, WARM 40-69, COLD < 40)
 - `score`: số nguyên 0-100
-- `staffNotified`: `true` nếu ít nhất một kênh (email, Telegram hoặc push) báo được cho nhân viên; `false` nếu không kênh nào gửi được. Luồng 1 báo sale phụ trách ở **mọi** mức, nên thường là `true`.
+- `staffNotified`: `true` nếu ít nhất một kênh (email hoặc Telegram) báo được cho nhân viên; `false` nếu không kênh nào gửi được. Luồng 1 báo sale phụ trách ở **mọi** mức, nên thường là `true`.
 - `approvalUrl` (tùy chọn, **bỏ từ FE-35**): luồng 1 không còn chờ duyệt nên không gửi nữa; backend vẫn nhận trường này cho các lần chạy cũ đang chờ lúc deploy.
 - Backend lưu các trường trên và đặt `automationStatus = COMPLETED`.
 
@@ -285,7 +285,7 @@ Chặn đặt trùng và lạm dụng cho `POST /api/viewings` (khách, bot):
 | POST | `/api/viewings/{id}/staff-links` | Secret | `{approveUrl, rescheduleUrl}` trỏ tới `/duyet/<mã>` trên web; 404 nếu buổi xem không có |
 | GET | `/api/viewings/staff-links/{token}` | Công khai (token có chữ ký) | Tóm tắt `{action, leadName, propertyName, propertyAddress, viewingTime, leadStatus, viewingStatus, canAct, refusal}`; không trả SĐT/email, không đổi gì. Token sai: 404 |
 | POST | `/api/viewings/staff-links/{token}/confirm` | Công khai (token có chữ ký) | `{ok, action, already?}`; 400 kèm lý do khi khách đã hủy, đã duyệt, có buổi xem mới hơn, quá giờ hẹn, hoặc AI chưa chấm (chỉ với duyệt); 502 nếu n8n lỗi |
-| GET | `/api/users/{id}/notify-target` | Secret | `{id, name, email, role, telegramChatId, pushToken}` cho sub-workflow thông báo; không trả hash |
+| GET | `/api/users/{id}/notify-target` | Secret | `{id, name, email, role, telegramChatId}` cho sub-workflow thông báo; không trả hash |
 
 Token là `base64url({v: viewingId, a: approve|reschedule}).HMAC-SHA256(WEBHOOK_SECRET)`; hạn dùng tính theo giờ hẹn hiện tại của buổi xem lúc bấm, không nằm trong token. Xác nhận gọi webhook `viewing-admin-action` với `event` = `approved` | `reschedule_requested` và `viewingId` (luồng 1b). Xem [FE-35](fe-35-thong-bao-phu-trach.md).
 
@@ -326,8 +326,6 @@ Quy tắc nghiệp vụ: [nghiep-vu/00-tiep-nhan.md](nghiep-vu/00-tiep-nhan.md).
 | GET | `/api/users/assignees` | JWT | `[{id, name, role, acceptingLeads}]` danh sách người nhận khách |
 | GET | `/api/users/me/routing` | JWT | Cấu hình nhận khách của chính mình (FE-39) |
 | PUT | `/api/users/{id}/routing` | JWT | `{acceptingLeads?, telegramChatId?}`; chỉ sửa được của mình, quản lý sửa được của người khác (FE-39) |
-| POST | `/api/users/me/push-token` | JWT | Lưu push token của app (trả `200`) |
-| DELETE | `/api/users/me/push-token` | JWT | Xoá push token (trả `200`) |
 
 **Ghi nhận liên hệ FE-44 (local, chưa merge):** hai route mới trả `201`; thiếu JWT `401`, sale khác người phụ trách `403`, lead không tồn tại `404`, kết quả không hợp lệ hoặc lead `LOST`/`SIGNED` trả `400`. Actor và thời điểm lấy ở server, không nhận từ body. Cả hai ghi `firstResponseAt` khi đang trống. Khoá dòng lead và lưu mốc/event trong cùng transaction. Điểm danh `ATTENDED` tự ghi mốc liên hệ nếu chưa có, cùng transaction đổi trạng thái buổi xem; `NO_SHOW` không đánh dấu đã liên hệ. `admin-status` dùng trường `reason`, cũng chỉ chấp nhận sáu lý do thủ công như `lostReason` của `PUT status`; lịch đang mở được huỷ trong cùng transaction khi đóng lead, và giữ chặn `DEPOSIT -> LOST`.
 

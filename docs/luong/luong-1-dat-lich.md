@@ -79,7 +79,7 @@ Ba node `Email khách HOT`, `Email khách WARM`, `Email khách COLD` gửi nội
 - `Thông báo nhân viên` gọi sub-workflow [thong-bao-nhan-vien.md](thong-bao-nhan-vien.md) với `assigneeId` lấy từ `assignedUserId` trong body. Có sale phụ trách thì chỉ gửi cho người đó; chưa có thì gửi quản lý.
 
 **6. Lưu kết quả AI.**
-`Lưu kết quả AI` gọi `PUT /api/leads/{leadId}/ai-result` với điểm, mức, lý do, nội dung email (`aiReply`), `emailSent` và `staffNotified` (đúng khi ít nhất một kênh email, Telegram hay push gửi được). Sau đó `Ghi log AI_SCORED` ghi sự kiện vào lịch sử khách. Điểm AI phải được lưu thì sale mới duyệt được: backend từ chối duyệt lead mà AI chưa chấm xong.
+`Lưu kết quả AI` gọi `PUT /api/leads/{leadId}/ai-result` với điểm, mức, lý do, nội dung email (`aiReply`), `emailSent` và `staffNotified` (đúng khi ít nhất một kênh email hay Telegram gửi được). Sau đó `Ghi log AI_SCORED` ghi sự kiện vào lịch sử khách. Điểm AI phải được lưu thì sale mới duyệt được: backend từ chối duyệt lead mà AI chưa chấm xong.
 
 ## 4. Nối với hệ thống
 
@@ -91,7 +91,7 @@ Ba node `Email khách HOT`, `Email khách WARM`, `Email khách COLD` gửi nội
 | Luồng 1 → backend | `PUT /api/leads/:id/ai-result` | Lưu điểm |
 | Luồng 1 → backend | `POST /api/leads/:id/events` | Ghi `AI_SCORED` |
 | Luồng 1 → backend | `PUT /api/leads/:id/automation-status` | Báo `FAILED` khi lỗi |
-| Luồng 1 → sub-workflow | `Thông báo nhân viên` | Gửi email, Telegram, push |
+| Luồng 1 → sub-workflow | `Thông báo nhân viên` | Gửi email, Telegram |
 
 Body backend gửi: `leadId`, `viewingId`, `name`, `email`, `phone`, `budget`, `needs`, `source`, `propertyId`, `viewingTime`, `manageToken`, `assignedUserId`, `eventId`. Chi tiết trường và mã lỗi: [api-contract.md](../api-contract.md).
 

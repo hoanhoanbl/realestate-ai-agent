@@ -371,8 +371,13 @@ const url = process.env.FE33_TEST_DATABASE_URL;
       expect(l3State.canRemind).toBe(false);
       expect(l3State.shouldExpire).toBe(false);
 
-      // Confirm deposit receipt (strictly inside [periodStart, periodEnd])
+      // Confirm deposit receipt (strictly inside [periodStart, periodEnd]).
+      // Lùi cả mốc tạo lead và hợp đồng: máy chạy nhanh thì chúng vừa tạo chưa tới 50 ms, rơi sau periodEnd.
+      await db.getRepository(Lead).update(lead.id, {
+        createdAt: new Date(Date.now() - 4_000),
+      });
       await db.getRepository(Contract).update(contract.id, {
+        createdAt: new Date(Date.now() - 3_000),
         signedAt: new Date(Date.now() - 2_000),
         depositReceivedAt: new Date(Date.now() - 1_000),
       });

@@ -30,4 +30,4 @@ GRANT SELECT (id, lead_id, property_id, title, deposit_amount, property_price, s
               approved_by, created_by, signed_at, created_at) ON contracts TO n8n_readonly;
 GRANT SELECT (id, lead_id, rating, interest, comment, submitted_at,
               ai_sentiment, ai_summary, ai_next_action, created_at) ON feedbacks TO n8n_readonly;
--- Bảng users (mật khẩu băm, push token) không được cấp gì.
+-- Bảng users (mật khẩu băm, chat id Telegram) không được cấp gì.

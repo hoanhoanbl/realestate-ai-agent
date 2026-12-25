@@ -83,7 +83,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
     await db.getRepository(User).save({ name: 'Quản lý', email: 'manager@example.test', role: 'MANAGER', passwordHash: 'hash-must-not-leak' });
     sale = await db.getRepository(User).save({
       name: 'Sale An', email: 'an@example.test', role: 'SALE', passwordHash: 'hash-must-not-leak',
-      telegramChatId: '123456789', pushToken: 'ExponentPushToken[abc123]',
+      telegramChatId: '123456789',
     });
   });
 
@@ -106,7 +106,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
   it('notify-target: cần secret, trả kênh của người đó và không lộ mật khẩu', async () => {
     await request(http).get(`/api/users/${sale.id}/notify-target`).expect(401);
     const res = await request(http).get(`/api/users/${sale.id}/notify-target`).set('X-Webhook-Secret', secret).expect(200);
-    expect(res.body).toEqual({ id: sale.id, name: 'Sale An', email: 'an@example.test', role: 'SALE', telegramChatId: '123456789', pushToken: 'ExponentPushToken[abc123]' });
+    expect(res.body).toEqual({ id: sale.id, name: 'Sale An', email: 'an@example.test', role: 'SALE', telegramChatId: '123456789' });
     expect(JSON.stringify(res.body)).not.toContain('hash-must-not-leak');
     await request(http).get('/api/users/9999/notify-target').set('X-Webhook-Secret', secret).expect(404);
   });

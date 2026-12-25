@@ -1129,7 +1129,6 @@ export interface UserAccount {
   email: string;
   name: string;
   role: "MANAGER" | "SALE";
-  pushToken: string | null;
   telegramChatId: string | null;
   acceptingLeads: boolean;
   lastAssignedAt: string | null;

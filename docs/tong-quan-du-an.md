@@ -17,7 +17,7 @@ Theo tài liệu thầy giao:
 - **Mục tiêu môn:** kết hợp workflow automation (n8n) với API, webhook, database, AI/LLM, human-in-the-loop và monitoring để giải một **bài toán thực tế**.
 - **Kiến trúc gợi ý cho mỗi luồng:** `Trigger → Xử lý dữ liệu → API → AI → Quyết định → Hành động → Người duyệt → Log/Giám sát`.
 - **Tiêu chí luồng tốt:** không chỉ "A → B"; phải có dữ liệu thực tế, xử lý lỗi, retry, xác thực, log, bước duyệt và kết quả đo được.
-- **Yêu cầu thêm trên lớp:** mỗi thành viên làm **luồng n8n riêng, tối thiểu 12 bước**. n8n chạy trên host (máy chủ chung) hoặc Linux. Sản phẩm có **web và app**.
+- **Yêu cầu thêm trên lớp:** mỗi thành viên làm **luồng n8n riêng, tối thiểu 12 bước**. n8n chạy trên host (máy chủ chung) hoặc Linux. Sản phẩm là **web**.
 
 ## 2. Đề tài
 
@@ -57,7 +57,7 @@ Một văn phòng môi giới bất động sản nhỏ (dữ liệu mẫu: 10 c
 | Vai | Làm gì trong hệ thống | Kênh |
 |---|---|---|
 | Khách mua nhà | Xem nhà, đăng ký xem, nhận email, ký hợp đồng cọc | Web (khu khách), email, Telegram bot |
-| Nhân viên sale | Nhận lead đã chấm điểm, duyệt lịch xem, cập nhật trạng thái khách | Email, Telegram, web admin, app Expo |
+| Nhân viên sale | Nhận lead đã chấm điểm, duyệt lịch xem, cập nhật trạng thái khách | Email, Telegram, web admin |
 | Quản lý | Duyệt hợp đồng, nhận báo cáo tuần, cảnh báo lỗi, quản lý nhân sự | Email, web admin |
 
 ## 5. Vòng đời của khách (trạng thái lead)
@@ -93,7 +93,7 @@ Cột "Vế đề tài" cho biết luồng thuộc vế nào của đề tài. L
 | **6b. Nạp tri thức cho bot** | Visits & Q&A | Schedule (2 giờ sáng) | Đọc nhà và tài liệu FAQ → cắt đoạn, tạo embedding → lưu pgvector cho công cụ "Hỏi đáp tri thức" của luồng 6 | RAG, embedding Gemini, pgvector | **Hoàng** |
 | **7. Đồng bộ sang Mautic** | **Mở rộng**: Marketing Auto | Webhook (`lead-changed`) | Nhận thay đổi từ lead → tạo/cập nhật Contact kèm Tag (thành phố, level, source, status) | Mautic REST API, data mapping | **Hậu** |
 | **8. Mautic báo về n8n** | **Mở rộng**: Marketing Auto | Webhook (Mautic) | Khách mở email, bấm link, tăng điểm → n8n ghi nhận và báo sale khi vượt ngưỡng | Webhook receiver, scoring sync | **Hậu** |
-| **Thông báo nhân viên (dùng chung)** | Dùng chung | Execute Workflow | Báo đúng sale phụ trách qua email, Telegram cá nhân, push; không có kênh thì báo quản lý | Sub-workflow, định tuyến người nhận | **Hoàng** |
+| **Thông báo nhân viên (dùng chung)** | Dùng chung | Execute Workflow | Báo đúng sale phụ trách qua email, Telegram cá nhân; không có kênh thì báo quản lý | Sub-workflow, định tuyến người nhận | **Hoàng** |
 | **Error workflow (dùng chung)** | Monitoring | Error Trigger | Luồng nào lỗi thì gửi email cảnh báo quản lý | Giám sát | **Hoàng** |
 
 Tài liệu từng luồng: [luong/README.md](luong/README.md).
@@ -121,7 +121,7 @@ Thêm node mới thì đặt trong khung đúng nhóm; khung không đủ chỗ 
 ## 7. Kiến trúc hệ thống
 
 ```
- KÊNH        Web khách · Web admin · Email · Telegram (bot khách, bot sale) · App Expo (giai đoạn 4)
+ KÊNH        Web khách · Web admin · Email · Telegram (bot khách, bot sale)
                                      │
  n8n         14 workflow: L1 L1b L2 L3 L4 L5 L6 L6b L7 L8 L9 (L9 mới ở local)
                           + "Thông báo nhân viên" + "Theo dõi phản hồi" + Error workflow
@@ -134,7 +134,7 @@ Thêm node mới thì đặt trong khung đúng nhóm; khung không đủ chỗ 
 - Backend ↔ n8n giao tiếp bằng webhook và callback có header `X-Webhook-Secret` (xem [api-contract.md](api-contract.md)).
 - n8n được **đọc** PostgreSQL trực tiếp (node Postgres) để lấy dữ liệu hàng loạt. Mọi thao tác **ghi** đều đi qua API backend (riêng luồng 6b ghi kho vector `rag_chunks` và bộ nhớ hội thoại của luồng 6 trực tiếp).
 - **Hai bot Telegram riêng:** bot khách (luồng 6, nhận và gửi, đăng ký webhook `telegram-khach`) và bot sale (chỉ gửi, qua sub-workflow Thông báo nhân viên). Biến môi trường và cách đăng ký: [luong/luong-6-telegram-agent.md](luong/luong-6-telegram-agent.md) mục 6.
-- Kênh thông báo cho sale: email, Telegram cá nhân (chat id nhập ở trang Tài khoản), thông báo đẩy qua Expo khi app có mặt.
+- Kênh thông báo cho sale: email, Telegram cá nhân (chat id nhập ở trang Tài khoản).
 - Mautic (phần mở rộng) chạy file compose riêng (`docker-compose.mautic.yml`) trên cùng network nội bộ.
 - Cách đưa lên server và id từng workflow: [trien-khai.md](trien-khai.md).
 
@@ -155,15 +155,12 @@ Thêm node mới thì đặt trong khung đúng nhóm; khung không đủ chỗ 
 
 ## 9. Sản phẩm hoàn thiện
 
-Nguyên tắc: **web làm trước, app làm sau**.
-
 | Sản phẩm | Nội dung |
 |---|---|
 | 8 luồng n8n + Sub-workflow + Error | Như mục 6 |
 | Web khu khách | Trang chủ (danh sách nhà, lọc), chi tiết nhà (bộ ảnh, xem 360° từng phòng, thông tin cơ bản, tiện ích, nội thất, bản đồ và dịch vụ xung quanh) + form đặt lịch (nhận `?utm_source=`), cảm nhận `/cam-nhan/[token]`, ký hợp đồng `/ky/[token]` |
 | Web admin | Đăng nhập JWT, tổng quan (phễu theo trạng thái, tỉ lệ chốt, việc tồn), danh sách lead (hiện nguồn), chi tiết lead (dòng thời gian, duyệt, đổi giờ), lịch xem, quản lý nhà, hợp đồng, báo cáo AI hằng tuần, phân quyền tài khoản (RBAC) |
 | Mautic 5 (mở rộng, phát triển sau) | Quản lý contact, phân khúc khách hàng, chiến dịch nuôi WARM |
-| App nhân viên (Expo) | Đăng nhập, việc hôm nay, chi tiết lead (Duyệt, Đổi giờ, Gọi, Email), thông báo đẩy |
 | Báo cáo | Mô tả bài toán, kiến trúc, từng luồng, kết quả đo lường |
 
 ## 10. Mốc thời gian chốt

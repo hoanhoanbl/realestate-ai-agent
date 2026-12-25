@@ -96,13 +96,16 @@ const KNOWN_LOST_REASONS = new Set([
   'NO_LONGER_NEEDED',
 ]);
 const LOST_NOTE_PATTERN = /-> LOST:\s*([A-Z_]+)/;
+// Vietnamese letters do not follow JavaScript's ASCII word-boundary rules.
+const wholeTerm = (terms: string) =>
+  new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}])(?:${terms})(?![\p{L}\p{M}\p{N}])`, 'u');
 const REASONS: Record<string, RegExp> = {
-  PRICE: /giá|gia cao|đắt|dat qua|ngân sách|ngan sach|chi phí|chi phi/,
-  LOCATION: /vị trí|vi tri|khu vực|khu vuc|xa |đường|duong|di chuyển|di chuyen/,
-  SPACE: /diện tích|dien tich|chật|chat|phòng|phong|nhỏ|nho/,
+  PRICE: wholeTerm('giá|gia cao|đắt|dat qua|ngân sách|ngan sach|chi phí|chi phi'),
+  LOCATION: wholeTerm('vị trí|vi tri|khu vực|khu vuc|xa|đường|duong|di chuyển|di chuyen'),
+  SPACE: wholeTerm('diện tích|dien tich|chật|chat|phòng|phong|nhỏ|nho'),
   CONDITION:
-    /xuống cấp|xuong cap|ẩm|am moc|hư|hu hong|sửa chữa|sua chua|tình trạng|tinh trang/,
-  LEGAL: /pháp lý|phap ly|sổ đỏ|so do|sổ hồng|so hong|giấy tờ|giay to/,
+    wholeTerm('xuống cấp|xuong cap|ẩm|am moc|hư|hu hong|sửa chữa|sua chua|tình trạng|tinh trang'),
+  LEGAL: wholeTerm('pháp lý|phap ly|sổ đỏ|so do|sổ hồng|so hong|giấy tờ|giay to'),
 };
 interface Session {
   at: Date;
@@ -294,7 +297,7 @@ export function buildReportBreakdowns(
       if (f.interest === 'DEPOSIT') p.interestedCustomers.add(f.leadId);
       // Count mention themes only for customers choosing another property/no interest.
       if (['OTHER', 'NONE'].includes(f.interest ?? '') && f.comment?.trim()) {
-        const comment = f.comment.toLocaleLowerCase('vi');
+        const comment = f.comment.normalize('NFC').toLocaleLowerCase('vi').replace(/(?<![\p{L}\p{M}])đánh\s+giá(?![\p{L}\p{M}])/gu, ' ');
         const themes = Object.entries(REASONS)
           .filter(([, regex]) => regex.test(comment))
           .map(([key]) => key);
@@ -428,7 +431,8 @@ function computeCareMetrics(
   let unknownSessions = 0;
   let totalMinutes = 0;
 
-  // Buổi xem có đến cũng là đã liên hệ được (dữ liệu cũ không có sự kiện CONTACTED đi kèm)
+  // Dữ liệu cũ không có sự kiện CONTACTED đi kèm: buổi xem có đến tính là đã liên hệ được.
+  // Khách đã có sự kiện CONTACTED thì chỉ tính sự kiện (điểm danh "Có đến" tự ghi CONTACTED).
   const attendedByLead = new Map<number, Date[]>();
   for (const v of input.viewings) {
     if (v.status !== 'ATTENDED' || !v.viewingTime || v.viewingTime > asOf) continue;
@@ -436,10 +440,7 @@ function computeCareMetrics(
   }
   const firstContact = (leadId: number, start: Date | null, end: Date) => {
     const inSession = (c: Date) => (start === null || c >= start) && c < end;
-    return (
-      contactedByLead.get(leadId)?.find(inSession) ??
-      attendedByLead.get(leadId)?.find(inSession)
-    );
+    return (contactedByLead.get(leadId) ?? attendedByLead.get(leadId))?.find(inSession);
   };
 
   for (const [leadId, rows] of assignmentHistory) {
@@ -472,11 +473,15 @@ function computeCareMetrics(
     // Find the session start active when step 7 completed so a prior session's contact does not hide it.
     const rows = assignmentHistory.get(task.leadId) ?? [];
     let sessionStart: Date | null = null;
+    let sessionEnd = effectiveTo;
     for (const row of rows) {
-      if (row.at > task.completedAt) break;
+      if (row.at > task.completedAt) {
+        if (row.at < sessionEnd) sessionEnd = row.at;
+        break;
+      }
       sessionStart = row.at;
     }
-    if (!firstContact(task.leadId, sessionStart, effectiveTo))
+    if (!firstContact(task.leadId, sessionStart, sessionEnd))
       unreachedAfterDay7Leads.add(task.leadId);
   }
 

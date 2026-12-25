@@ -236,6 +236,38 @@ describe('L4: sale gọn và hiệu quả đúng căn', () => {
 });
 
 describe('FE-47: careMetrics theo phiên giao, bậc 7, STALE và lý do mất khách', () => {
+  it.each([-10, 2, 10, 2000])('counts a snapshot and its event once with %i ms of skew', skew => {
+    const data = fixture();
+    data.assignments[1].createdAt = new Date(+data.leads[0].assignedAt! + skew);
+    data.careEvents = [{ id: 9, leadId: 100, type: 'CONTACTED', note: null,
+      createdAt: at('06T09:03:00') }];
+    expect(buildReportBreakdowns(data, from, to, now).careMetrics).toMatchObject({
+      assignmentSessions: 2, contactedSessions: 1, unreachedSessions: 1, meanContactMinutes: 3,
+    });
+  });
+
+  it('preserves two actual assignment events only milliseconds apart', () => {
+    const data = fixture();
+    data.assignments[0].createdAt = new Date(+data.assignments[1].createdAt - 10);
+    expect(buildReportBreakdowns(data, from, to, now).careMetrics.assignmentSessions).toBe(2);
+  });
+
+  it('keeps a day-7 miss when only the next owner made contact', () => {
+    const data = fixture();
+    data.ladderDay7Tasks = [{ leadId: 100, completedAt: at('05T12:00:00'), taskKey: 'LADDER_REACH:100:7:test' }];
+    data.careEvents = [{ leadId: 100, id: 10, type: 'CONTACTED', note: null, createdAt: at('07T08:00:00') }];
+    expect(buildReportBreakdowns(data, from, to, now).careMetrics.unreachedAfterDay7).toBe(1);
+  });
+
+  it.each([
+    ['Chưa như mong muốn, tôi đánh giá cao', { OTHER: 1 }],
+    ['Tôi đánh giá căn này có giá quá cao', { PRICE: 1 }],
+    ['Nhà hư, tường ẩm', { CONDITION: 1 }],
+  ] as const)('matches whole words in feedback: %s', (comment, reasons) => {
+    const data = fixture();
+    data.feedbacks[0].comment = comment;
+    expect(buildReportBreakdowns(data, from, to, now).properties.find(p => p.propertyId === 10)?.reasons).toEqual(reasons);
+  });
   it('returns zeroes and null mean for an empty period', () => {
     const r = buildReportBreakdowns(
       {

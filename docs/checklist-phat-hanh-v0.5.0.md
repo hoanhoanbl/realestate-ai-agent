@@ -33,7 +33,9 @@ Làm từ trên xuống, tick từng dòng. File này gom và sắp lại thứ 
   - Luồng 5 đã sửa mẫu thư cảnh báo quản lý trong PR #105. Thử lại với phản hồi 1–2 sao và kiểm tra thư ở Mailpit.
   - Luồng 5 đã sửa prompt của `Basic LLM Chain` trong bản làm việc. Khi thử n8n, mở đầu vào Gemini và đối chiếu tên khách, căn, số sao, lựa chọn và góp ý với `Chuẩn bị`.
 - [ ] **Trước khi import và bật L4**, kiểm tra DB đích có `contracts.deposit_received_at`. Nếu đã có role `n8n_readonly`, chạy `GRANT SELECT (deposit_received_at) ON contracts TO n8n_readonly;` bằng tài khoản quản trị. Nếu chưa có role, cấu hình theo `backend/sql/readonly-role.sql` và credential `Postgres readonly`. Dùng chính credential đó chạy cả `Số liệu tuần này` và `Số liệu tuần trước`.
-- [ ] Chốt phạm vi: phát hành phần đã có trên `dev`. FE-46 và FE-47 của Hậu để bản sau.
+- [x] Phạm vi mã nguồn v0.5.0 gồm FE-46 (#104) và FE-47 (#109, #110). FE-47 cần đối chiếu số tiền cọc và phiên giao trước demo.
+- [ ] L2/FE-46 và L9/FE-45 chưa có biên bản E2E với n8n, email và Telegram thật. Giữ lịch tự động tắt. Kiểm trên dữ liệu cô lập, xem trước danh sách đến hạn trước khi quyết định bật. Lần rà trước ghi nhận khoảng 40 việc cũ, gồm nhắc sale và đóng lead.
+- [ ] L5 đã được Hoàng xác nhận với Gemini và email local. Riêng email L4 có phần hiệu quả chăm sóc mới được dựng thử sau #110, còn chờ đối chiếu thư nhận.
 - [ ] Hậu xem lại phần mình giữ mà PR #102 đã sửa (`followups`, `feedback`, `leads`, `reports`, luồng 2, 4, 5, 9). Trên GitHub PR này chưa có review.
 - [ ] Chạy lại trọn hành trình trên n8n local bằng SMTP giả (Mailpit) sau khi sửa ba lỗi trên, lần này có key Gemini: đặt lịch, duyệt, điểm danh, phản hồi 1 sao, hợp đồng, ký, báo cáo. Lần chạy 24/12 chưa có Gemini.
 - [ ] Mở PR `dev` → `main`, tên `Release v0.5.0`. CI `Kiem tra PR` xanh. **Chưa merge.**

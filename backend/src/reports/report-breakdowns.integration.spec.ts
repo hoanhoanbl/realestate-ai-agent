@@ -36,9 +36,11 @@ const url = process.env.FE33_TEST_DATABASE_URL;
       CREATE TABLE leads(id int,status text,created_at timestamptz,assigned_user_id int,assigned_at timestamptz,response_due_at timestamptz,first_response_at timestamptz);
       CREATE TABLE lead_events(id int,lead_id int,type text,note text,created_at timestamptz);
       CREATE TABLE viewings(id int,lead_id int,property_id int,viewing_time timestamptz,status text);
+      CREATE TABLE followup_tasks(lead_id int, task_key text, type text, state text, updated_at timestamptz);
       CREATE TABLE feedbacks(id int,lead_id int,token text,submitted_at timestamptz,rating int,interest text,comment text);
       CREATE TABLE contracts(id int,lead_id int,property_id int,status text,deposit_amount bigint,created_at timestamptz,signed_at timestamptz,deposit_received_at timestamptz);
       INSERT INTO users VALUES(1,'Minh','SALE'),(2,'An','SALE');
+      INSERT INTO followup_tasks VALUES(100,'LADDER_REACH:100:7:2026-10-01','LADDER_REACH','COMPLETED','2026-10-07 10:00+07');
       INSERT INTO properties VALUES(10,'Căn A','AVAILABLE'),(20,'Căn B','AVAILABLE');
       INSERT INTO leads VALUES
         (100,'VIEWED','2026-10-01 08:00+07',2,'2026-10-05 09:00+07','2026-10-05 11:00+07','2026-10-05 10:00+07'),
@@ -56,7 +58,8 @@ const url = process.env.FE33_TEST_DATABASE_URL;
         (9,101,'LADDER_STEP_SENT','L9 LADDER_REACH:101:1:2026-10-07T01:07:00.000Z','2026-10-05 11:00+07'),
         (10,7,'LADDER_STEP_SENT','L9 LADDER_REACH:7:3:2026-10-01T01:00:00.000Z','2026-10-05 11:00+07'),
         (11,99,'LADDER_STEP_SENT','L9 LADDER_REACH:99:7:2026-09-25T01:00:00.000Z','2026-10-08 00:00+07'),
-        (12,99,'STATUS_CHANGED','CONFIRMED -> LOST: PRICE_TOO_HIGH - Cao','2026-10-06 10:00+07');
+        (12,99,'STATUS_CHANGED','CONFIRMED -> LOST: PRICE_TOO_HIGH - Cao','2026-10-06 10:00+07'),
+        (13,100,'CONTACTED','Đã liên hệ được khi điểm danh có đến buổi xem #2','2026-10-06 09:00+07');
       INSERT INTO viewings VALUES(1,100,10,'2026-10-02 09:00+07','ATTENDED'),(2,100,20,'2026-10-06 09:00+07','ATTENDED'),(3,101,10,'2026-10-04 15:00+07','CANCELLED');
       INSERT INTO feedbacks VALUES(1,100,'v1_abcdef','2026-10-07 09:00+07',2,'OTHER','Giá cao'),(2,100,'legacy_hex','2026-10-07 10:00+07',4,'OTHER',null),(3,100,'v99_missing','2026-10-07 11:00+07',1,'NONE',null),(4,100,'v2_abcd','2026-10-07 12:00+07',5,'DEPOSIT',null);
       INSERT INTO contracts VALUES(1,100,20,'CANCELLED',100000000,'2026-10-06 10:00+07','2026-10-07 10:00+07',NULL);`);
@@ -138,7 +141,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
         respondedOnTime: 1,
       });
       expect(result.dataQuality.unmappedFeedbacks).toBe(1);
-      // Hai phiên giao trong kỳ (sự kiện và assigned_at của lần chuyển là một). Phiên sau có buổi xem đã đến.
+      // Hai phiên giao trong kỳ (sự kiện và assigned_at của lần chuyển là một). Phiên sau liên hệ được khi điểm danh.
       expect(result.careMetrics).toEqual({
         version: 1,
         assignmentSessions: 2,

@@ -195,8 +195,6 @@ git push origin v0.1.0 v0.2.0
 
 Máy nào đang ở nhánh `dev` cũ (cả Hoàng và Hậu): `git switch dev`, `git pull` (fast-forward).
 
-App Expo cũ vẫn nằm trong lịch sử `dev` (commit `6a64517`). Tới giai đoạn làm app: tạo `feature/app-expo` từ `dev` rồi `git checkout 6a64517 -- app`.
-
 **Bước B. Đưa mọi việc đang làm vào luồng mới**
 
 | Nhánh / chỗ làm | Tình trạng ngày 2/11 | Việc cần làm | Ai |

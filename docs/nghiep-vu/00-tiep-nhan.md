@@ -159,7 +159,7 @@ Bot còn trả lời câu hỏi về căn nhà bằng RAG (luồng 6b nạp tri 
 
 ### 7.1. Thông báo cho sale **[Đang chạy]**
 
-- Lead mới, buổi xem mới: báo **sale phụ trách** qua email riêng, Telegram cá nhân và thông báo đẩy (sub-workflow "Thông báo nhân viên"; ba kênh chạy độc lập, kênh nào lỗi không chặn kênh khác). Nhánh thông báo đẩy đã có trong luồng nhưng chỉ có tác dụng khi sale cài app; app Expo dời **[Làm sau]**.
+- Lead mới, buổi xem mới: báo **sale phụ trách** qua email riêng và Telegram cá nhân (sub-workflow "Thông báo nhân viên"; hai kênh chạy độc lập, kênh nào lỗi không chặn kênh khác).
 - Quản lý chỉ nhận khi quá hạn, khi không có sale nào nhận khách, hoặc khi có lỗi.
 - Sale chưa có kênh nào dùng được: báo email cho quản lý.
 

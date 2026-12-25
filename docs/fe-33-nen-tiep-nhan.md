@@ -26,7 +26,7 @@ Các đường dẫn dưới đây có tiền tố `/api`. Ngày giờ trả ISO
 | `GET /leads/lookup?phone=...` | JWT | `{ lead: { id, name, status, assignedUserId, assignedUserName } }` hoặc `{ lead: null }` |
 | `PUT /leads/:id/assignee` | JWT quản lý | `{ assignedUserId, note? }`, trả lead |
 | `POST /leads/:id/notes` | JWT chủ hoặc quản lý | `{ note }` tối đa 5000 ký tự, trả sự kiện `NOTE_ADDED` |
-| `GET /users/assignees` | JWT | Mảng `{ id, name, role, acceptingLeads }`, không trả password/push token |
+| `GET /users/assignees` | JWT | Mảng `{ id, name, role, acceptingLeads }`, không trả password |
 | `PUT /users/:id/routing` | JWT chính mình hoặc quản lý | `{ acceptingLeads?, telegramChatId? }`; `telegramChatId: null` để xoá |
 | `GET /leads/:id` | JWT | Thêm `assignedUser` (id, tên, email, vai trò, Telegram cá nhân, trạng thái nhận khách); `otherBookings` tra số điện thoại thay email |
 

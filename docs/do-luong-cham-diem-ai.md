@@ -148,7 +148,7 @@ Phải thấy cả hai. Node `Basic LLM Chain` dùng credential Gemini của n8n
 ### 5.5. Hai kênh khác của lead mẫu
 
 Đọc từ luồng và tài liệu, **chưa quan sát khi chạy thật**:
-- **Telegram và push.** Luồng 1 gọi `thong-bao-nhan-vien` với `assigneeId`. Mọi tài khoản mẫu hiện không có chat id Telegram hay push token (đã kiểm trong DB local), nên thông báo cho sale rơi về email quản lý và đi vào Mailpit; tin vào nhóm Telegram chung chỉ dùng ở cách gọi cũ không có `assigneeId`, luồng 1 không dùng. Nếu sau này có sale điền chat id Telegram thì lead mẫu được chia cho sale đó sẽ gửi tin Telegram thật.
+- **Telegram.** Luồng 1 gọi `thong-bao-nhan-vien` với `assigneeId`. Mọi tài khoản mẫu hiện không có chat id Telegram (đã kiểm trong DB local), nên thông báo cho sale rơi về email quản lý và đi vào Mailpit; tin vào nhóm Telegram chung chỉ dùng ở cách gọi cũ không có `assigneeId`, luồng 1 không dùng. Nếu sau này có sale điền chat id Telegram thì lead mẫu được chia cho sale đó sẽ gửi tin Telegram thật.
 - **Mautic.** Khi backend lưu điểm AI, nó gọi webhook `lead-changed` của luồng 7, luồng này tạo contact Mautic theo email. Mỗi lượt đo thành một contact `@eval.invalid` trong Mautic local (luồng 7 không gửi email, xem [FE-40](fe-40-l7-khong-email.md)). Câu SQL dọn lead **không** xoá các contact này. Nếu không muốn có chúng, tắt workflow `luong-7-dong-bo-mautic` trong lúc đo (backend chỉ ghi cảnh báo khi webhook không đáp); nếu đã có thì xoá theo email `eval-%@eval.invalid` ở Mautic.
 
 ### 5.6. Biến môi trường cho runner

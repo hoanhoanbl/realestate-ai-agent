@@ -93,8 +93,7 @@ Theo dõi phản hồi, Báo cáo và Tài khoản dùng chung khung `.pg-root` 
 
 ## 4. Chỉ dựng giao diện cho chức năng đã có
 
-Không thêm nút, cột, khối giao diện cho chức năng chưa làm xong ở backend hoặc n8n. Ví dụ:
-- Cột trạng thái app điện thoại ở trang Phân quyền được ẩn đến khi làm app (FE-27).
+Không thêm nút, cột, khối giao diện cho chức năng chưa làm xong ở backend hoặc n8n.
 
 Khi chức năng xong thì thêm giao diện trong cùng task đó.
 

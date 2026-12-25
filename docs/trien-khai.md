@@ -424,7 +424,7 @@ Chỉ phát hành cùng FE-38 (`v0.4.0`). Chi tiết: [FE-35](fe-35-thong-bao-ph
 1. Deploy backend trước (thêm endpoint `/api/viewings/{id}/staff-links`, `/api/viewings/staff-links/...`, `/api/users/{id}/notify-target`).
 2. Import và publish theo thứ tự: `thong-bao-nhan-vien.json`, rồi `luong-1b-chot-lich-thu-cong.json`, rồi `luong-1-dat-lich.json`. Luồng 1 gọi 1b và sub-workflow bản mới, nên không đảo thứ tự. Restart n8n.
 3. Lần chạy luồng 1 đang chờ nút Duyệt lúc import dự kiến chạy tiếp theo bản cũ (n8n giữ định nghĩa lúc bắt đầu chạy) và vẫn duyệt được bằng nút cũ tới khi hết 24 giờ; chưa kiểm chứng trên server, nếu nút cũ không chạy thì duyệt trên web admin.
-4. Kiểm tra: đặt một lịch thử bằng khách nội bộ. Sale phụ trách nhận thông báo (email, và Telegram/push nếu đã cấu hình); Executions của luồng 1 là "success" và không có lần nào "waiting"; mở nút Duyệt thấy trang xác nhận, bấm thì khách nhận thư chốt lịch.
+4. Kiểm tra: đặt một lịch thử bằng khách nội bộ. Sale phụ trách nhận thông báo (email, và Telegram nếu đã cấu hình); Executions của luồng 1 là "success" và không có lần nào "waiting"; mở nút Duyệt thấy trang xác nhận, bấm thì khách nhận thư chốt lịch.
 5. Sale nào muốn nhận Telegram cá nhân: nhập chat id ở trang Tài khoản (FE-39). Chưa có thì chỉ nhận email.
 
 ## 9d-2. Chống trùng lịch theo sale (FE-53)

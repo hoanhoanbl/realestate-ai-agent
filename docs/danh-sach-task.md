@@ -126,7 +126,7 @@ Làm nếu mọi việc ở mục 3 đã xong trước khoá code.
 - Banner đồng ý theo dõi theo Nghị định 13/2023 cho script Mautic (khoảng 2 giờ).
 - Luồng 5 gắn tag Mautic cho "xem căn khác"; multi-agent cho luồng 4.
 - Việc tuỳ chọn tăng độ khó: OCR CCCD trước khi soạn hợp đồng, đồng bộ Google Calendar, Voice. Chọn tối đa một.
-- **App Expo, dời 13/11:** FE-27 (đưa app Expo sang `main`, Expo Push, chạy thử điện thoại thật; lấy `app/` từ commit `6a64517` của `dev` cũ) và FE-28 (Hậu: điểm Mautic và nguồn khách trong app, sau FE-27). Hai mã giữ chỗ, không dùng lại. Lý do: ngoài bốn vế của đề, sale đã dùng được web trên điện thoại (FE-26) và Telegram.
+- FE-27, FE-28 (app điện thoại cho sale): **bỏ** 25/12 vì môn chỉ yêu cầu web; sale dùng web trên điện thoại (FE-26) và Telegram. Không dùng lại hai mã này.
 - FE-20 (lệnh Telegram `/homnay`): **bỏ** 11/11 vì web đã có lịch hôm nay; không dùng lại mã.
 
 ### 3.6. Mốc phát hành
@@ -263,7 +263,7 @@ Lệnh xoá nhánh cũ xem mục 8 của `quy-trinh-git.md`.
 
 | Loại | Mã tiếp theo |
 |---|---|
-| FE | FE-57 (FE-27, FE-28 giữ chỗ cho app Expo) |
+| FE | FE-57 (FE-27, FE-28 đã bỏ, không dùng lại) |
 | BF | BF-10 |
 | HF | HF-02 |
 | DC | DC-17 (DC-05, DC-06 đã cấp cho báo cáo) |

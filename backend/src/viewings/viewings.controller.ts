@@ -6,7 +6,6 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ViewingsService } from './viewings.service';
 import { CreateViewingDto } from './dto/create-viewing.dto';
 import { Viewing } from './entities/viewing.entity';
-import { Lead } from '../leads/entities/lead.entity';
 import { BookingThrottlerGuard } from './booking-throttler.guard';
 import { ChatLogsService } from '../chat-logs/chat-logs.service';
 
@@ -24,7 +23,7 @@ export class ViewingsController {
   async create(
     @Body() createViewingDto: CreateViewingDto,
     @Headers('x-webhook-secret') secret?: string,
-  ): Promise<{ viewing: Viewing; lead: Lead }> {
+  ): Promise<{ viewing: { id: number; viewingTime: Date }; lead: { id: number } }> {
     const { chatId, ...booking } = createViewingDto;
     const result = await this.viewingsService.create(booking);
     // Endpoint công khai: chỉ n8n (có secret) mới được gắn chat; khách ngoài gửi chatId thì bỏ qua
@@ -34,7 +33,11 @@ export class ViewingsController {
         this.logger.error(`Không gắn được chat vào lead ${result.lead.id}: ${err.message}`),
       );
     }
-    return result;
+    // Chỉ trả mã: số điện thoại gõ vào có thể là của người khác, không được trả hồ sơ đã lưu của họ
+    return {
+      viewing: { id: result.viewing.id, viewingTime: result.viewing.viewingTime },
+      lead: { id: result.lead.id },
+    };
   }
 
   // Công khai: danh sách khung giờ của một căn để form đặt lịch hiện khung đã kín

@@ -70,7 +70,7 @@ function slotError(date, now) {
   return null;
 }
 
-const normalizePhone = (p) => String(p).replace(/[\s.()-]/g, '').replace(/^\+84/, '0');
+const normalizePhone = (p) => String(p).replace(/[\s.()-]/g, '').replace(/^(?:\+84|0084|84(?=0?[1-9][0-9]{8,9}$))0?/, '0');
 
 // options:
 //   now: () => Date              đồng hồ của stub (mặc định giờ thật)
@@ -169,7 +169,7 @@ async function startBookingStub(options = {}) {
       const { name, email, phone, budget, needs, propertyId, viewingTime, source } = body;
       if (typeof name !== 'string' || !name.trim()) return reject(res, 400, 'name không được trống');
       if (typeof email !== 'string' || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return reject(res, 400, 'email không hợp lệ');
-      if (typeof phone !== 'string' || !/^[0-9+\s.-]{8,15}$/.test(phone.trim())) return reject(res, 400, 'phone không hợp lệ (8 đến 15 ký tự số)');
+      if (typeof phone !== 'string' || !/^[0-9+\s.()-]{8,25}$/.test(phone.trim()) || !/^\d{8,15}$/.test(normalizePhone(phone))) return reject(res, 400, 'phone không hợp lệ (8 đến 15 chữ số)');
       if (!Number.isInteger(budget) || budget < 0) return reject(res, 400, 'budget phải là số nguyên từ 0');
       if (needs !== undefined && typeof needs !== 'string') return reject(res, 400, 'needs phải là chuỗi');
       if (!Number.isInteger(propertyId) || propertyId < 1) return reject(res, 400, 'propertyId không hợp lệ');
@@ -188,7 +188,7 @@ async function startBookingStub(options = {}) {
         return reject(res, 409, 'Bạn đã có lịch xem căn này');
       }
       if (bookings.some((b) => b.phone && b.phone === normalizePhone(phone))) {
-        return reject(res, 409, 'Bạn đang có lịch xem. Nếu cần đổi giờ, hãy dùng link trong email xác nhận.');
+        return reject(res, 409, 'Số điện thoại này đang có lịch hoặc hồ sơ đang xử lý; nhân viên sẽ liên hệ với anh/chị.');
       }
 
       const leadId = nextLeadId++;
@@ -206,7 +206,7 @@ async function startBookingStub(options = {}) {
         }, scoreDelayMs);
         timers.add(timer);
       }
-      return send(res, 201, { viewing: { id: leadId, propertyId, viewingTime: time.toISOString(), status: 'NEW' }, lead: { id: leadId, name: lead.name, source: lead.source } });
+      return send(res, 201, { viewing: { id: leadId, viewingTime: time.toISOString() }, lead: { id: leadId } });
     }
 
     const leadMatch = /^\/api\/leads\/(\d+)$/.exec(url.pathname);

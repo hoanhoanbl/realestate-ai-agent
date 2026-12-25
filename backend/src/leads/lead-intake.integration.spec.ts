@@ -17,7 +17,8 @@ import { User } from '../users/entities/user.entity';
 import { Property } from '../properties/entities/property.entity';
 import { Viewing } from '../viewings/entities/viewing.entity';
 import { ChatLog } from '../chat-logs/chat-log.entity';
-import { LeadIntakeService } from './lead-intake.service';
+import { LeadIntakeService, PHONE_BUSY_MESSAGE } from './lead-intake.service';
+import { responseDeadline } from './intake-rules';
 import { UsersService } from '../users/users.service';
 import type { AuthUser } from '../auth/auth.types';
 import { ViewingsService } from '../viewings/viewings.service';
@@ -166,7 +167,7 @@ integration(
           .send(input(2))
           .expect(201);
         expect(received.body.lead.assignedUserId).toBe(sales[0].id);
-        expect(received.body.lead.careEmailConsent).toBe(false);
+        expect((await db.getRepository(Lead).findOneByOrFail({ id: received.body.lead.id })).careEmailConsent).toBe(false);
         await request(http)
           .put(`/api/leads/${received.body.lead.id}/assignee`)
           .auth(saleToken, { type: 'bearer' })
@@ -558,8 +559,9 @@ integration(
         firstResponseAt: null,
       });
       expect(Number(first.lead.budget)).toBe(dto.budget);
-      expect(first.lead.assignedAt).toEqual(lead.assignedAt);
-      expect(first.lead.responseDueAt).toEqual(lead.responseDueAt);
+      // Đặt lịch là lượt chăm mới: hạn phản hồi 2 giờ làm việc tính lại từ lúc đặt
+      expect(first.lead.assignedAt!.getTime()).toBeGreaterThan(lead.assignedAt!.getTime());
+      expect(first.lead.responseDueAt).toEqual(responseDeadline(first.lead.assignedAt!));
       expect(first.lead.interestedPropertyIds).toContain(property.id);
       expect(await db.getRepository(Lead).count()).toBe(1);
       expect(first.viewing.leadId).toBe(lead.id);
@@ -824,19 +826,19 @@ integration(
           await db.getRepository(Lead).update(lead.id, { status });
           await expect(
             viewings.create({ ...dto, propertyId: propertyB.id, viewingTime: slotIso(0) }),
-          ).rejects.toThrow(/hợp đồng đặt cọc/);
+          ).rejects.toThrow(PHONE_BUSY_MESSAGE);
         }
         expect(await db.getRepository(Viewing).count()).toBe(1);
         expect(trigger).not.toHaveBeenCalled();
       });
 
-      it('khách đang có buổi xem mở: 409 kèm giờ của buổi đó, không lưu gì thêm', async () => {
+      it('khách đang có buổi xem mở: 409 câu trung tính, không nêu giờ của buổi đó, không lưu gì thêm', async () => {
         const { viewings, trigger, dto } = await setup();
         const propertyB = await otherProperty();
         const first = await viewings.create({ ...dto, viewingTime: slotIso(0) });
         await expect(
           viewings.create({ ...dto, propertyId: propertyB.id, viewingTime: slotIso(12) }),
-        ).rejects.toThrow(/Bạn đang có lịch xem lúc \d{2}:00 \d{2}\/\d{2}\/\d{4}/);
+        ).rejects.toThrow(PHONE_BUSY_MESSAGE);
         expect(await db.getRepository(Viewing).countBy({ leadId: first.lead.id })).toBe(1);
         expect(trigger).toHaveBeenCalledTimes(1);
       });

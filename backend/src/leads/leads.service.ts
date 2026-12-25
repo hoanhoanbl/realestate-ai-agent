@@ -15,7 +15,7 @@ import { Property } from '../properties/entities/property.entity';
 import { N8nService } from '../n8n/n8n.service';
 import type { AuthUser } from '../auth/auth.types';
 import { assertViewingStarted } from '../viewings/viewing-time';
-import { NORMALIZED_PHONE_SQL } from './intake-rules';
+import { NORMALIZED_PHONE_SQL, phoneKey } from './intake-rules';
 import { User } from '../users/entities/user.entity';
 import { closeFeedbackWork } from '../feedback/feedback-work.lifecycle';
 import { manualLostReason, planContactAttempt, planContactMark } from './contact.rules';
@@ -107,7 +107,7 @@ export class LeadsService {
           AND ($3::int IS NULL OR l.assigned_user_id = $3)
         ORDER BY l.created_at DESC
         LIMIT 20`,
-      [lead.phoneNormalized ?? lead.phone.replace(/[\s.()-]/g, '').replace(/^\+84/, '0'), lead.id, ownerScope(user)],
+      [phoneKey(lead.phoneNormalized ?? lead.phone), lead.id, ownerScope(user)],
     );
     const owner = lead.assignedUserId ? await this.leadRepository.manager.findOne(User, { where: { id: lead.assignedUserId } }) : null;
     const assignedUser = owner ? { id: owner.id, name: owner.name, email: owner.email,
@@ -147,7 +147,8 @@ export class LeadsService {
   ): Promise<Lead> {
     const { approvalUrl, ...scores } = data;
     // Ghi riêng cột AI; không save bản ghi cũ có thể đè trạng thái LOST vừa được L2 đóng.
-    await this.leadRepository.update(id, { ...scores, automationStatus: 'COMPLETED' });
+    // Chấm được điểm nhưng thư cho khách không gửi được thì vẫn là FAILED (giữ automation_error luồng 1 vừa ghi).
+    await this.leadRepository.update(id, { ...scores, automationStatus: data.emailSent === false ? 'FAILED' : 'COMPLETED' });
     if (approvalUrl !== undefined) await this.leadRepository.update({ id, status: 'NEW' }, { approvalUrl });
     return this.findOne(id);
   }

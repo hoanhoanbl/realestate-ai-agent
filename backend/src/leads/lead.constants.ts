@@ -151,6 +151,12 @@ export function maskEmailAddress(email: string | null | undefined): string | nul
   return `${shown}***@${domain}`;
 }
 
+// 0905123456 -> 0905***456
+export function maskPhone(phone: string | null | undefined): string | null {
+  const digits = String(phone ?? '').replace(/\D/g, '');
+  return digits.length < 8 ? null : `${digits.slice(0, 4)}***${digits.slice(-3)}`;
+}
+
 export function hasValidCareEmailConsent(input: {
   email?: string | null;
   careEmailConsent?: boolean | null;

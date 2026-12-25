@@ -30,4 +30,6 @@ GRANT SELECT (id, lead_id, property_id, title, deposit_amount, property_price, s
               approved_by, created_by, signed_at, deposit_received_at, created_at) ON contracts TO n8n_readonly;
 GRANT SELECT (id, lead_id, rating, interest, comment, submitted_at,
               ai_sentiment, ai_summary, ai_next_action, created_at) ON feedbacks TO n8n_readonly;
+-- Luồng 6: đối chiếu cuộc chat với khách, không đọc nội dung chat
+GRANT SELECT (channel, chat_id, lead_id) ON chat_logs TO n8n_readonly;
 -- Bảng users (mật khẩu băm, chat id Telegram) không được cấp gì.

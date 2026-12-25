@@ -41,12 +41,6 @@
               "type": "string"
             },
             {
-              "id": "k3",
-              "name": "staffEmail",
-              "value": "={{ $env.STAFF_EMAIL || 'nhadn2457+nhanvien@gmail.com' }}",
-              "type": "string"
-            },
-            {
               "id": "k4",
               "name": "managerEmail",
               "value": "={{ $env.MANAGER_EMAIL || 'nhadn2457+quanly@gmail.com' }}",
@@ -82,7 +76,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT c.id AS contract_id, c.status, c.deposit_amount, c.property_price, c.agreed_price, c.created_by,\n       l.id AS lead_id, l.name, l.email, l.phone,\n       p.name AS property_name, p.address AS property_address, p.area AS property_area\nFROM contracts c\nJOIN leads l ON l.id = c.lead_id\nJOIN properties p ON p.id = c.property_id\nWHERE c.id = $1::int;",
+        "query": "SELECT c.id AS contract_id, c.status, c.deposit_amount, c.property_price, c.agreed_price, c.created_by,\n       to_char(c.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'DD/MM/YYYY') AS created_text,\n       to_char(c.hold_until AT TIME ZONE 'Asia/Ho_Chi_Minh', 'DD/MM/YYYY') AS hold_until_text,\n       l.id AS lead_id, l.name, l.email, l.phone,\n       p.name AS property_name, p.address AS property_address, p.area AS property_area\nFROM contracts c\nJOIN leads l ON l.id = c.lead_id\nJOIN properties p ON p.id = c.property_id\nWHERE c.id = $1::int;",
         "options": {
           "queryReplacement": "={{ $json.contractId }}"
         }
@@ -155,7 +149,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const q = $input.first().json;\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst money = n => Number(n).toLocaleString('vi-VN') + ' đồng';\nconst listed = Number(q.property_price);\n// Giá thoả thuận (tuỳ chọn) là giá hiệu lực; không có thì dùng giá niêm yết như trước\nconst agreed = q.agreed_price == null ? null : Number(q.agreed_price);\nconst price = agreed ?? listed;\nconst priceName = agreed === null ? 'giá niêm yết' : 'giá thoả thuận';\nconst deposit = Number(q.deposit_amount);\nconst rawPct = (deposit / price) * 100;\nconst pct = rawPct < 1 ? Math.round(rawPct * 100) / 100 : Math.round(rawPct * 10) / 10;\nconst row = (label, value) => `<tr><td style=\"padding:10px;color:#6b7280;width:32%\">${label}</td><td style=\"padding:10px\">${value}</td></tr>`;\nconst now = DateTime.now().setZone('Asia/Ho_Chi_Minh');\nconst content = [\n  'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM',\n  'Độc lập - Tự do - Hạnh phúc',\n  '',\n  'HỢP ĐỒNG ĐẶT CỌC MUA BÁN BẤT ĐỘNG SẢN',\n  `Số: HD-${String(q.contract_id).padStart(4, '0')}`,\n  `Ngày lập: ${now.toFormat('dd/MM/yyyy')}`,\n  '',\n  'BÊN NHẬN ĐẶT CỌC (Bên A): Văn phòng môi giới RealEstate AI.',\n  `BÊN ĐẶT CỌC (Bên B): ${q.name}, điện thoại ${q.phone}, email ${q.email}.`,\n  '',\n  'Điều 1. Đối tượng',\n  `Bên B đặt cọc để giữ chỗ mua: ${q.property_name}, địa chỉ ${q.property_address}, diện tích ${Number(q.property_area)} m2.`,\n  '',\n  'Điều 2. Giá và tiền đặt cọc',\n  ...(agreed === null\n    ? [`Giá niêm yết: ${money(listed)}.`]\n    : [`Giá thoả thuận: ${money(agreed)}.`, `Giá niêm yết (đối chiếu): ${money(listed)}.`]),\n  `Tiền đặt cọc: ${money(deposit)} (${pct}% ${priceName}).`,\n  '',\n  'Điều 3. Thời hạn giữ chỗ',\n  `Bên A giữ căn nhà cho Bên B đến hết ngày ${now.plus({ days: 30 }).toFormat('dd/MM/yyyy')}. Trong thời gian này Bên A không bán hoặc nhận đặt cọc của người khác.`,\n  '',\n  'Điều 4. Quyền và nghĩa vụ khi kết thúc thời hạn giữ chỗ',\n  '- Bên B đồng ý mua: tiền đặt cọc được trừ vào giá mua khi hai bên ký hợp đồng mua bán.',\n  '- Bên B từ chối mua trong thời hạn: Bên B mất tiền đặt cọc.',\n  '- Bên A từ chối bán hoặc bán cho người khác: Bên A hoàn lại tiền đặt cọc và bồi thường thêm một khoản bằng tiền đặt cọc.',\n  '',\n  'Điều 5. Cam kết',\n  'Hai bên cam kết thông tin trong hợp đồng là đúng sự thật và tự nguyện ký kết.',\n  '',\n  'Hợp đồng được ký điện tử qua hệ thống RealEstate AI. Bản này là mẫu phục vụ đồ án môn học, không có giá trị pháp lý.',\n].join('\\n');\n// Kiểm tra bằng quy tắc cố định (không phụ thuộc AI)\nconst flags = [];\nif (pct > 30) flags.push(`Tiền cọc ${pct}% ${priceName}, cao bất thường (thường 5 đến 10%).`);\nif (pct < 1) flags.push(`Tiền cọc chỉ ${pct}% ${priceName}, khó ràng buộc khách.`);\n// So sánh bằng số nguyên để không dính sai số thập phân: lệch quá 20% giá niêm yết\nif (agreed !== null && Math.abs(agreed - listed) * 100 > listed * 20) {\n  const diff = Math.round(((agreed - listed) / listed) * 1000) / 10;\n  flags.push(`Giá thoả thuận ${agreed < listed ? 'thấp' : 'cao'} hơn giá niêm yết ${Math.abs(diff)}%, lệch quá 20%.`);\n}\nif (String(q.phone).replace(/\\D/g, '').length < 9) flags.push('Số điện thoại của khách có vẻ chưa đầy đủ.');\nreturn [{ json: {\n  contractId: q.contract_id, leadId: q.lead_id, title: `Hợp đồng đặt cọc ${q.property_name}`.slice(0, 200),\n  content, contentHtml: esc(content), flags, pct, price, deposit,\n  priceText: money(price), depositText: money(deposit), listedText: money(listed), agreed,\n  // Các dòng giá trong email: không có giá thoả thuận thì đúng một dòng \"Giá niêm yết\" như trước\n  priceRowsHtml: agreed === null\n    ? row('Giá niêm yết', money(listed))\n    : row('Giá thoả thuận', `<b>${money(agreed)}</b>`) + row('Giá niêm yết (đối chiếu)', money(listed)),\n  name: q.name, email: q.email, createdBy: q.created_by,\n  nameHtml: esc(q.name), propertyNameHtml: esc(q.property_name), createdByHtml: esc(q.created_by),\n} }];"
+        "jsCode": "const q = $input.first().json;\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst money = n => Number(n).toLocaleString('vi-VN') + ' đồng';\nconst listed = Number(q.property_price);\n// Giá thoả thuận (tuỳ chọn) là giá hiệu lực; không có thì dùng giá niêm yết như trước\nconst agreed = q.agreed_price == null ? null : Number(q.agreed_price);\nconst price = agreed ?? listed;\nconst priceName = agreed === null ? 'giá niêm yết' : 'giá thoả thuận';\nconst deposit = Number(q.deposit_amount);\nconst rawPct = (deposit / price) * 100;\nconst pct = rawPct < 1 ? Math.round(rawPct * 100) / 100 : Math.round(rawPct * 10) / 10;\nconst row = (label, value) => `<tr><td style=\"padding:10px;color:#6b7280;width:32%\">${label}</td><td style=\"padding:10px\">${value}</td></tr>`;\n// Ngày lập và hạn giữ chỗ lấy từ backend (contracts.created_at, hold_until) để soạn lại không đổi hạn đã chốt\nconst now = DateTime.now().setZone('Asia/Ho_Chi_Minh');\nconst content = [\n  'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM',\n  'Độc lập - Tự do - Hạnh phúc',\n  '',\n  'HỢP ĐỒNG ĐẶT CỌC MUA BÁN BẤT ĐỘNG SẢN',\n  `Số: HD-${String(q.contract_id).padStart(4, '0')}`,\n  `Ngày lập: ${q.created_text ?? now.toFormat('dd/MM/yyyy')}`,\n  '',\n  'BÊN NHẬN ĐẶT CỌC (Bên A): Văn phòng môi giới RealEstate AI.',\n  `BÊN ĐẶT CỌC (Bên B): ${q.name}, điện thoại ${q.phone}, email ${q.email || 'không có'}.`,\n  '',\n  'Điều 1. Đối tượng',\n  `Bên B đặt cọc để giữ chỗ mua: ${q.property_name}, địa chỉ ${q.property_address}, diện tích ${Number(q.property_area)} m2.`,\n  '',\n  'Điều 2. Giá và tiền đặt cọc',\n  ...(agreed === null\n    ? [`Giá niêm yết: ${money(listed)}.`]\n    : [`Giá thoả thuận: ${money(agreed)}.`, `Giá niêm yết (đối chiếu): ${money(listed)}.`]),\n  `Tiền đặt cọc: ${money(deposit)} (${pct}% ${priceName}).`,\n  '',\n  'Điều 3. Thời hạn giữ chỗ',\n  `Bên A giữ căn nhà cho Bên B đến hết ngày ${q.hold_until_text ?? now.plus({ days: 30 }).toFormat('dd/MM/yyyy')}. Trong thời gian này Bên A không bán hoặc nhận đặt cọc của người khác.`,\n  '',\n  'Điều 4. Quyền và nghĩa vụ khi kết thúc thời hạn giữ chỗ',\n  '- Bên B đồng ý mua: tiền đặt cọc được trừ vào giá mua khi hai bên ký hợp đồng mua bán.',\n  '- Bên B từ chối mua trong thời hạn: Bên B mất tiền đặt cọc.',\n  '- Bên A từ chối bán hoặc bán cho người khác: Bên A hoàn lại tiền đặt cọc và bồi thường thêm một khoản bằng tiền đặt cọc.',\n  '',\n  'Điều 5. Cam kết',\n  'Hai bên cam kết thông tin trong hợp đồng là đúng sự thật và tự nguyện ký kết.',\n  '',\n  'Hợp đồng được ký điện tử qua hệ thống RealEstate AI. Bản này là mẫu phục vụ đồ án môn học, không có giá trị pháp lý.',\n].join('\\n');\n// Kiểm tra bằng quy tắc cố định (không phụ thuộc AI)\nconst flags = [];\nif (pct > 30) flags.push(`Tiền cọc ${pct}% ${priceName}, cao bất thường (thường 5 đến 10%).`);\nif (pct < 1) flags.push(`Tiền cọc chỉ ${pct}% ${priceName}, khó ràng buộc khách.`);\n// So sánh bằng số nguyên để không dính sai số thập phân: lệch quá 20% giá niêm yết\nif (agreed !== null && Math.abs(agreed - listed) * 100 > listed * 20) {\n  const diff = Math.round(((agreed - listed) / listed) * 1000) / 10;\n  flags.push(`Giá thoả thuận ${agreed < listed ? 'thấp' : 'cao'} hơn giá niêm yết ${Math.abs(diff)}%, lệch quá 20%.`);\n}\nif (String(q.phone).replace(/\\D/g, '').length < 9) flags.push('Số điện thoại của khách có vẻ chưa đầy đủ.');\nreturn [{ json: {\n  contractId: q.contract_id, leadId: q.lead_id, title: `Hợp đồng đặt cọc ${q.property_name}`.slice(0, 200),\n  content, contentHtml: esc(content), flags, pct, price, deposit,\n  priceText: money(price), depositText: money(deposit), listedText: money(listed), agreed,\n  // Các dòng giá trong email: không có giá thoả thuận thì đúng một dòng \"Giá niêm yết\" như trước\n  priceRowsHtml: agreed === null\n    ? row('Giá niêm yết', money(listed))\n    : row('Giá thoả thuận', `<b>${money(agreed)}</b>`) + row('Giá niêm yết (đối chiếu)', money(listed)),\n  name: q.name, email: q.email, createdBy: q.created_by, propertyName: q.property_name,\n  nameHtml: esc(q.name), propertyNameHtml: esc(q.property_name), createdByHtml: esc(q.created_by),\n} }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -260,14 +254,15 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "fromEmail": "nhadn2457@gmail.com",
         "toEmail": "={{ $('Cấu hình').first().json.managerEmail }}",
         "subject": "=[CẦN DUYỆT] Hợp đồng đặt cọc #{{ $('Gộp rà soát').first().json.contractId }} - {{ $('Gộp rà soát').first().json.name }}",
-        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#2563eb;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Hợp đồng đặt cọc cần duyệt</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Nhân viên <b>{{ $('Gộp rà soát').first().json.createdByHtml }}</b> vừa tạo hợp đồng đặt cọc cần anh/chị duyệt trước khi gửi khách ký.</p><table style=\"width:100%;border-collapse:collapse;background:#f3f4f6\"><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Hợp đồng</td><td style=\"padding:10px\"><b>#{{ $('Gộp rà soát').first().json.contractId }}</b></td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Khách hàng</td><td style=\"padding:10px\">{{ $('Gộp rà soát').first().json.nameHtml }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Căn nhà</td><td style=\"padding:10px\">{{ $('Gộp rà soát').first().json.propertyNameHtml }}</td></tr>{{ $('Gộp rà soát').first().json.priceRowsHtml }}<tr><td style=\"padding:10px;color:#6b7280;width:32%\">Tiền đặt cọc</td><td style=\"padding:10px\"><b>{{ $('Gộp rà soát').first().json.depositText }} ({{ $('Gộp rà soát').first().json.pct }}%)</b></td></tr></table><p style=\"margin-top:16px\"><b>AI và quy tắc rà soát:</b> mức <b>{{ $('Gộp rà soát').first().json.riskLevel }}</b></p><ul>{{ $('Gộp rà soát').first().json.notesHtml }}</ul><p style=\"margin-top:16px\"><a href=\"{{ $execution.resumeUrl }}{{ $execution.resumeUrl.includes('?') ? '&' : '?' }}action=approve\" style=\"background:#16a34a;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px 6px 4px 0\">Duyệt và gửi khách ký</a><a href=\"{{ $execution.resumeUrl }}{{ $execution.resumeUrl.includes('?') ? '&' : '?' }}action=reject&reason=Quản lý từ chối qua email\" style=\"background:#dc2626;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px 6px 4px 0\">Từ chối</a><a href=\"{{ $('Cấu hình').first().json.webUrl }}/admin/hop-dong/{{ $('Gộp rà soát').first().json.contractId }}\" style=\"background:#2563eb;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px 6px 4px 0\">Xem toàn văn trên web</a></p><p style=\"color:#6b7280;font-size:13px\">Cần duyệt trong 48 giờ, quá hạn hợp đồng sẽ tự hủy.</p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
+        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#2563eb;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Hợp đồng đặt cọc cần duyệt</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Nhân viên <b>{{ $('Gộp rà soát').first().json.createdByHtml }}</b> vừa tạo hợp đồng đặt cọc cần anh/chị duyệt trước khi gửi khách ký.</p><table style=\"width:100%;border-collapse:collapse;background:#f3f4f6\"><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Hợp đồng</td><td style=\"padding:10px\"><b>#{{ $('Gộp rà soát').first().json.contractId }}</b></td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Khách hàng</td><td style=\"padding:10px\">{{ $('Gộp rà soát').first().json.nameHtml }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Căn nhà</td><td style=\"padding:10px\">{{ $('Gộp rà soát').first().json.propertyNameHtml }}</td></tr>{{ $('Gộp rà soát').first().json.priceRowsHtml }}<tr><td style=\"padding:10px;color:#6b7280;width:32%\">Tiền đặt cọc</td><td style=\"padding:10px\"><b>{{ $('Gộp rà soát').first().json.depositText }} ({{ $('Gộp rà soát').first().json.pct }}%)</b></td></tr></table><p style=\"margin-top:16px\"><b>AI và quy tắc rà soát:</b> mức <b>{{ $('Gộp rà soát').first().json.riskLevel }}</b></p><ul>{{ $('Gộp rà soát').first().json.notesHtml }}</ul><p style=\"margin-top:16px\"><a href=\"{{ $('Cấu hình').first().json.webUrl }}/admin/hop-dong/{{ $('Gộp rà soát').first().json.contractId }}\" style=\"background:#2563eb;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px 6px 4px 0\">Xem và duyệt hợp đồng</a></p><p>Đăng nhập, đọc toàn văn rồi bấm Duyệt hoặc Từ chối trên trang hợp đồng.</p><p style=\"color:#6b7280;font-size:13px\">Cần duyệt trong 48 giờ, quá hạn hợp đồng sẽ tự hủy.</p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
         "options": {
           "appendAttribution": false
         }
@@ -296,10 +291,9 @@
         "httpMethod": "GET",
         "responseMode": "responseNode",
         "limitWaitTime": true,
-        "limitType": "afterTimeInterval",
-        "resumeAmount": 48,
-        "resumeUnit": "hours",
-        "options": {}
+        "limitType": "atSpecifiedTime",
+        "options": {},
+        "maxDateAndTime": "={{ DateTime.fromISO($('Lưu bản nháp').first().json.approvalDueAt).plus({ minutes: 1 }).toUTC().toISO() }}"
       },
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
@@ -393,12 +387,13 @@
           "conditions": [
             {
               "id": "k-to",
-              "leftValue": "={{ !!$json.query?.action }}",
+              "leftValue": "={{ $json.shouldExpire === true }}",
               "operator": {
                 "type": "boolean",
-                "operation": "false",
+                "operation": "true",
                 "singleValue": true
-              }
+              },
+              "rightValue": true
             }
           ],
           "combinator": "and"
@@ -409,7 +404,7 @@
       "typeVersion": 2.3,
       "position": [
         2720,
-        700
+        640
       ],
       "id": "0818aaf3-de72-400f-9391-f72339f6356f",
       "name": "Hết giờ thật?"
@@ -417,7 +412,7 @@
     {
       "parameters": {
         "respondWith": "text",
-        "responseBody": "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Thông báo</title></head><body style=\"font-family:Arial,sans-serif;text-align:center;padding:60px\"><h2>Liên kết không hợp lệ. Vui lòng dùng nút Duyệt hoặc Từ chối trong email.</h2></body></html>",
+        "responseBody": "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Thông báo</title></head><body style=\"font-family:Arial,sans-serif;text-align:center;padding:60px\"><h2>Liên kết không hợp lệ. Vui lòng mở hợp đồng trên trang quản trị để duyệt hoặc từ chối.</h2></body></html>",
         "options": {
           "responseCode": 400,
           "responseHeaders": {
@@ -433,8 +428,8 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        2920,
-        820
+        3120,
+        860
       ],
       "id": "9ac93fb0-108c-4704-9d76-e7b23e2e18fe",
       "name": "Trả lời link sai"
@@ -463,12 +458,13 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "fromEmail": "nhadn2457@gmail.com",
-        "toEmail": "={{ $('Soạn hợp đồng').first().json.email }}",
+        "toEmail": "={{ $('Tạo link ký').first().json.customerEmail }}",
         "subject": "Hợp đồng đặt cọc cần anh/chị ký",
         "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#16a34a;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Mời anh/chị ký hợp đồng đặt cọc</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Chào anh/chị {{ $('Soạn hợp đồng').first().json.nameHtml }}, hợp đồng đặt cọc giữ chỗ <b>{{ $('Soạn hợp đồng').first().json.propertyNameHtml }}</b> đã sẵn sàng. Anh/chị vui lòng đọc kỹ và ký xác nhận trực tuyến.</p><table style=\"width:100%;border-collapse:collapse;background:#f3f4f6\"><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Hợp đồng</td><td style=\"padding:10px\"><b>#{{ $('Soạn hợp đồng').first().json.contractId }}</b></td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Khách hàng</td><td style=\"padding:10px\">{{ $('Soạn hợp đồng').first().json.nameHtml }}</td></tr><tr><td style=\"padding:10px;color:#6b7280;width:32%\">Căn nhà</td><td style=\"padding:10px\">{{ $('Soạn hợp đồng').first().json.propertyNameHtml }}</td></tr>{{ $('Soạn hợp đồng').first().json.priceRowsHtml }}<tr><td style=\"padding:10px;color:#6b7280;width:32%\">Tiền đặt cọc</td><td style=\"padding:10px\"><b>{{ $('Soạn hợp đồng').first().json.depositText }} ({{ $('Soạn hợp đồng').first().json.pct }}%)</b></td></tr></table><p style=\"margin-top:16px\"><a href=\"{{ $('Tạo link ký').first().json.signUrl }}\" style=\"background:#16a34a;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px 6px 4px 0\">Xem và ký hợp đồng</a></p><p style=\"color:#6b7280;font-size:13px\">Liên kết có hiệu lực 7 ngày. Nếu anh/chị chưa sẵn sàng, chỉ cần bỏ qua email này.</p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
         "options": {
@@ -522,10 +518,9 @@
         "resume": "webhook",
         "httpMethod": "GET",
         "limitWaitTime": true,
-        "limitType": "afterTimeInterval",
-        "resumeAmount": 48,
-        "resumeUnit": "hours",
-        "options": {}
+        "limitType": "atSpecifiedTime",
+        "options": {},
+        "maxDateAndTime": "={{ DateTime.fromISO($('Tạo link ký').first().json.remindAt).plus({ minutes: 1 }).toUTC().toISO() }}"
       },
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
@@ -549,7 +544,7 @@
           "conditions": [
             {
               "id": "l3-signed-1",
-              "leftValue": "={{ $('Đọc lại hợp đồng lần 1').first().json.isSigned === true || $json.query?.action === 'signed' }}",
+              "leftValue": "={{ $json.isSigned === true }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -565,7 +560,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
       "position": [
-        3560,
+        3720,
         100
       ],
       "id": "b99e3eec-c668-467e-89f9-e37d02e9537b",
@@ -574,9 +569,9 @@
     {
       "parameters": {
         "fromEmail": "nhadn2457@gmail.com",
-        "toEmail": "={{ $('Soạn hợp đồng').first().json.email }}",
+        "toEmail": "={{ $json.lead.email }}",
         "subject": "Nhắc: hợp đồng đặt cọc đang chờ anh/chị ký",
-        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#f59e0b;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Hợp đồng đang chờ anh/chị ký</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Chào anh/chị {{ $('Soạn hợp đồng').first().json.nameHtml }}, hợp đồng đặt cọc <b>{{ $('Soạn hợp đồng').first().json.propertyNameHtml }}</b> vẫn đang chờ anh/chị ký.</p><p><a href=\"{{ $('Tạo link ký').first().json.signUrl }}\" style=\"background:#16a34a;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px 6px 4px 0\">Xem và ký hợp đồng</a></p><p style=\"color:#6b7280;font-size:13px\">Liên kết còn hiệu lực đến hết 7 ngày kể từ khi gửi.</p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
+        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#f59e0b;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Hợp đồng đang chờ anh/chị ký</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Chào anh/chị {{ $('Soạn hợp đồng').first().json.nameHtml }}, hợp đồng đặt cọc <b>{{ $('Soạn hợp đồng').first().json.propertyNameHtml }}</b> vẫn đang chờ anh/chị ký.</p><p><a href=\"{{ $json.signUrl }}\" style=\"background:#16a34a;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px 6px 4px 0\">Xem và ký hợp đồng</a></p><p style=\"color:#6b7280;font-size:13px\">Liên kết còn hiệu lực đến hết 7 ngày kể từ khi gửi.</p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
         "options": {
           "appendAttribution": false
         }
@@ -584,8 +579,8 @@
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        3760,
-        260
+        3360,
+        520
       ],
       "id": "4de2dd1b-9791-45be-b03f-6aaef2c10240",
       "name": "Email nhắc ký",
@@ -604,16 +599,15 @@
         "resume": "webhook",
         "httpMethod": "GET",
         "limitWaitTime": true,
-        "limitType": "afterTimeInterval",
-        "resumeAmount": 5,
-        "resumeUnit": "days",
-        "options": {}
+        "limitType": "atSpecifiedTime",
+        "options": {},
+        "maxDateAndTime": "={{ DateTime.fromISO($('Tạo link ký').first().json.expiresAt).plus({ minutes: 1 }).toUTC().toISO() }}"
       },
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        3960,
-        260
+        3540,
+        520
       ],
       "id": "30b53572-9ba5-4ed6-8362-96c2cdcfdbeb",
       "name": "Chờ khách ký lần 2",
@@ -631,7 +625,7 @@
           "conditions": [
             {
               "id": "l3-signed-2",
-              "leftValue": "={{ $('Đọc lại hợp đồng lần 2').first().json.isSigned === true || $json.query?.action === 'signed' }}",
+              "leftValue": "={{ $json.isSigned === true }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -647,8 +641,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
       "position": [
-        4160,
-        260
+        3900,
+        520
       ],
       "id": "ce1b0900-c2c0-44f6-a064-05e1cb39f26e",
       "name": "Đã ký lần 2?"
@@ -668,7 +662,7 @@
       "typeVersion": 4.5,
       "position": [
         4400,
-        420
+        480
       ],
       "id": "d55c7db7-e5c6-4504-b663-e80f119594bc",
       "name": "Đánh dấu hết hạn ký",
@@ -680,27 +674,27 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "fromEmail": "nhadn2457@gmail.com",
-        "toEmail": "={{ $('Cấu hình').first().json.staffEmail }}",
-        "subject": "=[HẾT HẠN] Khách {{ $('Soạn hợp đồng').first().json.name }} không ký hợp đồng",
-        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#6b7280;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Hợp đồng hết hạn</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Hợp đồng đặt cọc <b>#{{ $('Soạn hợp đồng').first().json.contractId }}</b> của khách <b>{{ $('Soạn hợp đồng').first().json.nameHtml }}</b> đã hết hạn vì khách không ký trong 7 ngày. Khách được đưa về trạng thái \"Đã xem nhà\".</p><p>Hãy liên hệ khách để hỏi lý do hoặc tạo hợp đồng mới.</p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
+        "toEmail": "={{ $('Cấu hình').first().json.managerEmail }}",
+        "subject": "=[HẾT HẠN] {{ $('Soạn báo đóng hợp đồng').first().json.title }} - {{ $('Soạn báo đóng hợp đồng').first().json.fields[0].value }}",
+        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#111827;line-height:1.7;font-size:15px\">{{ $('Soạn báo đóng hợp đồng').first().json.managerHtml }}<p style=\"color:#6b7280;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</p></div>",
         "options": {
           "appendAttribution": false
-        },
-        "ccEmail": "={{ $('Cấu hình').first().json.managerEmail }}"
+        }
       },
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        4600,
-        420
+        5300,
+        400
       ],
       "id": "6ae7473a-ba6d-4998-9c96-e6b114ab746a",
-      "name": "Email báo hết hạn ký",
+      "name": "Email báo quản lý",
       "credentials": {
         "smtp": {
           "id": "hfJ9bBGUGsjH8qDP",
@@ -714,9 +708,9 @@
     {
       "parameters": {
         "fromEmail": "nhadn2457@gmail.com",
-        "toEmail": "={{ $('Soạn hợp đồng').first().json.email }}",
+        "toEmail": "={{ $('Đọc hợp đồng đã ký').first().json.lead.email }}",
         "subject": "Đã nhận hợp đồng đặt cọc anh/chị ký",
-        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#16a34a;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Hợp đồng đã được ký</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Chào anh/chị {{ $('Soạn hợp đồng').first().json.nameHtml }}, chúng tôi đã nhận hợp đồng đặt cọc <b>{{ $('Soạn hợp đồng').first().json.propertyNameHtml }}</b> anh/chị đã ký.</p><p>Số tiền đặt cọc: <b>{{ $('Soạn hợp đồng').first().json.depositText }}</b>. Nhân viên sẽ liên hệ để hướng dẫn các bước tiếp theo. Cảm ơn anh/chị đã tin tưởng.</p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
+        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#16a34a;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Hợp đồng đã được ký</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Chào anh/chị {{ $('Soạn hợp đồng').first().json.nameHtml }}, chúng tôi đã nhận hợp đồng đặt cọc <b>{{ $('Soạn hợp đồng').first().json.propertyNameHtml }}</b> anh/chị đã ký.</p><p>Số tiền đặt cọc: <b>{{ $('Soạn hợp đồng').first().json.depositText }}</b>. Nhân viên sẽ liên hệ để hướng dẫn các bước tiếp theo. Cảm ơn anh/chị đã tin tưởng.</p><p><a href=\"{{ $('Đọc hợp đồng đã ký').first().json.copyUrl }}\" style=\"background:#16a34a;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px 6px 4px 0\">Xem và in bản hợp đồng</a></p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
         "options": {
           "appendAttribution": false
         }
@@ -724,8 +718,8 @@
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        4620,
-        100
+        5400,
+        20
       ],
       "id": "f133f607-fbcf-4826-9bbe-dacea76dbf71",
       "name": "Email xác nhận đã ký",
@@ -737,24 +731,24 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "fromEmail": "nhadn2457@gmail.com",
-        "toEmail": "={{ $('Cấu hình').first().json.staffEmail }}",
+        "toEmail": "={{ $('Cấu hình').first().json.managerEmail }}",
         "subject": "=[ĐÃ KÝ] {{ $('Soạn hợp đồng').first().json.name }} ký hợp đồng đặt cọc {{ $('Soạn hợp đồng').first().json.depositText }}",
-        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#16a34a;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Khách đã ký hợp đồng</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Khách <b>{{ $('Soạn hợp đồng').first().json.nameHtml }}</b> vừa ký hợp đồng đặt cọc <b>#{{ $('Soạn hợp đồng').first().json.contractId }}</b> ({{ $('Soạn hợp đồng').first().json.propertyNameHtml }}), tiền cọc {{ $('Soạn hợp đồng').first().json.depositText }}. Khách đã chuyển sang trạng thái <b>Đã ký</b>.</p><p><a href=\"{{ $('Cấu hình').first().json.webUrl }}/admin/hop-dong/{{ $('Soạn hợp đồng').first().json.contractId }}\" style=\"background:#2563eb;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px 6px 4px 0\">Xem hợp đồng đã ký</a></p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
+        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#16a34a;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Khách đã ký hợp đồng</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Khách <b>{{ $('Soạn hợp đồng').first().json.nameHtml }}</b> vừa ký hợp đồng đặt cọc <b>#{{ $('Soạn hợp đồng').first().json.contractId }}</b> ({{ $('Soạn hợp đồng').first().json.propertyNameHtml }}), tiền cọc {{ $('Soạn hợp đồng').first().json.depositText }}. Khách đã chuyển sang trạng thái <b>Đã ký</b>. Khi nhận được tiền, anh/chị bấm \"Đã nhận tiền cọc\" ở trang hợp đồng.</p><p><a href=\"{{ $('Cấu hình').first().json.webUrl }}/admin/hop-dong/{{ $('Soạn hợp đồng').first().json.contractId }}\" style=\"background:#2563eb;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block;margin:4px 6px 4px 0\">Xem hợp đồng đã ký</a></p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
         "options": {
           "appendAttribution": false
-        },
-        "ccEmail": "={{ $('Cấu hình').first().json.managerEmail }}"
+        }
       },
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        4820,
-        100
+        6840,
+        20
       ],
       "id": "8efcd507-8af8-45ce-8a6e-c9e0e6077d2a",
       "name": "Email báo đã ký",
@@ -766,7 +760,8 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -783,7 +778,7 @@
       "typeVersion": 4.5,
       "position": [
         2720,
-        500
+        420
       ],
       "id": "98f7a344-1695-467a-88c1-c7f89f1bc407",
       "name": "Đánh dấu từ chối",
@@ -795,40 +790,13 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000
-    },
-    {
-      "parameters": {
-        "fromEmail": "nhadn2457@gmail.com",
-        "toEmail": "={{ $('Cấu hình').first().json.staffEmail }}",
-        "subject": "=[TỪ CHỐI] Hợp đồng đặt cọc #{{ $('Soạn hợp đồng').first().json.contractId }} - {{ $('Soạn hợp đồng').first().json.name }}",
-        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#dc2626;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Hợp đồng bị từ chối</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Quản lý đã từ chối hợp đồng đặt cọc <b>#{{ $('Soạn hợp đồng').first().json.contractId }}</b> của khách <b>{{ $('Soạn hợp đồng').first().json.nameHtml }}</b>.</p><p><b>Lý do:</b> {{ $('Kết quả duyệt').first().json.query?.reason ? $('Kết quả duyệt').first().json.query.reason.replace(/&/g, '&amp;').replace(/</g, '&lt;') : 'Không ghi' }}</p><p>Khách đã được đưa về trạng thái \"Đã xem nhà\". Anh/chị chỉnh lại thông tin rồi tạo hợp đồng mới.</p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
-        "options": {
-          "appendAttribution": false
-        }
-      },
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
-      "position": [
-        2920,
-        500
-      ],
-      "id": "500fd24d-5f96-4928-acb3-de078aa3ac38",
-      "name": "Email báo từ chối",
-      "credentials": {
-        "smtp": {
-          "id": "hfJ9bBGUGsjH8qDP",
-          "name": "SMTP account"
-        }
-      },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "respondWith": "text",
-        "responseBody": "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Thông báo</title></head><body style=\"font-family:Arial,sans-serif;text-align:center;padding:60px\"><h2>Đã ghi nhận từ chối. Nhân viên đã được báo.</h2></body></html>",
+        "responseBody": "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Thông báo</title></head><body style=\"font-family:Arial,sans-serif;text-align:center;padding:60px\"><h2>Đã ghi nhận từ chối. Nhân viên phụ trách sẽ được báo.</h2></body></html>",
         "options": {
           "responseHeaders": {
             "entries": [
@@ -843,8 +811,8 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        3120,
-        500
+        2960,
+        420
       ],
       "id": "1c358b66-897f-450d-a8d8-2a06d508ea9a",
       "name": "Trả lời từ chối"
@@ -863,8 +831,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2920,
-        700
+        2960,
+        600
       ],
       "id": "40f41c76-a860-472a-a04d-c12209129c36",
       "name": "Đánh dấu quá hạn duyệt",
@@ -876,36 +844,8 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000
-    },
-    {
-      "parameters": {
-        "fromEmail": "nhadn2457@gmail.com",
-        "toEmail": "={{ $('Cấu hình').first().json.managerEmail }}",
-        "subject": "=[QUÁ HẠN] Hợp đồng #{{ $('Soạn hợp đồng').first().json.contractId }} chưa được duyệt",
-        "html": "=<div style=\"font-family:Arial,sans-serif;max-width:640px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\"><div style=\"background:#f59e0b;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Hợp đồng quá hạn duyệt</div><div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\"><p style=\"margin-top:0\">Hợp đồng đặt cọc <b>#{{ $('Soạn hợp đồng').first().json.contractId }}</b> của khách <b>{{ $('Soạn hợp đồng').first().json.nameHtml }}</b> chưa được duyệt sau 48 giờ nên đã tự hủy. Khách được đưa về \"Đã xem nhà\".</p><p>Nhân viên cần tạo lại hợp đồng nếu khách vẫn muốn đặt cọc.</p></div><div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ hệ thống RealEstate AI.</div></div>",
-        "options": {
-          "appendAttribution": false
-        },
-        "ccEmail": "={{ $('Cấu hình').first().json.staffEmail }}"
-      },
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
-      "position": [
-        3120,
-        700
-      ],
-      "id": "e7f71d71-9678-4e31-844e-46154a0a5f50",
-      "name": "Email báo quá hạn duyệt",
-      "credentials": {
-        "smtp": {
-          "id": "hfJ9bBGUGsjH8qDP",
-          "name": "SMTP account"
-        }
-      },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -1005,9 +945,9 @@
     },
     {
       "parameters": {
-        "content": "## 7. Lưu bản đã ký, xác nhận, hết hạn\nLưu PDF **trước** khi gửi thư: lỗi SMTP không chặn việc lưu. Lưu lỗi 3 lần thì thư vẫn đi, cuối nhánh dừng ở trạng thái lỗi để báo quản lý",
+        "content": "## 7. Lưu bản đã ký, xác nhận, hết hạn\nLưu PDF **trước** khi gửi thư. Lưu lỗi, thư khách lỗi hay báo sale lỗi đều không chặn bước sau; cuối nhánh gom lỗi và dừng ở trạng thái lỗi để báo quản lý. Thư khách và tin nội bộ có khoá chống gửi lặp riêng",
         "height": 1020,
-        "width": 1300,
+        "width": 3500,
         "color": 1
       },
       "type": "n8n-nodes-base.stickyNote",
@@ -1021,9 +961,9 @@
     },
     {
       "parameters": {
-        "content": "## Xử lý lỗi\nNhánh lỗi: báo backend / phản hồi lỗi / dừng để Error workflow báo quản lý",
+        "content": "## Xử lý lỗi\nBackend từ chối một bước thì đọc lại hợp đồng: đã đóng hoặc đã xử lý ở nơi khác thì kết thúc êm, còn nguyên thì dừng để Error workflow báo quản lý",
         "height": 300,
-        "width": 180,
+        "width": 1000,
         "color": 3
       },
       "type": "n8n-nodes-base.stickyNote",
@@ -1066,8 +1006,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2520,
-        260
+        3540,
+        100
       ],
       "credentials": {
         "httpHeaderAuth": {
@@ -1078,40 +1018,6 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "loose",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "harden-l3-can-remind-cond",
-              "leftValue": "={{ $('Đọc lại hợp đồng lần 1').first().json.canRemind }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "id": "harden-l3-can-remind",
-      "name": "Còn hạn nhắc ký?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        2740,
-        380
-      ]
     },
     {
       "parameters": {
@@ -1128,8 +1034,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        3120,
-        420
+        3720,
+        520
       ],
       "credentials": {
         "httpHeaderAuth": {
@@ -1159,8 +1065,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        3380,
-        140
+        5000,
+        20
       ],
       "credentials": {
         "httpHeaderAuth": {
@@ -1202,8 +1108,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        3580,
-        140
+        5200,
+        20
       ]
     },
     {
@@ -1224,8 +1130,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        5020,
-        100
+        5620,
+        20
       ],
       "credentials": {
         "httpHeaderAuth": {
@@ -1235,7 +1141,8 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 3000
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -1276,7 +1183,7 @@
           "conditions": [
             {
               "id": "k-ar",
-              "leftValue": "={{ $('Lưu bản đã ký').first().json.ok !== true }}",
+              "leftValue": "={{ $json.problems.length > 0 }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -1291,24 +1198,773 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
       "position": [
-        5220,
+        7480,
         100
       ],
       "id": "d0268413-c02c-593c-b282-18cd9e0a2feb",
-      "name": "Báo lỗi lưu trữ?"
+      "name": "Có lỗi sau ký?"
     },
     {
       "parameters": {
-        "errorMessage": "=Hợp đồng #{{ $('Soạn hợp đồng').first().json.contractId }} đã ký (thư sau ký không bị chặn), nhưng KHÔNG lưu được bản PDF: {{ $('Lưu bản đã ký').first().json.error?.message || 'không rõ lý do' }}. Quản lý bấm \"Lưu lại bản đã ký\" ở trang chi tiết hợp đồng."
+        "errorMessage": "=Hợp đồng #{{ $('Soạn hợp đồng').first().json.contractId }} khách đã ký, nhưng: {{ $json.problems.join('; ') }}."
       },
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        5420,
+        7680,
         100
       ],
       "id": "6c16668b-14db-5079-8529-da8283ed6848",
-      "name": "Dừng vì lưu lỗi"
+      "name": "Dừng vì lỗi sau ký"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-07e1a612",
+              "leftValue": "={{ !!$json.contract_id }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        560
+      ],
+      "id": "c8174594-730e-5c09-86de-ace7926e2e34",
+      "name": "Hợp đồng đã xử lý?"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/contracts/{{ $('Chuẩn hoá').first().json.contractId }}/l3-state",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        1170
+      ],
+      "id": "c083bfc6-ab29-59c1-a6a0-302f549e2a9a",
+      "name": "Đọc lại khi lỗi",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-f1e5740f",
+              "leftValue": "={{ $json.status !== ($('Chờ khách ký').isExecuted ? 'SENT' : $('Chờ quản lý duyệt').isExecuted ? 'PENDING_APPROVAL' : 'DRAFTING') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        1170
+      ],
+      "id": "b50030c3-4d1f-5632-a4d9-c02beca1bde3",
+      "name": "Hợp đồng đã đổi trạng thái?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        720,
+        1090
+      ],
+      "id": "261680a1-594a-52e0-8072-8e692ba32385",
+      "name": "Kết thúc êm",
+      "notes": "Hợp đồng đã được xử lý ở nơi khác (rút, huỷ, hết hạn, duyệt trực tiếp trên web): không còn việc gì cho lần chạy này, không báo lỗi"
+    },
+    {
+      "parameters": {
+        "errorMessage": "=Hợp đồng #{{ $('Chuẩn hoá').first().json.contractId }} (đang {{ $json.status }}): backend không nhận bước tiếp theo sau 3 lần thử. Quản lý mở hợp đồng trên web để xử lý tiếp."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        720,
+        1250
+      ],
+      "id": "5c24bfe0-2d7b-516f-94ea-22ffce295ff5",
+      "name": "Dừng vì backend lỗi"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/contracts/{{ $('Chuẩn hoá').first().json.contractId }}/l3-state",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2480,
+        560
+      ],
+      "id": "4d7c8416-393a-5954-89e5-8f34b7e70ce1",
+      "name": "Đọc lại hợp đồng chờ duyệt",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-0e060798",
+              "leftValue": "={{ $json.status === 'PENDING_APPROVAL' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2960,
+        760
+      ],
+      "id": "aa29e726-84a3-51f1-9221-544c258e9f75",
+      "name": "Còn chờ duyệt?"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "s-0-14783e",
+                    "leftValue": "={{ $json.remindDue === true }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Nhắc ký"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "s-1-14783e",
+                    "leftValue": "={{ $json.shouldExpire === true }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Hết hạn"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "s-2-14783e",
+                    "leftValue": "={{ $json.status === 'SENT' }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Chờ tiếp"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Đã đóng"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3900,
+        260
+      ],
+      "id": "34ca558f-8717-536a-bec9-325bb1262b45",
+      "name": "Việc tiếp theo lần 1"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "s-0-373c43",
+                    "leftValue": "={{ $json.shouldExpire === true }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Hết hạn"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "s-1-373c43",
+                    "leftValue": "={{ $json.status === 'SENT' }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Chờ tiếp"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Đã đóng"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        4100,
+        620
+      ],
+      "id": "d06ad816-0bdc-523d-945d-1e8a3359be5c",
+      "name": "Việc tiếp theo lần 2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Dùng chung cho từ chối, quá hạn duyệt, hết hạn ký. Đầu vào là hợp đồng backend vừa đóng (có assigneeId hiện tại, 0 = chưa có ai).\nconst c = $input.first().json;\nconst k = $('Soạn hợp đồng').first().json;\nconst cfg = $('Cấu hình').first().json;\nconst esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst code = 'HD-' + String(k.contractId).padStart(4, '0');\nconst url = cfg.webUrl + '/admin/hop-dong/' + k.contractId;\nconst rejected = c.status === 'REJECTED';\nconst title = rejected ? 'Hợp đồng ' + code + ' bị từ chối'\n  : c.signToken ? 'Khách không ký hợp đồng ' + code : 'Hợp đồng ' + code + ' quá hạn duyệt';\nconst reason = 'Lý do: ' + (c.rejectReason || 'không ghi') + '. Khách đã về \"Đã xem nhà\", căn mở bán lại.';\nreturn [{ json: {\n  leadId: k.leadId, assigneeId: Number(c.assigneeId) || 0, title, message: reason,\n  note: rejected ? 'Chỉnh lại thông tin rồi lập hợp đồng mới.' : 'Hãy liên hệ khách, cần thì lập hợp đồng mới.',\n  fields: [{ label: 'Khách', value: k.name }, { label: 'Căn nhà', value: k.propertyName }, { label: 'Tiền đặt cọc', value: k.depositText }],\n  actions: [{ label: 'Mở hợp đồng', url }],\n  // Từ chối là việc quản lý vừa tự làm nên không gửi lại cho quản lý\n  notifyManager: !rejected,\n  managerHtml: '<p>' + esc(title) + ' (khách ' + esc(k.name) + ', căn ' + esc(k.propertyName) + ').</p><p>' + esc(reason) + '</p><p><a href=\"' + esc(url) + '\">Mở hợp đồng</a></p>',\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4640,
+        480
+      ],
+      "id": "7dceb786-8352-5309-909e-ae0b37e2e4d3",
+      "name": "Soạn báo đóng hợp đồng"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "thongBaoNhanVien",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4860,
+        480
+      ],
+      "id": "b7972755-0cbd-508e-a49b-c3e91a45845d",
+      "name": "Báo sale phụ trách",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-ade7cb07",
+              "leftValue": "={{ $('Soạn báo đóng hợp đồng').first().json.notifyManager === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5080,
+        480
+      ],
+      "id": "0da145e7-e31d-579d-bd4a-3fcc649cb591",
+      "name": "Cần báo quản lý?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Không kênh nào tới được sale thì lần chạy phải lỗi, để Error workflow báo quản lý. Hợp đồng đã đóng xong từ trước.\nconst r = $('Báo sale phụ trách').first().json;\nif (r.emailSent !== true && r.telegramSent !== true) throw new Error($('Soạn báo đóng hợp đồng').first().json.title + ': không báo được sale phụ trách (' + (r.emailError || r.telegramError || r.error?.message || r.error || 'không có kênh nhận') + ')');\nreturn [{ json: r }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5520,
+        480
+      ],
+      "id": "291411c3-7142-58db-8100-43e93470a398",
+      "name": "Kiểm tra đã báo sale"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/contracts/{{ $('Chuẩn hoá').first().json.contractId }}/l3-state",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4600,
+        100
+      ],
+      "id": "925b0b24-1043-5230-b8fc-a567733cfb63",
+      "name": "Đọc hợp đồng đã ký",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-9a6b61df",
+              "leftValue": "={{ !!String($json.lead?.email ?? '').trim() }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4800,
+        100
+      ],
+      "id": "47ead765-0942-5567-a4bc-4f181946ae0e",
+      "name": "Khách có email?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/begin",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { actionKey: 'L3_SIGNED_STAFF:' + $('Chuẩn hoá').first().json.contractId, workflow: 'L3', actionType: 'SIGNED_STAFF', entityType: 'CONTRACT', entityId: Number($('Chuẩn hoá').first().json.contractId), executionId: String($execution.id), channel: 'EMAIL' } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5840,
+        100
+      ],
+      "id": "59788954-4267-5786-bbb4-185025120f3c",
+      "name": "Ghi dấu báo đã ký",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-7d3ab955",
+              "leftValue": "={{ $json.proceed === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6040,
+        100
+      ],
+      "id": "6fd13d12-b43b-5a58-ac49-fd97f0d9b895",
+      "name": "Chưa báo đã ký?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/{{ $('Ghi dấu xác nhận ký L3').first().json.actionId }}/fail",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { phase: 'AFTER_SEND', executionId: String($execution.id), reason: String($json.error?.message || $json.error || $json.emailError || $json.telegramError || 'Không rõ kết quả gửi').slice(0, 500) } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5620,
+        220
+      ],
+      "id": "880ca053-0095-5438-9429-d59da3e65475",
+      "name": "Ghi lỗi thư xác nhận",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/{{ $('Ghi dấu báo đã ký').first().json.actionId }}/fail",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { phase: 'AFTER_SEND', executionId: String($execution.id), reason: String($json.error?.message || $json.error || $json.emailError || $json.telegramError || 'Không rõ kết quả gửi').slice(0, 500) } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        7060,
+        220
+      ],
+      "id": "40fb81d2-522a-59e7-a37a-a64d4cb03c8a",
+      "name": "Ghi lỗi báo đã ký",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/delivery-actions/{{ $('Ghi dấu báo đã ký').first().json.actionId }}/complete",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { executionId: String($execution.id) } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        7060,
+        20
+      ],
+      "id": "39633587-e327-5547-9241-05fa766e500e",
+      "name": "Hoàn tất báo đã ký",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Báo sale đang phụ trách khách (đọc lại lúc này, không phải lúc lập hợp đồng). Chưa có ai thì sub-workflow báo quản lý.\nconst s = $('Đọc hợp đồng đã ký').first().json;\nconst k = $('Soạn hợp đồng').first().json;\nconst cfg = $('Cấu hình').first().json;\nconst saved = $('Lưu bản đã ký').first().json.ok === true;\nconst told = $('Hoàn tất xác nhận ký L3').isExecuted;\nconst notes = [];\nif (!told) notes.push('Chưa chắc khách đã nhận thư xác nhận, hãy gọi ' + (s.lead?.phone ?? 'khách') + '.');\nif (!saved) notes.push('Bản PDF chưa lưu được, quản lý bấm \"Lưu lại bản đã ký\" ở trang hợp đồng.');\nreturn [{ json: {\n  leadId: k.leadId, assigneeId: Number(s.assigneeId) || 0,\n  title: 'Khách đã ký hợp đồng HD-' + String(k.contractId).padStart(4, '0'),\n  message: (s.lead?.name ?? k.name) + ' vừa ký hợp đồng đặt cọc. Bước tiếp theo: hướng dẫn khách chuyển tiền cọc.',\n  note: notes.join(' '),\n  fields: [{ label: 'Khách', value: s.lead?.name ?? k.name }, { label: 'Điện thoại', value: s.lead?.phone ?? '' }, { label: 'Căn nhà', value: k.propertyName }, { label: 'Tiền đặt cọc', value: k.depositText }],\n  actions: [{ label: 'Xem hợp đồng đã ký', url: cfg.webUrl + '/admin/hop-dong/' + k.contractId }],\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6240,
+        100
+      ],
+      "id": "82d65d88-2fcc-52c3-9daa-0d024a988894",
+      "name": "Soạn báo đã ký"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "thongBaoNhanVien",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        6440,
+        100
+      ],
+      "id": "20b201ef-4538-59e1-bd81-c3e061123f91",
+      "name": "Báo sale đã ký",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c-a3646ecc",
+              "leftValue": "={{ $json.emailSent === true || $json.telegramSent === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6640,
+        100
+      ],
+      "id": "2eff69b8-21d6-54e3-9ec3-871c7813fc3b",
+      "name": "Sale đã nhận?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Gom mọi lỗi sau ký. Chữ ký đã an toàn trong backend, nhưng có lỗi thì lần chạy phải kết thúc lỗi để quản lý biết.\nconst problems = [];\nconst saved = $('Lưu bản đã ký').first().json;\nif (saved.ok !== true) problems.push('KHÔNG lưu được bản PDF (' + (saved.error?.message || saved.error || 'không rõ lý do') + '), quản lý bấm \"Lưu lại bản đã ký\" ở trang hợp đồng');\nif ($('Ghi lỗi thư xác nhận').isExecuted) problems.push('thư xác nhận cho khách chưa chắc đã gửi, hãy gọi khách');\nif ($('Ghi lỗi báo đã ký').isExecuted) problems.push('chưa báo được sale phụ trách hoặc quản lý là khách đã ký');\nreturn [{ json: { problems } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7280,
+        100
+      ],
+      "id": "1dfbb217-e064-526c-9f46-400650fefd9e",
+      "name": "Tổng kết sau ký"
     }
   ],
   "pinData": {},
@@ -1368,7 +2024,7 @@
         ],
         [
           {
-            "node": "Không có hợp đồng",
+            "node": "Hợp đồng đã xử lý?",
             "type": "main",
             "index": 0
           }
@@ -1438,6 +2094,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Đọc lại khi lỗi",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -1481,7 +2144,7 @@
         ],
         [
           {
-            "node": "Hết giờ thật?",
+            "node": "Đọc lại hợp đồng chờ duyệt",
             "type": "main",
             "index": 0
           }
@@ -1499,7 +2162,7 @@
         ],
         [
           {
-            "node": "Trả lời link sai",
+            "node": "Còn chờ duyệt?",
             "type": "main",
             "index": 0
           }
@@ -1522,6 +2185,13 @@
         [
           {
             "node": "Email khách ký",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Đọc lại khi lỗi",
             "type": "main",
             "index": 0
           }
@@ -1572,7 +2242,7 @@
         ],
         [
           {
-            "node": "Còn hạn nhắc ký?",
+            "node": "Việc tiếp theo lần 1",
             "type": "main",
             "index": 0
           }
@@ -1612,7 +2282,7 @@
         ],
         [
           {
-            "node": "Đánh dấu hết hạn ký",
+            "node": "Việc tiếp theo lần 2",
             "type": "main",
             "index": 0
           }
@@ -1623,7 +2293,14 @@
       "main": [
         [
           {
-            "node": "Email báo hết hạn ký",
+            "node": "Soạn báo đóng hợp đồng",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Đọc lại khi lỗi",
             "type": "main",
             "index": 0
           }
@@ -1634,7 +2311,14 @@
       "main": [
         [
           {
-            "node": "Email báo đã ký",
+            "node": "Hoàn tất xác nhận ký L3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ghi lỗi thư xác nhận",
             "type": "main",
             "index": 0
           }
@@ -1645,18 +2329,14 @@
       "main": [
         [
           {
-            "node": "Email báo từ chối",
+            "node": "Trả lời từ chối",
             "type": "main",
             "index": 0
           }
-        ]
-      ]
-    },
-    "Email báo từ chối": {
-      "main": [
+        ],
         [
           {
-            "node": "Trả lời từ chối",
+            "node": "Đọc lại khi lỗi",
             "type": "main",
             "index": 0
           }
@@ -1667,7 +2347,14 @@
       "main": [
         [
           {
-            "node": "Email báo quá hạn duyệt",
+            "node": "Soạn báo đóng hợp đồng",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Đọc lại khi lỗi",
             "type": "main",
             "index": 0
           }
@@ -1679,24 +2366,6 @@
         [
           {
             "node": "Đã ký lần 1?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Còn hạn nhắc ký?": {
-      "main": [
-        [
-          {
-            "node": "Email nhắc ký",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Đánh dấu hết hạn ký",
             "type": "main",
             "index": 0
           }
@@ -1736,7 +2405,7 @@
         ],
         [
           {
-            "node": "Báo lỗi lưu trữ?",
+            "node": "Ghi dấu báo đã ký",
             "type": "main",
             "index": 0
           }
@@ -1747,7 +2416,14 @@
       "main": [
         [
           {
-            "node": "Hoàn tất xác nhận ký L3",
+            "node": "Hoàn tất báo đã ký",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ghi lỗi báo đã ký",
             "type": "main",
             "index": 0
           }
@@ -1758,7 +2434,7 @@
       "main": [
         [
           {
-            "node": "Ghi dấu xác nhận ký L3",
+            "node": "Đọc hợp đồng đã ký",
             "type": "main",
             "index": 0
           }
@@ -1769,22 +2445,367 @@
       "main": [
         [
           {
-            "node": "Báo lỗi lưu trữ?",
+            "node": "Ghi dấu báo đã ký",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Báo lỗi lưu trữ?": {
+    "Hợp đồng đã xử lý?": {
       "main": [
         [
           {
-            "node": "Dừng vì lưu lỗi",
+            "node": "Kết thúc êm",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Không có hợp đồng",
             "type": "main",
             "index": 0
           }
         ]
+      ]
+    },
+    "Đọc lại khi lỗi": {
+      "main": [
+        [
+          {
+            "node": "Hợp đồng đã đổi trạng thái?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hợp đồng đã đổi trạng thái?": {
+      "main": [
+        [
+          {
+            "node": "Kết thúc êm",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Dừng vì backend lỗi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đọc lại hợp đồng chờ duyệt": {
+      "main": [
+        [
+          {
+            "node": "Hết giờ thật?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Còn chờ duyệt?": {
+      "main": [
+        [
+          {
+            "node": "Trả lời link sai",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kết thúc êm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trả lời từ chối": {
+      "main": [
+        [
+          {
+            "node": "Soạn báo đóng hợp đồng",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Việc tiếp theo lần 1": {
+      "main": [
+        [
+          {
+            "node": "Email nhắc ký",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Đánh dấu hết hạn ký",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chờ khách ký",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kết thúc êm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Việc tiếp theo lần 2": {
+      "main": [
+        [
+          {
+            "node": "Đánh dấu hết hạn ký",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chờ khách ký lần 2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kết thúc êm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Soạn báo đóng hợp đồng": {
+      "main": [
+        [
+          {
+            "node": "Báo sale phụ trách",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Báo sale phụ trách": {
+      "main": [
+        [
+          {
+            "node": "Cần báo quản lý?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cần báo quản lý?": {
+      "main": [
+        [
+          {
+            "node": "Email báo quản lý",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kiểm tra đã báo sale",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email báo quản lý": {
+      "main": [
+        [
+          {
+            "node": "Kiểm tra đã báo sale",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đọc hợp đồng đã ký": {
+      "main": [
+        [
+          {
+            "node": "Khách có email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Khách có email?": {
+      "main": [
+        [
+          {
+            "node": "Ghi dấu xác nhận ký L3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ghi dấu báo đã ký",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi lỗi thư xác nhận": {
+      "main": [
+        [
+          {
+            "node": "Ghi dấu báo đã ký",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi dấu báo đã ký": {
+      "main": [
+        [
+          {
+            "node": "Chưa báo đã ký?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chưa báo đã ký?": {
+      "main": [
+        [
+          {
+            "node": "Soạn báo đã ký",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tổng kết sau ký",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Soạn báo đã ký": {
+      "main": [
+        [
+          {
+            "node": "Báo sale đã ký",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Báo sale đã ký": {
+      "main": [
+        [
+          {
+            "node": "Sale đã nhận?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ghi lỗi báo đã ký",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sale đã nhận?": {
+      "main": [
+        [
+          {
+            "node": "Email báo đã ký",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ghi lỗi báo đã ký",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hoàn tất báo đã ký": {
+      "main": [
+        [
+          {
+            "node": "Tổng kết sau ký",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi lỗi báo đã ký": {
+      "main": [
+        [
+          {
+            "node": "Tổng kết sau ký",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tổng kết sau ký": {
+      "main": [
+        [
+          {
+            "node": "Có lỗi sau ký?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Có lỗi sau ký?": {
+      "main": [
+        [
+          {
+            "node": "Dừng vì lỗi sau ký",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
       ]
     }
   },

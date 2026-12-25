@@ -854,8 +854,13 @@ export class ViewingsService {
     if (!lead) throw invalid;
     const property = await this.propertyRepository.findOne({ where: { id: viewing.propertyId } });
     const latest = await this.viewingRepository.findOne({ where: { leadId: lead.id }, order: { id: 'DESC' } });
+    // Link không cần đăng nhập: người phụ trách bị khoá thì link trong email cũ của họ cũng hết dùng được
+    const ownerLocked = !!lead.assignedUserId
+      && (await this.viewingRepository.manager.existsBy(User, { id: lead.assignedUserId, active: false }));
     const refusal = linkReassigned(parsed.assigneeId, lead)
       ? REASSIGNED_LINK_MESSAGE
+      : ownerLocked
+      ? 'Tài khoản người phụ trách đã bị khoá. Quản lý mở hồ sơ trong trang quản trị để xử lý.'
       : staffLinkRefusal({
           action: parsed.action,
           leadStatus: lead.status,

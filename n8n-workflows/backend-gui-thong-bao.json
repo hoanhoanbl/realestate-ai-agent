@@ -83,7 +83,8 @@
         "httpMethod": "POST",
         "path": "customer-notify",
         "authentication": "headerAuth",
-        "options": {}
+        "options": {},
+        "responseMode": "lastNode"
       },
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2.2,

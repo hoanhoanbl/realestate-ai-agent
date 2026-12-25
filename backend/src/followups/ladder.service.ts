@@ -12,6 +12,7 @@ import { LEAD_ACTIVITY_EVENT_TYPES, hasValidCareEmailConsent, maskEmailAddress }
 import { N8nService } from '../n8n/n8n.service';
 import { LeadsService } from '../leads/leads.service';
 import type { AuthUser } from '../auth/auth.types';
+import { User } from '../users/entities/user.entity';
 
 const lease = 30 * 60_000;
 const LINK_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -136,6 +137,9 @@ export class LadderService {
   ): Promise<{ valid: true } | { valid: false; code: LadderInvalidCode; reason: string }> {
     if (['LOST', 'SIGNED', 'DEPOSIT'].includes(s.status)) {
       return { valid: false, code: 'LEAD_CLOSED', reason: 'Hồ sơ đã đóng hoặc đã sang bước đặt cọc/ký hợp đồng.' };
+    }
+    if (s.assigned_user_id && (await m.existsBy(User, { id: s.assigned_user_id, active: false }))) {
+      return { valid: false, code: 'ASSIGNEE_CHANGED', reason: 'Tài khoản người phụ trách đã bị khoá.' };
     }
     const r = resultOf(task);
     if (

@@ -248,6 +248,18 @@ const MIN = 60000;
       expect((await leadOf(lead.id)).status).toBe('NEW');
       expect(await viewings.confirmStaffLink(await linkFor(viewing.id))).toMatchObject({ ok: true, mail: 'SENDING' });
     });
+    it('khoá tài khoản người phụ trách thì link trong email cũ hết dùng được', async () => {
+      const { lead, viewing } = await booked();
+      const token = await linkFor(viewing.id);
+      const owner = (await leadOf(lead.id)).assignedUserId!;
+      await db.getRepository(User).update(owner, { active: false });
+      try {
+        await expect(viewings.confirmStaffLink(token)).rejects.toThrow('đã bị khoá');
+        expect((await leadOf(lead.id)).status).toBe('NEW');
+      } finally {
+        await db.getRepository(User).update(owner, { active: true });
+      }
+    });
     it('link gửi trước bản này (không có người phụ trách) dùng được tới giờ hẹn', async () => {
       const { lead, viewing } = await booked();
       const legacy = signStaffLink({ viewingId: viewing.id, action: 'approve' });

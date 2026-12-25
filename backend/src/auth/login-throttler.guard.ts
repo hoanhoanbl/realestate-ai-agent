@@ -8,6 +8,7 @@ export class LoginThrottlerGuard extends ThrottlerGuard {
   protected async getTracker(req: Record<string, any>): Promise<string> {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     // Đổi mật khẩu (đã đăng nhập) giới hạn theo tài khoản
-    return `${req.ip}|${email || req.user?.id || ''}`;
+    // Đã đăng nhập thì theo tài khoản: trường email gửi kèm không được tạo ô đếm mới
+    return `${req.ip}|${req.user?.id || email}`;
   }
 }

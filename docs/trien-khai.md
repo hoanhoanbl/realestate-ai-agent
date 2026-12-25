@@ -573,7 +573,7 @@ Bản nâng cấp này chốt hệ thống còn đúng **12 workflow n8n lõi** 
 ### 3. Điều kiện bắt buộc trước khi mở kênh thật và bật L9
 
 - Đã cấu hình đúng `PUBLIC_WEB_URL`, `WEBHOOK_SECRET`, `LADDER_LINK_SECRET` và kiểm tra tất cả credential n8n (`SMTP`, `Gemini`, `Header Auth`, `Postgres`, `Postgres readonly`).
-- Chạy thử luồng đặt lịch → duyệt L1b → điểm danh → phản hồi L5/L5b → hợp đồng L3 → báo cáo L4 trên tài khoản test nội bộ (`nhadn2457+test...@gmail.com`) và xác nhận mỗi mốc chỉ gửi đúng 1 email, `delivery_actions` có `status = 'SENT'` kèm biên nhận SMTP.
+- Chạy thử luồng đặt lịch → duyệt L1b → điểm danh → phản hồi L5/L5b → hợp đồng L3 → báo cáo L4 trên tài khoản test nội bộ (`nhadn2457+test...@gmail.com`) và xác nhận mỗi mốc chỉ gửi đúng 1 email, `delivery_actions` có `status = 'COMPLETED'` kèm biên nhận SMTP.
 - Với L9: kiểm tra link `/duyet-thu/[token]` ở màn hình 375px cho các trạng thái còn hiệu lực, hết hiệu lực, thiếu quyền nhận thư L9, và tự rút quyền ở `/lich/[token]`. Chỉ publish L9 sau khi xác nhận thư thử đến đúng hộp thư test và không phát sinh gửi khi rút quyền.
 
 ### 4. Đối soát trước khi rollback và quy trình phục hồi

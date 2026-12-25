@@ -20,6 +20,13 @@ import { FollowupTask } from '../../followups/followup-task.entity';
 import { ContractsController, SignController } from '../contracts.controller';
 import { ContractsService } from '../contracts.service';
 import { ContractArchiveService } from './contract-archive.service';
+import { UsersService } from '../../users/users.service';
+
+const ACCOUNTS: Record<number, { role: 'SALE' | 'MANAGER'; name: string; email: string }> = {
+  1: { role: 'SALE', name: 'Sale', email: 's@example.test' },
+  2: { role: 'MANAGER', name: 'Trần Quản Lý', email: 'm@example.test' },
+  3: { role: 'SALE', name: 'Sale khác', email: 'k@example.test' },
+};
 
 // FE-48 nhóm 4: dịch vụ lưu bản đã ký. Chỉ chạy trên PostgreSQL tạm localhost:55433/fe33_test
 // (cùng quy ước các bộ integration khác) và một thư mục tạm cho CONTRACT_ARCHIVE_DIR.
@@ -60,6 +67,8 @@ const databaseUrl = process.env.FE33_TEST_DATABASE_URL;
         { provide: ContractsService, useValue: contracts },
         { provide: ContractArchiveService, useValue: archive },
         { provide: JwtService, useValue: jwt },
+        // Guard đọc tài khoản theo id trong token; ở đây không cần bảng users thật
+        { provide: UsersService, useValue: { findForAuth: async (id: number) => ({ id, ...ACCOUNTS[id], active: true, tokenVersion: 0 }) } },
       ],
     })
     class HttpTestModule {}
@@ -67,9 +76,9 @@ const databaseUrl = process.env.FE33_TEST_DATABASE_URL;
     app.setGlobalPrefix('api');
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     await app.init();
-    token = await jwt.signAsync({ sub: 1, role: 'SALE', name: 'Sale', email: 's@example.test' });
-    managerToken = await jwt.signAsync({ sub: 2, role: 'MANAGER', name: 'Trần Quản Lý', email: 'm@example.test' });
-    otherSaleToken = await jwt.signAsync({ sub: 3, role: 'SALE', name: 'Sale khác', email: 'k@example.test' });
+    token = await jwt.signAsync({ sub: 1, ...ACCOUNTS[1] });
+    managerToken = await jwt.signAsync({ sub: 2, ...ACCOUNTS[2] });
+    otherSaleToken = await jwt.signAsync({ sub: 3, ...ACCOUNTS[3] });
     process.env.WEBHOOK_SECRET = SECRET;
   });
   afterAll(async () => {

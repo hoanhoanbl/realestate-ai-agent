@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm';
 import { of } from 'rxjs';
 import { Lead } from './entities/lead.entity';
 import { LeadEvent } from './entities/lead-event.entity';
+import { UsersService } from '../users/users.service';
 import { User } from '../users/entities/user.entity';
 import { Property } from '../properties/entities/property.entity';
 import { Viewing } from '../viewings/entities/viewing.entity';
@@ -45,6 +46,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
         { provide: LeadsService, useValue: service },
         { provide: LeadIntakeService, useValue: intake },
         { provide: ChatLogsService, useValue: {} },
+        { provide: UsersService, useValue: new UsersService(db.getRepository(User)) },
       ],
     })
     class TestModule {}

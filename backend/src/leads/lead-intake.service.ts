@@ -288,7 +288,7 @@ export class LeadIntakeService {
     let owner: User | null;
     if (requestedId !== undefined) {
       owner = await users.findOneBy({ id: requestedId });
-      if (!owner || (owner.role !== 'MANAGER' && !owner.acceptingLeads)) {
+      if (!owner || !owner.active || (owner.role !== 'MANAGER' && !owner.acceptingLeads)) {
         throw new BadRequestException(
           'Người phụ trách không tồn tại hoặc đang ngừng nhận khách',
         );
@@ -296,7 +296,7 @@ export class LeadIntakeService {
     } else {
       const queue = users
         .createQueryBuilder('u')
-        .where('u.role = :role AND u.acceptingLeads = true', { role: 'SALE' })
+        .where('u.role = :role AND u.acceptingLeads = true AND u.active = true', { role: 'SALE' })
         .orderBy('u.lastAssignedAt', 'ASC', 'NULLS FIRST')
         .addOrderBy('u.id', 'ASC');
       if (slot) {
@@ -315,7 +315,7 @@ export class LeadIntakeService {
         owner = await queue.getOne();
       }
       owner ??= await users.findOne({
-        where: { role: 'MANAGER' },
+        where: { role: 'MANAGER', active: true },
         order: { id: 'ASC' },
       });
       if (!owner)

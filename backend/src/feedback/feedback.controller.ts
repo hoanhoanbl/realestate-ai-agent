@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Optional, Param, ParseIntPipe, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Optional, Param, ParseIntPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { FeedbackService } from './feedback.service';
 import { FeedbackOutboxService } from './feedback-outbox.service';
 import { CreateFeedbackLinkDto, FeedbackAiResultDto, SubmitFeedbackDto } from './dto/feedback.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { WebhookSecretGuard } from '../auth/webhook-secret.guard';
+import type { AuthUser } from '../auth/auth.types';
 
 @Controller('feedback')
 export class FeedbackController {
@@ -64,7 +65,7 @@ export class FeedbackController {
 
   @Get('lead/:leadId')
   @UseGuards(JwtAuthGuard)
-  findByLead(@Param('leadId', ParseIntPipe) leadId: number) {
-    return this.feedbackService.findByLead(leadId);
+  findByLead(@Param('leadId', ParseIntPipe) leadId: number, @Req() req: { user: AuthUser }) {
+    return this.feedbackService.findByLead(leadId, req.user);
   }
 }

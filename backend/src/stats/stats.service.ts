@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Lead } from '../leads/entities/lead.entity';
 import { LEAD_STATUSES } from '../leads/lead.constants';
+import { ownerScope } from '../leads/lead-access';
+import type { AuthUser } from '../auth/auth.types';
 
 export const TEAM_PERIODS = ['now', 'week', 'month'] as const;
 export type TeamPeriod = (typeof TEAM_PERIODS)[number];
@@ -31,27 +33,31 @@ export class StatsService {
     private readonly leadRepository: Repository<Lead>,
   ) {}
 
-  async getStats() {
-    const total = await this.leadRepository.count();
+  // Số liệu trang Tổng quan: quản lý thấy toàn bộ, sale chỉ tính trên khách mình phụ trách
+  async getStats(user: AuthUser) {
+    const scope = ownerScope(user);
+    const mine = scope === null ? {} : { assignedUserId: scope };
+    const total = await this.leadRepository.count({ where: mine });
 
     const hot = await this.leadRepository.count({
-      where: { level: 'HOT' },
+      where: { level: 'HOT', ...mine },
     });
 
     const warm = await this.leadRepository.count({
-      where: { level: 'WARM' },
+      where: { level: 'WARM', ...mine },
     });
 
     const cold = await this.leadRepository.count({
-      where: { level: 'COLD' },
+      where: { level: 'COLD', ...mine },
     });
 
     const bySource: { source: string; count: string }[] = await this.leadRepository.query(
-      `SELECT COALESCE(NULLIF(trim(source),''),'direct') AS source,count(*)::text AS count FROM leads GROUP BY 1 ORDER BY 1`);
+      `SELECT COALESCE(NULLIF(trim(source),''),'direct') AS source,count(*)::text AS count FROM leads WHERE ($1::int IS NULL OR assigned_user_id=$1) GROUP BY 1 ORDER BY 1`, [scope]);
     const byAssignee: { assignedUserId: number | null; count: string }[] = await this.leadRepository.query(
-      `SELECT assigned_user_id AS "assignedUserId",count(*)::text AS count FROM leads GROUP BY 1 ORDER BY 1 NULLS LAST`);
+      `SELECT assigned_user_id AS "assignedUserId",count(*)::text AS count FROM leads WHERE ($1::int IS NULL OR assigned_user_id=$1) GROUP BY 1 ORDER BY 1 NULLS LAST`, [scope]);
     const overdue: { count: string }[] = await this.leadRepository.query(
-      `SELECT count(*)::text AS count FROM leads WHERE status IN ('CONSULTING','NEW','CONFIRMED','VIEWED') AND first_response_at IS NULL AND response_due_at<=now()`);
+      `SELECT count(*)::text AS count FROM leads WHERE status IN ('CONSULTING','NEW','CONFIRMED','VIEWED') AND first_response_at IS NULL AND response_due_at<=now()
+        AND ($1::int IS NULL OR assigned_user_id=$1)`, [scope]);
 
     return {
       total,
@@ -65,8 +71,9 @@ export class StatsService {
   }
 
   // Các nhóm "Việc cần làm" trên trang Tổng quan, mỗi nhóm tối đa 20 khách
-  async getTasks() {
-    const q = (sql: string) => this.leadRepository.manager.query(sql);
+  async getTasks(user: AuthUser) {
+    const q = (sql: string) => this.leadRepository.manager.query(sql, [ownerScope(user)]);
+    const mine = `($1::int IS NULL OR l.assigned_user_id = $1)`;
     // Buổi xem gần nhất của mỗi khách (mỗi khách chỉ một dòng viewing)
     const lastViewing = `LEFT JOIN LATERAL (SELECT * FROM viewings WHERE lead_id = l.id ORDER BY id DESC LIMIT 1) v ON true
                          LEFT JOIN properties p ON p.id = v.property_id`;
@@ -78,16 +85,16 @@ export class StatsService {
 
     const [pendingAttendance, wantsDeposit, notInterested, reservedBackups, customerRequests] = await Promise.all([
       q(`SELECT ${cols} FROM leads l ${lastViewing}
-          WHERE l.status = 'CONFIRMED' AND v.status = 'NEW' AND v.viewing_time < now()
+          WHERE ${mine} AND l.status = 'CONFIRMED' AND v.status = 'NEW' AND v.viewing_time < now()
           ORDER BY v.viewing_time ASC LIMIT 20`),
       q(`SELECT ${cols}, f.rating, f.comment FROM leads l ${lastFeedback} ${lastViewing}
-          WHERE f.interest = 'DEPOSIT' AND l.status = 'VIEWED'
+          WHERE ${mine} AND f.interest = 'DEPOSIT' AND l.status = 'VIEWED'
           ORDER BY f.submitted_at DESC LIMIT 20`),
       q(`SELECT ${cols}, f.rating, f.comment FROM leads l ${lastFeedback} ${lastViewing}
-          WHERE f.interest = 'NONE' AND l.status NOT IN ('LOST', 'SIGNED')
+          WHERE ${mine} AND f.interest = 'NONE' AND l.status NOT IN ('LOST', 'SIGNED')
           ORDER BY f.submitted_at DESC LIMIT 20`),
       q(`SELECT ${cols} FROM leads l ${lastViewing}
-          WHERE l.status IN ('NEW', 'CONFIRMED') AND v.status = 'NEW' AND p.status = 'RESERVED'
+          WHERE ${mine} AND l.status IN ('NEW', 'CONFIRMED') AND v.status = 'NEW' AND p.status = 'RESERVED'
           ORDER BY v.viewing_time ASC LIMIT 20`),
       q(`SELECT ${cols}, rt.id AS "rescheduleTaskId", rt.viewing_id AS "viewingId",
                 rt.assigned_user_id AS "assignedUserId", u.name AS "assigneeName",
@@ -98,7 +105,7 @@ export class StatsService {
            JOIN viewings v ON v.id = rt.viewing_id
            LEFT JOIN properties p ON p.id = v.property_id
            LEFT JOIN users u ON u.id = rt.assigned_user_id
-          WHERE rt.status = 'OPEN' AND l.status IN ('NEW', 'CONFIRMED') AND v.status = 'NEW'
+          WHERE ${mine} AND rt.status = 'OPEN' AND l.status IN ('NEW', 'CONFIRMED') AND v.status = 'NEW'
           ORDER BY rt.due_at ASC, rt.id ASC LIMIT 20`),
     ]);
 
@@ -106,35 +113,42 @@ export class StatsService {
   }
 
   // Phễu bán hàng cho trang Tổng quan của admin
-  async getFunnel() {
-    const rows: { status: string; count: string }[] = await this.leadRepository
+  async getFunnel(user: AuthUser) {
+    const scope = ownerScope(user);
+    const mine = scope === null ? {} : { assignedUserId: scope };
+    const grouped = this.leadRepository
       .createQueryBuilder('l')
       .select('l.status', 'status')
       .addSelect('COUNT(*)', 'count')
-      .groupBy('l.status')
-      .getRawMany();
+      .groupBy('l.status');
+    if (scope !== null) grouped.where('l.assigned_user_id = :scope', { scope });
+    const rows: { status: string; count: string }[] = await grouped.getRawMany();
 
     const byStatus: Record<string, number> = Object.fromEntries(LEAD_STATUSES.map((s) => [s, 0]));
     for (const r of rows) byStatus[r.status] = Number(r.count);
     const total = Object.values(byStatus).reduce((a, b) => a + b, 0);
 
     const pendingApproval = await this.leadRepository.count({
-      where: { status: 'NEW', automationStatus: 'COMPLETED' },
+      where: { status: 'NEW', automationStatus: 'COMPLETED', ...mine },
     });
     const failedAutomation = await this.leadRepository.count({
-      where: { automationStatus: 'FAILED' },
+      where: { automationStatus: 'FAILED', ...mine },
     });
     const today: { count: string }[] = await this.leadRepository.manager.query(
       `SELECT COUNT(*) AS count
          FROM viewings v JOIN leads l ON l.id = v.lead_id
         WHERE l.status IN ('NEW', 'CONFIRMED') AND v.status = 'NEW'
+          AND ($1::int IS NULL OR l.assigned_user_id = $1)
           AND (v.viewing_time AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
               = (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date`,
+      [scope],
     );
 
     // Đếm theo sự kiện để khách không đến rồi được hẹn lại vẫn được tính
     const noShow: { count: string }[] = await this.leadRepository.manager.query(
-      `SELECT COUNT(DISTINCT lead_id) AS count FROM lead_events WHERE type = 'VIEWING_NO_SHOW'`,
+      `SELECT COUNT(DISTINCT e.lead_id) AS count FROM lead_events e JOIN leads l ON l.id = e.lead_id
+        WHERE e.type = 'VIEWING_NO_SHOW' AND ($1::int IS NULL OR l.assigned_user_id = $1)`,
+      [scope],
     );
 
     return {

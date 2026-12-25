@@ -62,8 +62,8 @@ export class LeadsController {
   // Đặt trước :id để không bị ParseIntPipe coi "lookup" là id.
   @Get('lookup')
   @UseGuards(JwtAuthGuard)
-  async lookup(@Query('phone') phone: string) {
-    return { lead: await this.intake.lookup(phone) };
+  async lookup(@Query('phone') phone: string, @Req() req: { user: AuthUser }) {
+    return { lead: await this.intake.lookup(phone, req.user) };
   }
 
   @Put(':id/assignee')
@@ -95,28 +95,28 @@ export class LeadsController {
 
   @Get()
   @UseGuards(JwtAuthGuard)
-  findAll(@Query('level') level?: string): Promise<Lead[]> {
-    return this.leadsService.findAll(level);
+  findAll(@Req() req: { user: AuthUser }, @Query('level') level?: string): Promise<Lead[]> {
+    return this.leadsService.findAll(req.user, level);
   }
 
   @Get(':id')
   @UseGuards(JwtAuthGuard)
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.leadsService.findDetail(id);
+  findOne(@Param('id', ParseIntPipe) id: number, @Req() req: { user: AuthUser }) {
+    return this.leadsService.findDetail(id, req.user);
   }
 
   // Lịch sử chat Telegram của khách (đã che email/số dài), cũ trước
   @Get(':id/chat-logs')
   @UseGuards(JwtAuthGuard)
-  async findChatLogs(@Param('id', ParseIntPipe) id: number) {
-    await this.leadsService.findOne(id);
+  async findChatLogs(@Param('id', ParseIntPipe) id: number, @Req() req: { user: AuthUser }) {
+    await this.leadsService.findOneFor(id, req.user);
     return this.chatLogs.findByLead(id);
   }
 
   @Get(':id/events')
   @UseGuards(JwtAuthGuard)
-  findEvents(@Param('id', ParseIntPipe) id: number): Promise<LeadEvent[]> {
-    return this.leadsService.findEvents(id);
+  findEvents(@Param('id', ParseIntPipe) id: number, @Req() req: { user: AuthUser }): Promise<LeadEvent[]> {
+    return this.leadsService.findEvents(id, req.user);
   }
 
   @Post(':id/approve')

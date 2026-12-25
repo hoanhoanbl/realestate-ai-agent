@@ -10,7 +10,7 @@ const visit = { id: 8, leadId: 21, status: 'NEW', viewingTime: new Date('2026-11
 const marked = new Date('2026-11-10T05:15:00Z');
 
 function setup(attended = false) {
-  const current = { id: 21, status: 'CONFIRMED' };
+  const current = { id: 21, status: 'CONFIRMED', assignedUserId: sale.id };
   const locked = { ...visit };
   const leads = { findOne: async () => current, save: jest.fn(async (lead: typeof current) => lead) };
   const views = { findOne: async () => locked, update: jest.fn(), existsBy: async () => attended };
@@ -23,7 +23,7 @@ function setup(attended = false) {
   const manager = { transaction: jest.fn((work: (m: typeof em) => Promise<unknown>) => work(em)) };
   const service = new ViewingsService(
     { findOne: async () => visit, manager } as never, {} as never, {} as never, {} as never,
-    { findOne: async () => ({ id: 21, status: 'CONFIRMED' }) } as never, {} as never, {} as never,
+    { findOneFor: async () => ({ id: 21, status: 'CONFIRMED', assignedUserId: sale.id }) } as never, {} as never, {} as never,
   );
   return { service, current, locked, leads, views, events, requests, manager };
 }

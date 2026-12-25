@@ -14,7 +14,7 @@ describe('BF-06: không chuyển sang Không mua khi đang đặt cọc', () => 
   let service: LeadsService;
 
   beforeEach(() => {
-    lead = { id: 4, status: 'DEPOSIT', lostReason: null };
+    lead = { id: 4, status: 'DEPOSIT', lostReason: null, assignedUserId: user.id };
     viewing = { id: 9, leadId: 4, status: 'ATTENDED' };
     events = [];
     viewingUpdates = [];

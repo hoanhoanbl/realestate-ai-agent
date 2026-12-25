@@ -45,14 +45,14 @@ export class ViewingsController {
 
   @Get()
   @UseGuards(JwtAuthGuard)
-  findAll(): Promise<Viewing[]> {
-    return this.viewingsService.findAll();
+  findAll(@Req() req: { user: AuthUser }): Promise<Viewing[]> {
+    return this.viewingsService.findAll(req.user);
   }
 
   @Get('schedule')
   @UseGuards(JwtAuthGuard)
-  findSchedule() {
-    return this.viewingsService.findSchedule();
+  findSchedule(@Req() req: { user: AuthUser }) {
+    return this.viewingsService.findSchedule(req.user);
   }
 
   // --- Khách tự quản lý lịch qua link trong email (không đăng nhập) ---

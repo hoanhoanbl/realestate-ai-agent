@@ -936,11 +936,13 @@ html[data-admin-theme="dark"] {
 }
 .cal-views {
   display: flex;
-  margin-left: auto;
   padding: 0.25rem;
   border: 1px solid var(--color-slate-200);
   border-radius: 0.875rem;
   background-color: var(--adm-surface);
+}
+.cal-bar > :nth-last-child(2) {
+  margin-left: auto;
 }
 .cal-views button {
   min-height: 2.75rem;
@@ -1217,6 +1219,14 @@ html[data-admin-theme="dark"] {
   align-items: center;
   padding: 0;
   border-left: 0;
+}
+/* Buổi của khách người khác: nền trống, viền đứt để phân biệt với lịch của mình */
+.cal-slot[data-other] .cal-slot-in,
+.cal-chip[data-other],
+.cal-item[data-other] .cal-item-time {
+  border: 1px dashed var(--cal-c);
+  background-color: var(--adm-surface);
+  color: var(--color-slate-600);
 }
 .cal-slot[data-state="CANCELLED"] b,
 .cal-chip[data-state="CANCELLED"] {

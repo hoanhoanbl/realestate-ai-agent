@@ -5,14 +5,14 @@ import { useMemo, useState } from "react";
 import LeadStatusBadge from "@/components/LeadStatusBadge";
 import LevelBadge from "@/components/LevelBadge";
 import { DataTable, PersonCell, rowActionClass, TableTabs, type Column, type RowGroup } from "@/components/ui";
-import { VIEWING_STATUS_LABELS, type ScheduleRow } from "@/lib/api";
-import { canReschedule } from "@/lib/calendar";
+import { VIEWING_STATUS_LABELS, type OwnScheduleRow, type ScheduleRow } from "@/lib/api";
+import { canReschedule, SLOT_LABEL, slotState, slotTitle } from "@/lib/calendar";
 import { dayLabel, formatDate, formatTime, vnDayKey } from "@/lib/time";
 
 type Tab = "UPCOMING" | "PAST";
 
 // Kiểu xem danh sách của trang Lịch xem
-export default function ScheduleTable({ rows, now, failed, onReschedule }: { rows: ScheduleRow[] | null; now: number; failed: boolean; onReschedule: (row: ScheduleRow) => void }) {
+export default function ScheduleTable({ rows, now, failed, onReschedule }: { rows: ScheduleRow[] | null; now: number; failed: boolean; onReschedule: (row: OwnScheduleRow) => void }) {
   const [tab, setTab] = useState<Tab>("UPCOMING");
 
   const { upcoming, past } = useMemo(() => {
@@ -68,8 +68,9 @@ export default function ScheduleTable({ rows, now, failed, onReschedule }: { row
         </>
       ),
     },
-    { key: "level", header: "AI chấm", cell: (r) => <LevelBadge level={r.leadLevel} /> },
-    { key: "status", header: "Trạng thái", cell: (r) => <Status row={r} /> },
+    { key: "owner", header: "Phụ trách", cell: (r) => <span className="text-slate-700">{r.assignedUserName ?? "Chưa phân công"}</span> },
+    { key: "level", header: "AI chấm", cell: (r) => (r.canOpen ? <LevelBadge level={r.leadLevel} /> : null) },
+    { key: "status", header: "Trạng thái", cell: (r) => <Status row={r} now={now} /> },
     { key: "action", header: "Thao tác", hideHeader: true, align: "right", cell: reschedule },
   ];
 
@@ -80,7 +81,7 @@ export default function ScheduleTable({ rows, now, failed, onReschedule }: { row
       groups={rows === null ? null : groups}
       failed={failed}
       rowKey={(r) => r.id}
-      rowHref={(r) => `/admin/leads/${r.leadId}`}
+      rowHref={(r) => (r.canOpen ? `/admin/leads/${r.leadId}` : null)}
       card={(r) => (
         <>
           <div className="flex items-start justify-between gap-3">
@@ -89,9 +90,10 @@ export default function ScheduleTable({ rows, now, failed, onReschedule }: { row
           </div>
           <p className="mt-2 text-sm font-medium text-slate-800">{r.propertyName}</p>
           <p className="text-xs text-slate-500">{r.propertyAddress}</p>
+          {r.canOpen && <p className="mt-1 text-xs text-slate-500">Phụ trách: {r.assignedUserName ?? "chưa phân công"}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <LevelBadge level={r.leadLevel} />
-            <Status row={r} />
+            {r.canOpen && <LevelBadge level={r.leadLevel} />}
+            <Status row={r} now={now} />
             <span className="ml-auto">{reschedule(r)}</span>
           </div>
         </>
@@ -117,6 +119,7 @@ export default function ScheduleTable({ rows, now, failed, onReschedule }: { row
 }
 
 function LeadName({ row }: { row: ScheduleRow }) {
+  if (!row.canOpen) return <PersonCell name={row.assignedUserName ?? "?"} sub="Khách của người khác"><span className="font-medium text-slate-700">{slotTitle(row)}</span></PersonCell>;
   return (
     <PersonCell name={row.leadName} sub={row.leadPhone}>
       <Link href={`/admin/leads/${row.leadId}`} className="-my-2.5 flex min-h-11 items-center font-semibold text-slate-900 hover:text-brand-700 sm:my-0 sm:min-h-0">
@@ -126,7 +129,8 @@ function LeadName({ row }: { row: ScheduleRow }) {
   );
 }
 
-function Status({ row }: { row: ScheduleRow }) {
+function Status({ row, now }: { row: ScheduleRow; now: number }) {
+  if (!row.canOpen) return <span className="text-sm font-medium text-slate-600">{SLOT_LABEL[slotState(row, now)]}</span>;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <LeadStatusBadge status={row.leadStatus} />

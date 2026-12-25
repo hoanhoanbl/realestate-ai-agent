@@ -39,7 +39,7 @@ function ContractDetailContent() {
 
   const [contract, setContract] = useState<ContractDetail | null>(null);
   const [events, setEvents] = useState<LeadEvent[]>([]);
-  const [notFound, setNotFound] = useState(false);
+  const [blocked, setBlocked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   // Giờ lúc tải dữ liệu gần nhất (trang tự tải lại mỗi 4 giây), để biết hợp đồng đã chờ soạn bao lâu
@@ -59,12 +59,15 @@ function ContractDetailContent() {
         })
         .catch((e: unknown) => {
           if (cancelled) return;
-          if (e instanceof ApiError && e.status === 404) setNotFound(true);
+          if (e instanceof ApiError && (e.status === 404 || e.status === 403)) {
+            setBlocked(e.status === 404 ? "Không tìm thấy hợp đồng." : e.message);
+            clearInterval(timer);
+          }
           else setError(e instanceof Error ? e.message : "Lỗi không xác định.");
         });
     }
-    load();
     const timer = setInterval(load, POLL_MS);
+    load();
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -89,11 +92,11 @@ function ContractDetailContent() {
 
   const back = <BackLink href="/admin/hop-dong">Danh sách hợp đồng</BackLink>;
 
-  if (invalidId || notFound) {
+  if (invalidId || blocked) {
     return (
       <section>
         {back}
-        <Alert tone="info" className="mt-4">Không tìm thấy hợp đồng.</Alert>
+        <Alert tone="info" className="mt-4">{blocked ?? "Không tìm thấy hợp đồng."}</Alert>
       </section>
     );
   }

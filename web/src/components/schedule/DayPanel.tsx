@@ -2,7 +2,7 @@
 
 import { Icon } from "@/components/ui";
 import type { ScheduleRow } from "@/lib/api";
-import { dayTitle, SLOT_LABEL, slotState } from "@/lib/calendar";
+import { dayTitle, SLOT_LABEL, slotState, slotTitle } from "@/lib/calendar";
 import { dayLabel, formatTime, vnDayKey } from "@/lib/time";
 
 interface Props {
@@ -52,17 +52,18 @@ function Item({ row, now, withDay = false, onOpen }: { row: ScheduleRow; now: nu
   const state = slotState(row, now);
   return (
     <li>
-      <button type="button" className="cal-item" data-state={state} onClick={() => onOpen(row)}>
+      <button type="button" className="cal-item" data-state={state} data-other={!row.canOpen || undefined} onClick={() => onOpen(row)}>
         <span className="cal-item-time">
           <b>{formatTime(row.viewingTime)}</b>
           {withDay && <span>{vnDayKey(row.viewingTime) === vnDayKey(new Date(now + 86400000)) ? dayLabel(row.viewingTime) : dayTitle(vnDayKey(row.viewingTime)).split(", ")[1]}</span>}
         </span>
         <span className="min-w-0 flex-1">
-          <b className="block truncate text-sm font-semibold text-slate-900">{row.leadName}</b>
+          <b className="block truncate text-sm font-semibold text-slate-900">{slotTitle(row)}</b>
           <span className="block truncate text-[13px] text-slate-600">{row.propertyName}</span>
           <span className="cal-tag" data-state={state}>
             {SLOT_LABEL[state]}
           </span>
+          {row.canOpen && <span className="block truncate text-xs text-slate-500">Phụ trách: {row.assignedUserName ?? "chưa phân công"}</span>}
         </span>
         <Icon name="chevronRight" className="h-4 w-4 shrink-0 text-slate-500" />
       </button>

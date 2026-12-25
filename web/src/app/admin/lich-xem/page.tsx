@@ -8,7 +8,8 @@ import ScheduleTable from "@/components/schedule/ScheduleTable";
 import ViewingModal from "@/components/schedule/ViewingModal";
 import WeekView from "@/components/schedule/WeekView";
 import { Alert, Icon, Skeleton } from "@/components/ui";
-import { getSchedule, type ScheduleRow } from "@/lib/api";
+import { getSchedule, type OwnScheduleRow, type ScheduleRow } from "@/lib/api";
+import { useSession } from "@/lib/auth";
 import { addDays, addMonths, groupByDay, monthDays, monthTitle, SLOT_STATES, slotState, weekDays, weekTitle, shortDate, type SlotState } from "@/lib/calendar";
 import { formatShort, vnDayKey } from "@/lib/time";
 
@@ -22,8 +23,11 @@ const VIEWS: { value: View; label: string }[] = [
 const NEXT_COUNT = 6;
 
 export default function SchedulePage() {
+  const me = useSession()?.user.id;
   // `now` đặt khi tải xong và nhích mỗi phút, dùng cho vạch giờ hiện tại và để biết buổi nào đã qua giờ
-  const [rows, setRows] = useState<ScheduleRow[] | null>(null);
+  const [allRows, setAllRows] = useState<ScheduleRow[] | null>(null);
+  // "Lịch của tôi": chỉ các buổi của khách mình phụ trách
+  const [onlyMine, setOnlyMine] = useState(false);
   const [now, setNow] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -42,7 +46,7 @@ export default function SchedulePage() {
     getSchedule()
       .then((data) => {
         if (cancelled) return;
-        setRows(data);
+        setAllRows(data);
         setNow(Date.now());
         setError(null);
       })
@@ -67,11 +71,13 @@ export default function SchedulePage() {
     setActive(row);
     setPopup("DETAIL");
   }, []);
-  const move = useCallback((row: ScheduleRow) => {
+  const move = useCallback((row: OwnScheduleRow) => {
     setActive(row);
     setPopup("MOVE");
   }, []);
   const close = useCallback(() => setPopup(null), []);
+
+  const rows = useMemo(() => (onlyMine && allRows ? allRows.filter((r) => r.assignedUserId === me) : allRows), [allRows, onlyMine, me]);
 
   const today = now === 0 ? null : vnDayKey(new Date(now));
   const day = picked ?? today;
@@ -132,6 +138,14 @@ export default function SchedulePage() {
               </p>
             </div>
           )}
+          <div role="group" aria-label="Lịch của ai" className="cal-views">
+            <button type="button" aria-pressed={!onlyMine} onClick={() => setOnlyMine(false)}>
+              Cả nhóm
+            </button>
+            <button type="button" aria-pressed={onlyMine} onClick={() => setOnlyMine(true)}>
+              Lịch của tôi
+            </button>
+          </div>
           <div role="group" aria-label="Kiểu xem" className="cal-views">
             {VIEWS.map((v) => (
               <button key={v.value} type="button" aria-pressed={view === v.value} onClick={() => setView(v.value)}>
@@ -169,7 +183,7 @@ export default function SchedulePage() {
                 )}
                 {weekEmpty && (
                   <div className="cal-empty">
-                    <p>{filter ? "Tuần này không có lịch nào khớp bộ lọc." : "Tuần này chưa có lịch xem."}</p>
+                    <p>{filter ? "Tuần này không có lịch nào khớp bộ lọc." : onlyMine ? "Tuần này bạn chưa có lịch xem." : "Tuần này chưa có lịch xem."}</p>
                     {nearest && (
                       <button type="button" onClick={() => setPicked(nearest)}>
                         Tới lịch gần nhất, {shortDate(nearest)} <Icon name="arrowRight" className="h-4 w-4" />
@@ -210,7 +224,7 @@ export default function SchedulePage() {
       {active && (
         <>
           <ViewingModal row={active} now={now} open={popup === "DETAIL"} onClose={close} onReschedule={() => setPopup("MOVE")} />
-          <RescheduleModal
+          {active.canOpen && <RescheduleModal
             open={popup === "MOVE"}
             onClose={close}
             viewingId={active.id}
@@ -223,7 +237,7 @@ export default function SchedulePage() {
               setPicked(vnDayKey(time));
               setVersion((v) => v + 1);
             }}
-          />
+          />}
         </>
       )}
     </section>

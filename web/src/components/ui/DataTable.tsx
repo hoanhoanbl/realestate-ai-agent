@@ -46,7 +46,8 @@ interface DataTableProps<T> {
   groups?: RowGroup<T>[] | null;
   rowKey: (row: T) => string | number;
   // Cả dòng bấm được để mở trang này; ô đầu vẫn phải có <Link> để dùng được bằng bàn phím
-  rowHref?: (row: T) => string;
+  // null: dòng này không mở được
+  rowHref?: (row: T) => string | null;
   muted?: (row: T) => boolean;
   // Màn hình hẹp hơn cỡ này thì hiện dạng thẻ. "none": luôn là bảng (chỉ cho bảng ít cột)
   cardsBelow?: "none" | "md" | "xl";
@@ -157,6 +158,7 @@ export default function DataTable<T>({
     if ((e.target as HTMLElement).closest("a,button,input,select,textarea,label,form,[data-no-row-click]")) return;
     if (window.getSelection()?.toString()) return;
     const href = rowHref(row);
+    if (!href) return;
     if (e.ctrlKey || e.metaKey) window.open(href, "_blank", "noopener");
     else router.push(href);
   }
@@ -228,7 +230,7 @@ export default function DataTable<T>({
                       className="adm-row"
                       style={step(i)}
                       data-muted={muted?.(row) || undefined}
-                      data-link={rowHref ? true : undefined}
+                      data-link={rowHref?.(row) ? true : undefined}
                       onClick={rowHref ? (e) => openRow(e, row) : undefined}
                     >
                       {columns.map((c, j) =>
@@ -262,7 +264,7 @@ export default function DataTable<T>({
                         className="adm-item"
                         style={step(i)}
                         data-muted={muted?.(row) || undefined}
-                        data-link={rowHref ? true : undefined}
+                        data-link={rowHref?.(row) ? true : undefined}
                         onClick={rowHref ? (e) => openRow(e, row) : undefined}
                       >
                         {card ? card(row) : <AutoCard columns={columns} row={row} />}

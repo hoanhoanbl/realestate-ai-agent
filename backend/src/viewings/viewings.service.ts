@@ -667,7 +667,7 @@ export class ViewingsService {
       const now = new Date();
       let assigneeId = lead.assignedUserId ?? null;
       if (assigneeId === null && em.connection?.hasMetadata?.(User)) {
-        const manager = await em.getRepository(User).findOne({ where: { role: 'MANAGER' }, order: { id: 'ASC' } });
+        const manager = await em.getRepository(User).findOne({ where: { role: 'MANAGER', active: true }, order: { id: 'ASC' } });
         assigneeId = manager?.id ?? null;
       }
 

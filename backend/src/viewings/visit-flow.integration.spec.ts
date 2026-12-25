@@ -372,6 +372,20 @@ const MIN = 60000;
       expect(n8n.notifyStaff.mock.calls[1][0].assigneeId).toBeNull();
     });
 
+    it('khách chưa có người phụ trách: việc đổi giờ giao cho quản lý còn hoạt động, bỏ qua tài khoản đã khoá', async () => {
+      const assignee = async () => {
+        const { viewing } = await booked({ assignedUserId: null }, { propertyId: villa.id });
+        await viewings.customerRescheduleRequest(viewing.manageToken!);
+        return (await db.getRepository(ViewingRescheduleTask).findOneByOrFail({ viewingId: viewing.id })).assignedUserId;
+      };
+      const second = await db.getRepository(User).save({ name: 'Quản lý 2', email: 'ql2@example.test', role: 'MANAGER', passwordHash: 'x' });
+      expect(await assignee()).toBe(manager.id);
+      await db.getRepository(User).update(manager.id, { active: false });
+      expect(await assignee()).toBe(second.id);
+      await db.getRepository(User).update(second.id, { active: false });
+      expect(await assignee()).toBeNull();
+    });
+
     it('giữ giờ cũ: đóng yêu cầu, báo khách lịch không đổi; không có email hoặc n8n lỗi thì trả về để sale gọi', async () => {
       const { lead, viewing } = await booked({ status: 'CONFIRMED' });
       await viewings.customerRescheduleRequest(viewing.manageToken!);

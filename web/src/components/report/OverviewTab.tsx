@@ -165,11 +165,11 @@ function CareMetricsCard({ data }: { data: CareMetricsData }) {
         </div>
         <div className="rounded-xl bg-amber-50 p-2.5">
           <p className="text-lg font-bold text-amber-800">{data.unreachedAfterDay7}</p>
-          <p className="text-[11px] text-amber-800">Chưa gọi bậc 7</p>
+          <p className="text-[11px] text-amber-800">Chưa liên hệ được sau 7 ngày</p>
         </div>
         <div className="rounded-xl bg-rose-50 p-2.5">
           <p className="text-lg font-bold text-rose-800">{data.staleClosedLeads}</p>
-          <p className="text-[11px] text-rose-800">Đóng STALE</p>
+          <p className="text-[11px] text-rose-800">Tự đóng do im lặng 14 ngày</p>
         </div>
       </div>
       <p className="mt-2.5 text-xs text-slate-600">

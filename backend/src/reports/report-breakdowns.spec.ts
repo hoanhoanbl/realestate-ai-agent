@@ -234,3 +234,148 @@ describe('L4: sale gọn và hiệu quả đúng căn', () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 });
+
+describe('FE-47: careMetrics theo phiên giao, bậc 7, STALE và lý do mất khách', () => {
+  it('returns zeroes and null mean for an empty period', () => {
+    const r = buildReportBreakdowns(
+      {
+        users: [],
+        properties: [],
+        leads: [],
+        assignments: [],
+        viewings: [],
+        feedbacks: [],
+        contracts: [],
+        careEvents: [],
+        ladderDay7Tasks: [],
+      },
+      from,
+      to,
+      now,
+    );
+    expect(r.careMetrics).toEqual({
+      version: 1,
+      assignmentSessions: 0,
+      contactedSessions: 0,
+      unreachedSessions: 0,
+      unknownSessions: 0,
+      meanContactMinutes: null,
+      unreachedAfterDay7: 0,
+      staleClosedLeads: 0,
+      lostByReason: {},
+    });
+  });
+
+  it('computes K10 contact time across reassignment and deduplicates repeated contacts', () => {
+    const data: BreakdownInput = {
+      users: [
+        { id: 1, name: 'A', role: 'SALE' },
+        { id: 2, name: 'B', role: 'SALE' },
+      ],
+      properties: [],
+      leads: [
+        {
+          id: 10,
+          status: 'CONSULTING',
+          assignedUserId: 2,
+          assignedAt: at('07T10:00:00'),
+          responseDueAt: null,
+          firstResponseAt: null,
+        },
+        {
+          id: 11,
+          status: 'CONSULTING',
+          assignedUserId: 1,
+          assignedAt: at('07T14:00:00'),
+          responseDueAt: null,
+          firstResponseAt: null,
+        },
+      ],
+      assignments: [
+        { id: 1, leadId: 10, type: 'LEAD_ASSIGNED', note: '1 (A)', createdAt: at('07T08:00:00') },
+        { id: 2, leadId: 10, type: 'LEAD_REASSIGNED', note: '1 -> 2 (B)', createdAt: at('07T10:00:00') },
+        { id: 3, leadId: 11, type: 'LEAD_ASSIGNED', note: '1 (A)', createdAt: at('07T14:00:00') },
+      ],
+      viewings: [],
+      feedbacks: [],
+      contracts: [],
+      careEvents: [
+        { id: 10, leadId: 10, type: 'CONTACTED', note: null, createdAt: at('07T08:30:00') },
+        { id: 11, leadId: 10, type: 'CONTACTED', note: null, createdAt: at('07T11:00:00') },
+        { id: 12, leadId: 10, type: 'CONTACTED', note: 'duplicate', createdAt: at('07T11:00:00') },
+      ],
+      ladderDay7Tasks: [],
+    };
+    const r = buildReportBreakdowns(data, from, to, now);
+    expect(r.careMetrics).toMatchObject({
+      assignmentSessions: 3,
+      contactedSessions: 2,
+      unreachedSessions: 1,
+      unknownSessions: 0,
+      meanContactMinutes: 45,
+    });
+  });
+
+  it('tracks unreachedAfterDay7, deduplicates stale closures and keeps latest lost reason per lead', () => {
+    const data = fixture();
+    data.careEvents = [
+      { id: 20, leadId: 100, type: 'LEAD_STALE_CLOSED', note: 'L9 k1', createdAt: at('05T10:00:00') },
+      { id: 21, leadId: 100, type: 'LEAD_STALE_CLOSED', note: 'L9 k1', createdAt: at('05T11:00:00') },
+      { id: 22, leadId: 100, type: 'STATUS_CHANGED', note: 'VIEWED -> LOST: PRICE_TOO_HIGH - Cao', createdAt: at('04T09:00:00') },
+      { id: 23, leadId: 100, type: 'STATUS_CHANGED', note: 'VIEWED -> LOST: STALE - Im lặng 14 ngày', createdAt: at('05T10:00:00') },
+      { id: 24, leadId: 200, type: 'STATUS_CHANGED', note: 'NEW -> LOST: EXPIRED - Quá hạn', createdAt: at('06T09:00:00') },
+      { id: 25, leadId: 201, type: 'STATUS_CHANGED', note: 'NEW -> LOST: NOT_DEFINED', createdAt: at('06T10:00:00') },
+      { id: 26, leadId: 301, type: 'CONTACTED', note: null, createdAt: at('08T12:00:00') },
+    ];
+    data.ladderDay7Tasks = [
+      { leadId: 300, taskKey: 'LADDER_REACH:300:7:2026-10-25', completedAt: at('04T09:00:00') },
+      { leadId: 301, taskKey: 'LADDER_REACH:301:7:2026-10-25', completedAt: at('04T09:00:00') },
+      { leadId: 302, taskKey: 'LADDER_REACH:302:7:2026-10-25', completedAt: to },
+    ];
+    const r = buildReportBreakdowns(data, from, to, now);
+    expect(r.careMetrics.staleClosedLeads).toBe(1);
+    expect(r.careMetrics.unreachedAfterDay7).toBe(1);
+    expect(r.careMetrics.lostByReason).toEqual({
+      STALE: 1,
+      EXPIRED: 1,
+      UNKNOWN: 1,
+    });
+  });
+
+  it('never yields negative minutes when first sale missed and second sale contacted', () => {
+    const data: BreakdownInput = {
+      users: [
+        { id: 1, name: 'A', role: 'SALE' },
+        { id: 2, name: 'B', role: 'SALE' },
+      ],
+      properties: [],
+      leads: [
+        {
+          id: 50,
+          status: 'CONSULTING',
+          assignedUserId: 2,
+          assignedAt: at('07T10:00:00'),
+          responseDueAt: null,
+          firstResponseAt: null,
+        },
+      ],
+      assignments: [
+        { id: 1, leadId: 50, type: 'LEAD_ASSIGNED', note: '1 (A)', createdAt: at('07T08:00:00') },
+        { id: 2, leadId: 50, type: 'LEAD_REASSIGNED', note: '1 -> 2 (B)', createdAt: at('07T10:00:00') },
+      ],
+      viewings: [],
+      feedbacks: [],
+      contracts: [],
+      careEvents: [
+        { id: 1, leadId: 50, type: 'CONTACTED', note: null, createdAt: at('07T10:20:00') },
+      ],
+    };
+    const r = buildReportBreakdowns(data, from, to, now);
+    expect(r.careMetrics).toMatchObject({
+      assignmentSessions: 2,
+      contactedSessions: 1,
+      unreachedSessions: 1,
+      meanContactMinutes: 20,
+    });
+  });
+});

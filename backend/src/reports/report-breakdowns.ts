@@ -37,6 +37,18 @@ export interface ReportContract {
   createdAt: Date;
   signedAt: Date | null;
 }
+export interface CareEvent {
+  id: number;
+  leadId: number;
+  type: string;
+  note: string | null;
+  createdAt: Date;
+}
+export interface LadderDay7Task {
+  leadId: number;
+  taskKey: string;
+  completedAt: Date;
+}
 export interface ReportUser {
   id: number;
   name: string;
@@ -55,8 +67,35 @@ export interface BreakdownInput {
   contracts: ReportContract[];
   users: ReportUser[];
   properties: ReportProperty[];
+  careEvents?: CareEvent[];
+  ladderDay7Tasks?: LadderDay7Task[];
+}
+export interface CareMetrics {
+  version: 1;
+  assignmentSessions: number;
+  contactedSessions: number;
+  unreachedSessions: number;
+  unknownSessions: number;
+  meanContactMinutes: number | null;
+  unreachedAfterDay7: number;
+  staleClosedLeads: number;
+  lostByReason: Record<string, number>;
 }
 const OPEN = new Set(['CONSULTING', 'NEW', 'CONFIRMED', 'VIEWED', 'DEPOSIT']);
+const KNOWN_LOST_REASONS = new Set([
+  'NO_SHOW',
+  'NOT_INTERESTED',
+  'CUSTOMER_CANCELLED',
+  'EXPIRED',
+  'OTHER',
+  'STALE',
+  'PRICE_TOO_HIGH',
+  'CHOSE_OTHER_PROPERTY',
+  'BOUGHT_ELSEWHERE',
+  'UNREACHABLE',
+  'NO_LONGER_NEEDED',
+]);
+const LOST_NOTE_PATTERN = /-> LOST:\s*([A-Z_]+)/;
 const REASONS: Record<string, RegExp> = {
   PRICE: /giá|gia cao|đắt|dat qua|ngân sách|ngan sach|chi phí|chi phi/,
   LOCATION: /vị trí|vi tri|khu vực|khu vuc|xa |đường|duong|di chuyển|di chuyen/,
@@ -287,6 +326,7 @@ export function buildReportBreakdowns(
         b.scheduledViewings - a.scheduledViewings ||
         a.propertyId - b.propertyId,
     );
+  const careMetrics = computeCareMetrics(input, from, to, asOf, history);
   return {
     version: 1,
     periodStart: from.toISOString(),
@@ -295,11 +335,148 @@ export function buildReportBreakdowns(
     responseScope: 'CURRENT_ASSIGNMENTS_IN_PERIOD' as const,
     sales: salesRows,
     properties: propertyRows,
+    careMetrics,
     dataQuality: {
       unmappedFeedbacks,
       unparsedAssignments,
       leadCount: leads.size,
     },
+  };
+}
+
+function computeCareMetrics(
+  input: BreakdownInput,
+  from: Date,
+  to: Date,
+  asOf: Date,
+  assignmentHistory: Map<
+    number,
+    { at: Date; id: number | null; sequence: number }[]
+  >,
+): CareMetrics {
+  const effectiveTo = asOf < to ? asOf : to;
+  const inPeriod = (date: Date | null) =>
+    date !== null && date >= from && date < to && date <= asOf;
+  const careEvents = input.careEvents ?? [];
+  const ladderDay7Tasks = input.ladderDay7Tasks ?? [];
+
+  const contactedByLead = new Map<number, Date[]>();
+  const staleClosedLeads = new Set<number>();
+  const latestLostByLead = new Map<
+    number,
+    { at: Date; id: number; reason: string }
+  >();
+
+  for (const e of careEvents) {
+    if (e.createdAt > asOf) continue;
+    if (e.type === 'CONTACTED') {
+      const list = contactedByLead.get(e.leadId) ?? [];
+      list.push(e.createdAt);
+      contactedByLead.set(e.leadId, list);
+    } else if (e.type === 'LEAD_STALE_CLOSED' && inPeriod(e.createdAt)) {
+      staleClosedLeads.add(e.leadId);
+    } else if (
+      e.type === 'STATUS_CHANGED' &&
+      inPeriod(e.createdAt) &&
+      e.note?.includes('-> LOST')
+    ) {
+      const match = LOST_NOTE_PATTERN.exec(e.note);
+      const raw = match?.[1];
+      const reason = raw && KNOWN_LOST_REASONS.has(raw) ? raw : 'UNKNOWN';
+      const prev = latestLostByLead.get(e.leadId);
+      if (
+        !prev ||
+        e.createdAt.getTime() > prev.at.getTime() ||
+        (e.createdAt.getTime() === prev.at.getTime() && e.id > prev.id)
+      ) {
+        latestLostByLead.set(e.leadId, { at: e.createdAt, id: e.id, reason });
+      }
+    }
+  }
+  for (const list of contactedByLead.values())
+    list.sort((a, b) => a.getTime() - b.getTime());
+
+  let assignmentSessions = 0;
+  let contactedSessions = 0;
+  let unreachedSessions = 0;
+  let unknownSessions = 0;
+  let totalMinutes = 0;
+
+  for (const [leadId, rows] of assignmentHistory) {
+    // Deduplicate identical (timestamp, assignee) pairs caused by combining lead.assignedAt with its event row.
+    const sessions: { at: Date; id: number | null }[] = [];
+    for (const row of rows) {
+      if (row.at > asOf) break;
+      const last = sessions[sessions.length - 1];
+      if (
+        last &&
+        last.at.getTime() === row.at.getTime() &&
+        last.id === row.id
+      ) {
+        continue;
+      }
+      sessions.push({ at: row.at, id: row.id });
+    }
+    const contacts = contactedByLead.get(leadId) ?? [];
+    for (let i = 0; i < sessions.length; i++) {
+      const session = sessions[i];
+      if (!inPeriod(session.at)) continue;
+      assignmentSessions++;
+      if (session.id === null) {
+        unknownSessions++;
+        continue;
+      }
+      const nextStart =
+        i + 1 < sessions.length && sessions[i + 1].at < effectiveTo
+          ? sessions[i + 1].at
+          : effectiveTo;
+      const firstContact = contacts.find(
+        (c) => c >= session.at && c < nextStart,
+      );
+      if (firstContact) {
+        contactedSessions++;
+        totalMinutes += (firstContact.getTime() - session.at.getTime()) / 60000;
+      } else {
+        unreachedSessions++;
+      }
+    }
+  }
+
+  const unreachedAfterDay7Leads = new Set<number>();
+  for (const task of ladderDay7Tasks) {
+    if (!inPeriod(task.completedAt)) continue;
+    const contacts = contactedByLead.get(task.leadId) ?? [];
+    // Find the session start active when step 7 completed so a prior session's contact does not hide it.
+    const rows = assignmentHistory.get(task.leadId) ?? [];
+    let sessionStart: Date | null = null;
+    for (const row of rows) {
+      if (row.at > task.completedAt) break;
+      sessionStart = row.at;
+    }
+    const contactedInSession = contacts.some(
+      (c) => c < effectiveTo && (sessionStart === null || c >= sessionStart),
+    );
+    if (!contactedInSession) unreachedAfterDay7Leads.add(task.leadId);
+  }
+
+  const lostByReason: Record<string, number> = {};
+  for (const { reason } of latestLostByLead.values()) {
+    lostByReason[reason] = (lostByReason[reason] ?? 0) + 1;
+  }
+
+  return {
+    version: 1,
+    assignmentSessions,
+    contactedSessions,
+    unreachedSessions,
+    unknownSessions,
+    meanContactMinutes:
+      contactedSessions > 0
+        ? Math.round((totalMinutes / contactedSessions) * 10) / 10
+        : null,
+    unreachedAfterDay7: unreachedAfterDay7Leads.size,
+    staleClosedLeads: staleClosedLeads.size,
+    lostByReason,
   };
 }
 

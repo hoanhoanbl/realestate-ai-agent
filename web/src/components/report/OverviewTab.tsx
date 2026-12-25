@@ -3,7 +3,7 @@ import CompareBars, { CompareLegend, Delta } from "@/components/CompareBars";
 import { PanelTitle, StatTile } from "@/components/ui";
 import { formatVnd, sourceLabel, type ReportDetail } from "@/lib/api";
 import { splitMoney } from "@/lib/overview";
-import { analysisOf, METRIC_ROWS, metricsOf, num, type ReportMetrics } from "@/lib/report";
+import { analysisOf, METRIC_ROWS, metricsOf, num, type CareMetricsData, type ReportMetrics } from "@/lib/report";
 
 const SOURCE_COLORS = ["#2563eb", "#0891b2", "#7c3aed", "#d97706", "#059669", "#64748b"];
 
@@ -47,6 +47,7 @@ export default function OverviewTab({ detail }: { detail: ReportDetail }) {
             <Funnel m={m} />
           </section>
           <Sources sources={m.sources} />
+          {m.breakdowns?.careMetrics && <CareMetricsCard data={m.breakdowns.careMetrics} />}
         </div>
         <div className="rp-col">
           <Notes icon="bulb" title="AI nhận định" items={insights} grow />
@@ -130,6 +131,69 @@ function Notes({ icon, title, items, numbered = false, grow = false }: { icon: "
         ))}
         {items.length === 0 && <li className="text-slate-600">Chưa có nội dung.</li>}
       </ul>
+    </section>
+  );
+}
+
+const LOST_LABELS: Record<string, string> = {
+  PRICE_TOO_HIGH: "Giá cao",
+  CHOSE_OTHER_PROPERTY: "Chọn căn khác",
+  BOUGHT_ELSEWHERE: "Mua nơi khác",
+  UNREACHABLE: "Không liên hệ được",
+  NO_LONGER_NEEDED: "Không còn nhu cầu",
+  OTHER: "Khác",
+  STALE: "Im lặng 14 ngày (STALE)",
+  NO_SHOW: "Không đến xem",
+  EXPIRED: "Quá hạn xử lý",
+  CUSTOMER_CANCELLED: "Khách huỷ",
+  NOT_INTERESTED: "Không quan tâm (cũ)",
+  UNKNOWN: "Không xác định",
+};
+
+function CareMetricsCard({ data }: { data: CareMetricsData }) {
+  const lostRows = Object.entries(data.lostByReason ?? {}).sort((a, b) => b[1] - a[1]);
+  const totalLost = lostRows.reduce((sum, [, count]) => sum + count, 0);
+  return (
+    <section aria-label="Hiệu quả chăm sóc" className="adm-panel pg-card">
+      <PanelTitle icon="checkCircle" title="Hiệu quả chăm sóc" />
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <div className="rounded-xl bg-slate-50 p-2.5">
+          <p className="text-lg font-bold text-slate-900">
+            {data.meanContactMinutes == null ? "—" : `${data.meanContactMinutes.toLocaleString("vi-VN")}p`}
+          </p>
+          <p className="text-[11px] text-slate-600">TB liên hệ</p>
+        </div>
+        <div className="rounded-xl bg-amber-50 p-2.5">
+          <p className="text-lg font-bold text-amber-800">{data.unreachedAfterDay7}</p>
+          <p className="text-[11px] text-amber-800">Chưa gọi bậc 7</p>
+        </div>
+        <div className="rounded-xl bg-rose-50 p-2.5">
+          <p className="text-lg font-bold text-rose-800">{data.staleClosedLeads}</p>
+          <p className="text-[11px] text-rose-800">Đóng STALE</p>
+        </div>
+      </div>
+      <p className="mt-2.5 text-xs text-slate-600">
+        {data.contactedSessions}/{data.assignmentSessions} phiên đã liên hệ, {data.unreachedSessions} chưa liên hệ
+        {data.unknownSessions > 0 ? `, ${data.unknownSessions} chưa rõ người giao` : ""}.
+      </p>
+      {lostRows.length > 0 && (
+        <ul className="mt-3 grid gap-2">
+          {lostRows.map(([reason, count]) => {
+            const pct = totalLost > 0 ? Math.round((count / totalLost) * 100) : 0;
+            return (
+              <li key={reason} className="text-[13px]">
+                <p className="flex justify-between gap-2 text-slate-700">
+                  <span className="truncate">{LOST_LABELS[reason] ?? reason}</span>
+                  <b className="text-slate-900">{count} khách ({pct}%)</b>
+                </p>
+                <span className="pg-track mt-1">
+                  <span className="ld-bar bg-rose-500" style={{ width: `${pct}%` }} />
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }

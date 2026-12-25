@@ -471,7 +471,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {\n  \"score\": $('Basic LLM Chain').first().json.output.score,\n  \"level\": $('Basic LLM Chain').first().json.output.level,\n  \"reason\": $('Basic LLM Chain').first().json.output.reason,\n  \"aiReply\": $('Basic LLM Chain').first().json.output.emailBody,\n  \"emailSent\": true,\n  \"staffNotified\": !!($('Thông báo nhân viên').first().json.emailSent || $('Thông báo nhân viên').first().json.telegramSent || $('Thông báo nhân viên').first().json.pushSent)\n} }}",
+        "jsonBody": "={{ {\n  \"score\": $('Basic LLM Chain').first().json.output.score,\n  \"level\": $('Basic LLM Chain').first().json.output.level,\n  \"reason\": $('Basic LLM Chain').first().json.output.reason,\n  \"aiReply\": $('Basic LLM Chain').first().json.output.emailBody,\n  \"emailSent\": true,\n  \"staffNotified\": !!($('Thông báo nhân viên').first().json.emailSent || $('Thông báo nhân viên').first().json.telegramSent)\n} }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",

@@ -14,7 +14,6 @@ assert(!flow1.nodes.some((n) => n.type === 'n8n-nodes-base.wait'), 'Luồng 1 kh
 assert(!JSON.stringify(flow1).includes('resumeUrl'), 'Luồng 1 không được dùng resumeUrl');
 assert(!JSON.stringify(flow1).includes('approvalUrl'), 'Luồng 1 không còn gửi approvalUrl cho backend');
 assert(!flow1.nodes.some((n) => n.type === 'n8n-nodes-base.respondToWebhook'), 'Không còn node trả lời link duyệt trong luồng 1');
-assert(!flow1.nodes.some((n) => /push_token|exp\.host/.test(JSON.stringify(n.parameters))), 'Push do sub-workflow gửi, không phải luồng 1');
 assert(!flow1.nodes.some((n) => /APPROVED|CONFIRMED|APPROVAL_TIMEOUT/.test(JSON.stringify(n.parameters))), 'Duyệt lịch do luồng 1b xử lý, không còn nhánh duyệt trong luồng 1');
 for (const mail of ['Email khách HOT', 'Email khách WARM', 'Email khách COLD']) {
   assert.equal(edges(flow1, mail)[0][0], 'Lấy link duyệt', `${mail} phải đi qua bước lấy link`);

@@ -19,9 +19,6 @@ export class User {
   @Column({ type: 'varchar', length: 20 })
   role: UserRole;
 
-  @Column({ name: 'push_token', type: 'text', nullable: true })
-  pushToken: string | null;
-
   @Column({ name: 'telegram_chat_id', type: 'varchar', length: 40, nullable: true })
   telegramChatId: string | null;
 

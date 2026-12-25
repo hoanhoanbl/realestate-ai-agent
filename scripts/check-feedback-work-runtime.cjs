@@ -62,7 +62,7 @@ async function cleanup() {
       login() { return {accessToken:jwt.sign({...manager,sub:manager.id}),user:{id:manager.id,email:manager.email,name:manager.name,role:manager.role}}; }
       properties() { return db.getRepository(Property).find(); }
       stopPreview() { finishPreview?.(); return {ok:true}; }
-      notification(req) { const payload=req.body;calls.push(payload);if(payload.leadId===6)throw Error('Simulated provider timeout');return payload.leadId===5?{}:{emailSent:true,telegramSent:false,pushSent:false}; }
+      notification(req) { const payload=req.body;calls.push(payload);if(payload.leadId===6)throw Error('Simulated provider timeout');return payload.leadId===5?{}:{emailSent:true,telegramSent:false}; }
     }
     Controller()(TestController);
     for(const [method,decorator] of [['login',Post('auth/login')],['properties',Get('properties')],['stopPreview',Post('test-stop-preview')],['notification',Post('test-notifications')]])decorator(TestController.prototype,method,Object.getOwnPropertyDescriptor(TestController.prototype,method));

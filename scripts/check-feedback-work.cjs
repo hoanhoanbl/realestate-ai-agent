@@ -25,7 +25,7 @@ assert.equal(staff.json.assigneeId, 12); assert(!staff.json.emailTo);
 assert.equal(run('Chuẩn bị người nhận', { kind: 'ESCALATE' }).json.emailTo, 'manager@example.invalid');
 assert.throws(() => run('Kiểm tra giao thông báo', {}, { kind: 'REMIND' }));
 assert.throws(() => run('Kiểm tra giao thông báo', { telegramSent: true }, { kind: 'ESCALATE' }));
-for (const channel of ['emailSent','telegramSent','pushSent']) assert(run('Kiểm tra giao thông báo', { [channel]: true }, { kind: 'REMIND' }));
+for (const channel of ['emailSent','telegramSent']) assert(run('Kiểm tra giao thông báo', { [channel]: true }, { kind: 'REMIND' }));
 assert(run('Kiểm tra giao thông báo', { emailSent: true }, { kind: 'ESCALATE' }));
 assert(l2.connections['Cấu hình'].main[0].some(e => e.node === 'Nhắc việc sau phản hồi'));
 assert.equal(l5.nodes.find(n => n.name === 'Lấy cảm nhận').type,'n8n-nodes-base.httpRequest');

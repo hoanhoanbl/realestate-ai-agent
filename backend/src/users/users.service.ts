@@ -46,7 +46,7 @@ export class UsersService implements OnModuleInit {
       const exists = await this.userRepository.exists({ where: { email: seed.email } });
       if (exists) continue;
       await this.userRepository.save(
-        this.userRepository.create({ ...seed, passwordHash: await hash(password, 10), pushToken: null }),
+        this.userRepository.create({ ...seed, passwordHash: await hash(password, 10) }),
       );
       this.logger.log(`Đã tạo tài khoản mẫu ${seed.role}: ${seed.email}`);
     }
@@ -78,7 +78,7 @@ export class UsersService implements OnModuleInit {
     });
   }
 
-  // Dùng cho bộ chọn người phụ trách; không trả push token hay thông tin đăng nhập.
+  // Dùng cho bộ chọn người phụ trách; không trả email, chat id Telegram hay thông tin đăng nhập.
   async findAssignees() {
     const users = await this.userRepository.find({
       select: { id: true, name: true, role: true, acceptingLeads: true }, order: { id: 'ASC' },
@@ -90,8 +90,8 @@ export class UsersService implements OnModuleInit {
   async findNotifyTarget(id: number) {
     const user = await this.findById(id);
     if (!user) throw new NotFoundException('Không tìm thấy nhân viên');
-    const { name, email, role, telegramChatId, pushToken } = user;
-    return { id, name, email, role, telegramChatId, pushToken };
+    const { name, email, role, telegramChatId } = user;
+    return { id, name, email, role, telegramChatId };
   }
 
   async updateRouting(id: number, dto: UpdateRoutingDto, actor: AuthUser): Promise<User> {
@@ -121,16 +121,11 @@ export class UsersService implements OnModuleInit {
       name: dto.name.trim(),
       role: dto.role,
       passwordHash,
-      pushToken: null,
     });
 
     const saved = await this.userRepository.save(user);
     // Ẩn passwordHash khỏi kết quả trả về
     delete (saved as any).passwordHash;
     return saved;
-  }
-
-  async setPushToken(id: number, token: string | null): Promise<void> {
-    await this.userRepository.update(id, { pushToken: token });
   }
 }

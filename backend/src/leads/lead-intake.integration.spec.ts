@@ -189,7 +189,6 @@ integration(
           const mine = await request(http).get('/api/users/me/routing').auth(saleToken, { type: 'bearer' }).expect(200);
           expect(mine.body).toMatchObject({ id: sales[0].id, role: 'SALE', acceptingLeads: true });
           expect(mine.body).not.toHaveProperty('passwordHash');
-          expect(mine.body).not.toHaveProperty('pushToken');
           await request(http).get('/api/users').auth(saleToken, { type: 'bearer' }).expect(403);
           await request(http).put(`/api/users/${sales[1].id}/routing`).auth(saleToken, { type: 'bearer' })
             .send({ acceptingLeads: false }).expect(403);
@@ -439,7 +438,6 @@ integration(
       expect((await users.findAssignees())[0]).not.toHaveProperty(
         'passwordHash',
       );
-      expect((await users.findAssignees())[0]).not.toHaveProperty('pushToken');
     });
     it('rollback xoá cả lead, nhật ký và lượt chia khi giao dịch tạo buổi xem thất bại', async () => {
       await expect(

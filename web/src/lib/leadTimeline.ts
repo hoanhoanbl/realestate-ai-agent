@@ -68,6 +68,7 @@ const LOOK: Record<string, [IconName, TimelineTone]> = {
   APPROVED: ["calendar", "green"],
   VIEWING_RESCHEDULED: ["clock", "amber"],
   VIEWING_CONFIRMATION_SENT: ["mail", "slate"],
+  VIEWING_CONFIRMATION_FAILED: ["alert", "rose"],
   CONTACTED: ["phone", "green"],
   CONTACT_ATTEMPTED: ["phone", "amber"],
   NOTE_ADDED: ["chat", "amber"],
@@ -115,6 +116,9 @@ function cleanNote(type: string, note: string): string {
 
   const viewing = /^viewing=\d+;time=([^\s)]+)$/.exec(text);
   if (viewing) return `Giờ xem ${formatDateTime(viewing[1])}`;
+  // Lý do lỗi là câu tiếng Anh của máy chủ thư: người dùng chỉ cần biết phải gọi khách
+  const unsent = /^viewing=\d+;time=([^;\s]+);reason=/.exec(text);
+  if (unsent) return `Giờ xem ${formatDateTime(unsent[1])}. Cần gọi điện báo khách.`;
   if (/^L\d+ /.test(text)) return "";
 
   text = text

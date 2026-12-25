@@ -189,6 +189,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
           needs: 'Tìm nhà gần biển',
           source: 'facebook',
           status: 'NEW',
+          automationStatus: 'COMPLETED',
           assignedUserId: sale.id,
           assignedAt: new Date(),
           consentMarketing: false,
@@ -209,7 +210,8 @@ const url = process.env.FE33_TEST_DATABASE_URL;
         }),
       );
 
-      // 2. Approve & L1b prepare -> simulated SMTP -> L1b finalize (exactly 1 email)
+      // 2. Approve (commits CONFIRMED) -> L1b prepare -> simulated SMTP -> L1b finalize (exactly 1 email)
+      await leads.approve(lead.id, { id: sale.id, email: sale.email, name: sale.name, role: 'SALE' });
       const l1bExec1 = 'exec-l1b-001';
       const prep1 = await viewings.l1bPrepare(viewing1.id, {
         event: 'approved',

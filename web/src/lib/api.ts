@@ -202,6 +202,12 @@ export type LeadDetail = Lead & {
   otherBookings: OtherBooking[];
   // Mọi buổi xem của khách, mới nhất trước (FE-34)
   viewings: ViewingHistoryItem[];
+  // Nút Duyệt còn phải chờ AI chấm điểm (hết hiệu lực sau 10 phút)
+  approvalBlocked: boolean;
+  // Thư chốt lịch / báo giờ mới cho giờ hẹn hiện tại; null là chưa có kết quả
+  confirmationMail: "SENT" | "FAILED" | null;
+  // Khách đang xin đổi giờ mà chưa ai xử lý
+  rescheduleRequest: { note: string | null; dueAt: string; requestedAt: string } | null;
 };
 
 export interface ViewingHistoryItem {
@@ -278,6 +284,7 @@ export const EVENT_LABELS: Record<string, string> = {
   CONTRACT_PRICE_AGREED: "Ghi giá thoả thuận",
   CONTRACT_ARCHIVED: "Lưu bản hợp đồng đã ký",
   VIEWING_CONFIRMATION_SENT: "Đã gửi thư xác nhận lịch",
+  VIEWING_CONFIRMATION_FAILED: "Chưa gửi được thư xác nhận lịch",
   CARE_EMAIL_CONSENT_GRANTED: "Khách cấp quyền nhận email chăm sóc",
   CARE_EMAIL_CONSENT_REVOKED: "Khách rút quyền nhận email chăm sóc",
   LADDER_BLOCKED: "Chặn gửi thư chăm sóc L9",
@@ -932,8 +939,66 @@ export function getSchedule(): Promise<ScheduleRow[]> {
   return request<ScheduleRow[]>("/viewings/schedule");
 }
 
-export function approveLead(id: number): Promise<{ via: "resume" | "manual" }> {
+// Thư báo khách sau khi lịch đã lưu. SENDING: đang gửi. NO_EMAIL, FAILED: khách không nhận được thư, nhân viên phải gọi báo.
+export type VisitMail = "SENDING" | "NO_EMAIL" | "FAILED";
+
+// Kết quả một thao tác để hiện cho nhân viên; call = còn phải gọi điện báo khách
+export interface ActionResult {
+  text: string;
+  call?: boolean;
+}
+export function withMail(done: string, mail: VisitMail | null | undefined, sending: string): ActionResult {
+  if (mail === "NO_EMAIL") return { text: `${done} Khách không có email, hãy gọi điện báo khách.`, call: true };
+  if (mail === "FAILED") return { text: `${done} Chưa gửi được thư, hãy gọi điện báo khách.`, call: true };
+  return { text: mail === "SENDING" ? `${done} ${sending}` : done };
+}
+
+// Duyệt là chốt lịch ngay, không phụ thuộc thư gửi được hay không
+export function approveLead(id: number): Promise<{ ok: true; mail: VisitMail }> {
   return request(`/leads/${id}/approve`, { method: "POST" });
+}
+
+// Nhân viên đặt lịch hộ khách, lịch được chốt luôn
+export function bookViewing(leadId: number, propertyId: number, viewingTime: string): Promise<{ viewing: Viewing; mail: VisitMail }> {
+  return request(`/leads/${leadId}/viewings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ propertyId, viewingTime }),
+  });
+}
+
+// Khách đồng ý giữ giờ cũ: đóng yêu cầu đổi giờ và báo khách lịch không đổi
+export function keepViewingTime(viewingId: number): Promise<{ mail: VisitMail | null }> {
+  return request(`/viewings/${viewingId}/reschedule-task/resolve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ note: "Khách đồng ý giữ giờ cũ" }),
+  });
+}
+
+// Lần gửi chưa rõ kết quả, chờ quản lý đối soát (chỉ quản lý)
+export interface DeliveryReview {
+  id: number;
+  workflow: "L1B" | "L2" | "L3" | "L5" | "L9";
+  actionType: string;
+  entityType: string;
+  entityId: number;
+  leadId: number | null;
+  leadName: string | null;
+  recipientMasked: string | null;
+  reason: string | null;
+  attemptedAt: string;
+  metadata: { viewingTime?: string } | null;
+}
+export function getDeliveryReview(): Promise<DeliveryReview[]> {
+  return request("/delivery-actions/review");
+}
+export function resolveDelivery(id: number, resolution: "delivered" | "not-delivered", note: string): Promise<unknown> {
+  return request(`/delivery-actions/review/${id}/resolve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ resolution, note }),
+  });
 }
 
 export const CONTACT_ATTEMPT_OPTIONS = [
@@ -974,18 +1039,21 @@ export function recordAttendance(
     | { outcome: "ATTENDED"; note?: string }
     | { outcome: "NO_SHOW"; next: "CLOSE"; note?: string }
     | { outcome: "NO_SHOW"; next: "RESCHEDULE"; viewingTime: string; note?: string },
-): Promise<Lead> {
-  return request<Lead>(`/viewings/${viewingId}/attendance`, {
+): Promise<Lead & { mail?: VisitMail | null }> {
+  return request(`/viewings/${viewingId}/attendance`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 }
 
-// Được ghi nhận buổi xem từ 30 phút trước giờ hẹn (giống backend)
+// "Khách có đến" ghi được từ 30 phút trước giờ hẹn; "không đến" chỉ từ đúng giờ hẹn (giống backend)
 export const ATTENDANCE_GRACE_MS = 30 * 60 * 1000;
 export function viewingStarted(iso: string): boolean {
   return Date.now() >= new Date(iso).getTime() - ATTENDANCE_GRACE_MS;
+}
+export function viewingDue(iso: string): boolean {
+  return Date.now() >= new Date(iso).getTime();
 }
 
 // ---- Việc cần làm trên trang Tổng quan ----
@@ -1088,7 +1156,7 @@ export function getStaffLink(token: string): Promise<StaffLinkInfo> {
   return request<StaffLinkInfo>(`/viewings/staff-links/${encodeURIComponent(token)}`);
 }
 
-export function confirmStaffLink(token: string): Promise<{ ok: true; action: "approve" | "reschedule"; already?: true }> {
+export function confirmStaffLink(token: string): Promise<{ ok: true; action: "approve" | "reschedule"; already?: true; mail?: VisitMail }> {
   return request(`/viewings/staff-links/${encodeURIComponent(token)}/confirm`, { method: "POST" });
 }
 
@@ -1141,8 +1209,8 @@ export function confirmLadderLink(
   });
 }
 
-export function rescheduleViewing(viewingId: number, viewingTime: string): Promise<Viewing> {
-  return request<Viewing>(`/viewings/${viewingId}`, {
+export function rescheduleViewing(viewingId: number, viewingTime: string): Promise<Viewing & { mail: VisitMail | null }> {
+  return request(`/viewings/${viewingId}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ viewingTime }),

@@ -15,6 +15,8 @@ import {
   reassignLead,
   recordAttendance,
   setLeadStatus,
+  withMail,
+  type ActionResult,
   type AssigneeOption,
   type ContactAttemptResult,
   type LeadDetail,
@@ -28,22 +30,23 @@ interface ActionModalProps {
   lead: LeadDetail;
   open: boolean;
   onClose: () => void;
-  onDone: (message: string) => void;
+  onDone: (message: string, call?: boolean) => void;
 }
 
 type FormProps = Omit<ActionModalProps, "open">;
 
 // Chạy thao tác, báo lỗi ngay trong popup, xong thì đóng
-function useSubmit({ onClose, onDone }: Pick<FormProps, "onClose" | "onDone">) {
+export function useSubmit({ onClose, onDone }: Pick<FormProps, "onClose" | "onDone">) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  async function submit(action: () => Promise<string>) {
+  async function submit(action: () => Promise<string | ActionResult>) {
     setBusy(true);
     setError(null);
     try {
-      const message = await action();
+      const result = await action();
       onClose();
-      onDone(message);
+      if (typeof result === "string") onDone(result);
+      else onDone(result.text, result.call);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Thao tác thất bại.");
       setBusy(false);
@@ -131,8 +134,8 @@ function NoShowForm({ lead, ...rest }: FormProps) {
             return "Đã ghi nhận khách không đến. Khách quay lại danh sách để tư vấn tiếp.";
           }
           if (new Date(time).getTime() < Date.now()) throw new Error("Giờ hẹn lại phải ở trong tương lai.");
-          await recordAttendance(viewing.id, { outcome: "NO_SHOW", next: "RESCHEDULE", viewingTime: time });
-          return "Đã ghi nhận khách không đến và hẹn lại. Khách sẽ nhận email báo giờ mới.";
+          const { mail } = await recordAttendance(viewing.id, { outcome: "NO_SHOW", next: "RESCHEDULE", viewingTime: time });
+          return withMail("Đã ghi nhận khách không đến và hẹn lại.", mail, "Khách đang được gửi thư báo giờ mới.");
         })
       }
     >
@@ -143,7 +146,7 @@ function NoShowForm({ lead, ...rest }: FormProps) {
         value={next}
         onChange={setNext}
         options={[
-          { value: "RESCHEDULE", label: "Hẹn lại giờ khác", description: "Khách nhận email báo giờ mới", icon: "calendar" },
+          { value: "RESCHEDULE", label: "Hẹn lại giờ khác", description: lead.email ? "Khách nhận email báo giờ mới" : "Khách không có email, bạn gọi báo giờ mới", icon: "calendar" },
           { value: "CLOSE", label: "Chỉ ghi nhận không đến", description: "Khách vẫn còn để tư vấn tiếp", icon: "user" },
         ]}
       />

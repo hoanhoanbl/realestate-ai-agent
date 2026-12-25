@@ -3,7 +3,7 @@
 import { useState } from "react";
 import SlotPicker from "@/components/SlotPicker";
 import { Icon, Modal, ModalForm } from "@/components/ui";
-import { rescheduleViewing } from "@/lib/api";
+import { rescheduleViewing, withMail, type ActionResult } from "@/lib/api";
 import { formatShort } from "@/lib/time";
 
 interface RescheduleProps {
@@ -13,8 +13,8 @@ interface RescheduleProps {
   confirmed: boolean;
   // Khách và căn nhà, hiện trên đầu popup
   subject?: string;
-  // Nhận giờ mới (ISO) sau khi lưu xong
-  onDone: (time: string) => void;
+  // Nhận giờ mới (ISO) và câu báo kết quả sau khi lưu xong
+  onDone: (time: string, result: ActionResult) => void;
 }
 
 // Nút "Đổi giờ" mở popup chọn giờ mới. Khách đã chốt lịch sẽ nhận email báo giờ mới (do n8n gửi).
@@ -52,8 +52,8 @@ function RescheduleForm({ viewingId, propertyId, currentTime, confirmed, onClose
     setSaving(true);
     setError(null);
     try {
-      await rescheduleViewing(viewingId, time);
-      onDone(time);
+      const { mail } = await rescheduleViewing(viewingId, time);
+      onDone(time, withMail(`Đã đổi giờ xem nhà sang ${formatShort(time)}.`, mail, "Khách đang được gửi thư báo giờ mới."));
       onClose();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Đổi giờ thất bại.");
@@ -66,7 +66,7 @@ function RescheduleForm({ viewingId, propertyId, currentTime, confirmed, onClose
       <SlotPicker propertyId={propertyId} currentTime={currentTime} value={time} onChange={setTime} />
       {confirmed && (
         <p className="flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-2.5 text-[13px] text-blue-800">
-          <Icon name="mail" className="h-[18px] w-[18px] shrink-0" /> Khách sẽ nhận email báo giờ mới.
+          <Icon name="mail" className="h-[18px] w-[18px] shrink-0" /> Khách có email sẽ nhận thư báo giờ mới.
         </p>
       )}
     </ModalForm>

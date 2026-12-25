@@ -1,6 +1,16 @@
 import { Body, Controller, Get, Headers, HttpCode, Logger, Param, ParseIntPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { WebhookSecretGuard } from '../auth/webhook-secret.guard';
-import { AttendanceDto, L1bFinalizeDto, L1bPrepareDto, RescheduleRequestDto, ResolveRescheduleTaskDto, UpdateCareEmailConsentDto, UpdateViewingDto } from './dto/update-viewing.dto';
+import {
+  AttendanceDto,
+  BookForLeadDto,
+  L1bFailDto,
+  L1bFinalizeDto,
+  L1bPrepareDto,
+  RescheduleRequestDto,
+  ResolveRescheduleTaskDto,
+  UpdateCareEmailConsentDto,
+  UpdateViewingDto,
+} from './dto/update-viewing.dto';
 import type { AuthUser } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ViewingsService } from './viewings.service';
@@ -127,7 +137,15 @@ export class ViewingsController {
     return this.viewingsService.l1bPrepare(id, dto);
   }
 
-  // n8n (luồng 1b): lưu biên nhận và bù CONFIRMED, APPROVED, VIEWING_CONFIRMATION_SENT sau khi SMTP đã nhận
+  // n8n (luồng 1b): thư không gửi được; ghi lại và trả nội dung để luồng báo người phụ trách gọi khách
+  @Post(':id/l1b-fail')
+  @HttpCode(200)
+  @UseGuards(WebhookSecretGuard)
+  l1bFail(@Param('id', ParseIntPipe) id: number, @Body() dto: L1bFailDto) {
+    return this.viewingsService.l1bFail(id, dto);
+  }
+
+  // n8n (luồng 1b): lưu biên nhận và ghi VIEWING_CONFIRMATION_SENT sau khi SMTP đã nhận
   @Post(':id/l1b-finalize')
   @HttpCode(200)
   @UseGuards(WebhookSecretGuard)
@@ -143,7 +161,7 @@ export class ViewingsController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateViewingDto,
     @Req() req: { user: AuthUser },
-  ): Promise<Viewing> {
+  ) {
     return this.viewingsService.update(id, dto, req.user);
   }
 
@@ -155,5 +173,17 @@ export class ViewingsController {
     @Req() req: { user: AuthUser },
   ) {
     return this.viewingsService.recordAttendance(id, dto, req.user);
+  }
+}
+
+// Đặt lịch xem hộ khách, nằm dưới /leads vì làm từ hồ sơ khách
+@Controller('leads')
+export class LeadViewingsController {
+  constructor(private readonly viewingsService: ViewingsService) {}
+
+  @Post(':id/viewings')
+  @UseGuards(JwtAuthGuard)
+  book(@Param('id', ParseIntPipe) id: number, @Body() dto: BookForLeadDto, @Req() req: { user: AuthUser }) {
+    return this.viewingsService.bookForLead(id, dto, req.user);
   }
 }

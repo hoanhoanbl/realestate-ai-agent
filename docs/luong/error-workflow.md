@@ -66,7 +66,7 @@ Hiện trạng:
 ## 7. Cách chạy thử
 
 1. Bảo đảm Error workflow đang bật và luồng thử đã chọn nó ở Settings.
-2. Làm một luồng lỗi **thật** (không phải nhánh lỗi đã bắt): ví dụ tắt SMTP rồi gọi [luồng 1b](luong-1b-chot-lich-thu-cong.md) bằng một sự kiện duyệt hợp lệ, vì luồng 1b không có nhánh lỗi riêng.
+2. Làm một luồng lỗi **thật** (không phải nhánh lỗi đã bắt): ví dụ gọi webhook [luồng 1b](luong-1b-chot-lich-thu-cong.md) với `event` sai. Tắt SMTP không còn làm luồng 1b lỗi nếu vẫn báo được sale qua Telegram.
 3. Mong đợi: quản lý nhận email `[LỖI] luong-1b-chot-lich-thu-cong`, có tên node lỗi và nút mở lần chạy, **và** nhóm Telegram nhận tin `[LỖI] Luồng n8n bị lỗi` cùng nội dung; n8n Executions có thêm một lần chạy của Error workflow.
    - Bỏ `TELEGRAM_SALE_CHAT_ID` khỏi môi trường n8n rồi gây lỗi lại: chỉ có email, Error workflow không lỗi.
    - Đặt token Telegram sai: email vẫn gửi.

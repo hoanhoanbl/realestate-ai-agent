@@ -217,7 +217,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
 
     it('hẹn lại sau khi khách không đến vào giờ trùng: 409, không ghi sự kiện không đến, buổi xem giữ nguyên', async () => {
       await booked(an, props[0], t[0]);
-      const soon = new Date(Date.now() + 10 * MIN);
+      const soon = new Date(Date.now() - 10 * MIN); // "không đến" chỉ ghi được từ giờ hẹn
       const { viewing, lead } = await booked(an, props[1], soon, { leadStatus: 'CONFIRMED' });
       await expect(
         viewings.recordAttendance(viewing.id, { outcome: 'NO_SHOW', next: 'RESCHEDULE', viewingTime: iso(t[1]) }, asUser(an)),

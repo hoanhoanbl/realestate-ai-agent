@@ -64,4 +64,8 @@ BEGIN
   END IF;
 END $$;
 
+-- Lúc tạo buổi xem; buổi cũ để trống (thêm cột trước, đặt mặc định sau thì dòng cũ không bị điền giờ chạy script).
+ALTER TABLE viewings ADD COLUMN IF NOT EXISTS created_at timestamptz;
+ALTER TABLE viewings ALTER COLUMN created_at SET DEFAULT now();
+
 COMMIT;

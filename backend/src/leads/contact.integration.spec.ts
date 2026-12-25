@@ -148,7 +148,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
       expect((await stored()).firstResponseAt).toBeNull();
     } finally { await removeRejectEvent(); }
   });
-  it('Hoang review: commits contact changes atomically without duplicate marks or retired Mautic sync webhooks', async () => {
+  it('Hoang review: commits contact changes atomically without duplicate marks or retired sync webhooks', async () => {
     const first = await service.markContacted(lead.id, owner);
     const rowAfterFirst = await stored();
     expect(rowAfterFirst.contactedAt).toEqual(first.contactedAt);

@@ -49,7 +49,7 @@ Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
 Không làm:
 
 - Form "nhờ tư vấn" chung trên web khách: khách chưa chọn được căn thì hỏi bot Telegram.
-- Toàn bộ form đăng ký nhận tin / tracking Mautic đã gỡ bỏ khỏi hệ thống; chỉ giữ các kênh tiếp nhận lõi trên và không thu thập đồng ý marketing khi nhập khách thủ công hay qua bot.
+- Hệ thống chỉ nhận khách qua các kênh lõi trên và không thu thập đồng ý marketing khi nhập khách thủ công hay qua bot.
 - Zalo OA, Facebook, các sàn rao vặt **[Làm sau]**: khi làm, các kênh này dùng chung cửa vào như ba kênh trên.
 
 ### 1.1. Nhân viên nhập tay
@@ -200,5 +200,4 @@ Thao tác đầu tiên chỉ dừng lời nhắc 2 giờ. Nếu sale đã gọi 
 
 ## 8. Còn mở
 
-- Mautic tìm contact theo email. Lead không có email đồng bộ sang Mautic theo [FE-40](../fe-40-l7-khong-email.md) **[Mở rộng]**.
 - Dữ liệu cũ: các lead trùng số điện thoại trước FE-33 có gộp không. Hiện không gộp, cần quản lý duyệt riêng.

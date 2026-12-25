@@ -55,7 +55,7 @@ Thứ tự bàn giao cho bạn làm n8n:
 2. Import `luong-5-theo-doi-phan-hoi.json` thành workflow phụ trợ trong cùng project với L2/L5 và Thông báo nhân viên.
 3. Trong worker, chọn đúng workflow đích ở node `Thông báo nhân viên`. Sửa `Cấu hình`: backendUrl mà n8n truy cập được, WEBHOOK_SECRET trùng backend, managerEmail thật, PUBLIC_WEB_URL thật. Chưa có người phụ trách dùng managerEmail cấu hình bên workflow Thông báo nhân viên; phải kiểm tra cả hai nơi. Không giữ email demo.
 4. **Publish workflow Thông báo nhân viên và workflow phụ trợ.** n8n 2.42.4 từ chối Execute Workflow khi workflow con chưa publish (“Workflow is not active and cannot be executed”). Chỉ Save không đủ.
-5. Import/cập nhật L2 và L5, ánh xạ cả hai node `Nhắc việc sau phản hồi` sang ID worker vừa import. L5 `Lấy cảm nhận` mới là HTTP, chọn Header Auth cùng `Lưu kết quả AI`. L2 cũ vẫn có credential Postgres/Mautic/SMTP riêng; không thay chúng bằng credential test.
+5. Import/cập nhật L2 và L5, ánh xạ cả hai node `Nhắc việc sau phản hồi` sang ID worker vừa import. L5 `Lấy cảm nhận` mới là HTTP, chọn Header Auth cùng `Lưu kết quả AI`. L2 cũ vẫn có credential Postgres/SMTP riêng; không thay chúng bằng credential test.
 6. L5 giữ Gemini và hai SMTP node cảm ơn/cảnh báo. Test ban đầu disable/thay SMTP và các kênh thông báo bằng mock. Kiểm tra không có lời gọi nhà cung cấp thật rồi mới chạy thử.
 7. Nghiệm thu test xong mới publish L2/L5 trên môi trường đích theo quy trình nhóm. L2 quét mỗi giờ; worker không cần schedule riêng.
 8. Không backfill phản hồi cũ. Nếu muốn chăm sóc lại dữ liệu trước ngày triển khai, thống nhất phạm vi/hạn với nhóm trước để không phát nhắc hàng loạt.

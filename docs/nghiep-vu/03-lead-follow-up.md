@@ -58,7 +58,6 @@ Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
 | Hạn sale xử lý phản hồi | 2 giờ làm việc từ lúc nhận phản hồi; quá hạn nhắc sale, thêm 2 giờ báo quản lý | Theo dõi phản hồi (L5b) | [Đang chạy] |
 | Nhắc sale gọi khách HOT im lặng | 3 ngày sau khi hỏi cảm nhận mà chưa trả lời | Luồng 2 | [Đang chạy], bỏ ở FE-45 |
 | Thử lại một việc của luồng 2 bị lỗi | Sau 6 giờ | `followup-sql.ts` | [Đang chạy] |
-| Ngưỡng điểm Mautic báo sale | 20 điểm | `pointThreshold` trong luồng 8 | [Mở rộng] |
 
 ## 1. Cố liên hệ khách **[FE-43 có nền; FE-44/45 triển khai local, chưa phát hành]**
 
@@ -150,7 +149,7 @@ Mỗi phản hồi mới tạo **một việc** cho sale, có hạn, có nhắc,
 
 ## 4. Lead im lặng và đóng lead
 
-[Luồng 9](../luong/luong-9-follow-up-bac.md) phụ trách khách im lặng. [Luồng 2](../luong/luong-2-follow-up.md) đã gỡ các nhánh Mautic và bổ sung thư mời hẹn lại FE-46 trong bản làm việc. Cần nghiệm thu trên môi trường thử.
+[Luồng 9](../luong/luong-9-follow-up-bac.md) phụ trách khách im lặng. [Luồng 2](../luong/luong-2-follow-up.md) đã bổ sung thư mời hẹn lại FE-46 trong bản làm việc. Cần nghiệm thu trên môi trường thử.
 
 ### 4.2. Nhắc sau 7 ngày, đóng sau 14 ngày **[FE-45 triển khai local, chưa phát hành]**
 
@@ -217,53 +216,10 @@ Luồng 2 chạy mỗi giờ nên một việc có thể bị chọn nhiều l�
 | Trạng thái việc | Nghĩa |
 |---|---|
 | Đã nhận (`CLAIMED`) | Một lượt chạy đã nhận việc, giữ 30 phút |
-| Đang gửi (`ACTION_STARTED`) | Đã cho phép gửi ra ngoài (email, Telegram, Mautic) |
+| Đang gửi (`ACTION_STARTED`) | Đã cho phép gửi ra ngoài (email, Telegram) |
 | Đã gửi (`ACTION_DONE`) | Bên ngoài xác nhận đã nhận; chỉ còn ghi dữ liệu |
 | Xong (`COMPLETED`) | Hoàn tất, không làm lại |
 | Lỗi trước khi gửi (`FAILED`) | Chưa gửi gì; sau 6 giờ kiểm tra lại điều kiện rồi thử lại |
 | Cần kiểm tra (`REVIEW`) | Mất kết nối lúc đang gửi, không biết đã gửi chưa. **Không tự gửi lại**, người vận hành kiểm tra rồi xác nhận |
 
 Nguyên tắc: thà để người kiểm tra còn hơn gửi trùng cho khách. Cách xác nhận việc `REVIEW`: [luong-2-follow-up.md](../luong/luong-2-follow-up.md).
-
-## 7. Nuôi khách qua Mautic **[Mở rộng]**
-
-Marketing Automation qua Mautic nằm ngoài đề tài, đóng băng từ 13/11: không làm thêm, ghi là phần mở rộng trong báo cáo. Các quy tắc dưới đây mô tả phiên bản cũ. Luồng 7 và 8 đã được gỡ khỏi bộ workflow hiện tại.
-
-### 7.1. Đồng bộ khách sang Mautic
-
-**Khi nào:** mỗi khi AI chấm điểm xong hoặc lead đổi trạng thái, backend báo luồng 7.
-
-- Tìm contact Mautic **đúng email**, chưa có thì tạo mới; lead không có email xử lý theo [FE-40](../fe-40-l7-khong-email.md). Lưu số contact vào lead, ghi "Đồng bộ sang Mautic".
-- Gắn tag theo mức khách, trạng thái lead, nguồn khách (mặc định `direct`). Tag mức và trạng thái cũ được gỡ, nên mỗi contact chỉ mang một mức và một trạng thái.
-- Khách HOT hoặc điểm AI từ 80 được gắn thêm `vip-prospect`.
-- Mọi khách đều có contact để theo dõi tương tác; **gửi** nội dung marketing chỉ cho khách đã đồng ý nhận tin.
-- Lead chuyển "Đang làm hợp đồng cọc", "Đã ký hợp đồng cọc" hoặc "Không mua" thì luồng 7 gỡ tag `nuoi-warm` để Mautic dừng gửi.
-- Lỗi: ghi "Follow-up bị lỗi" vào nhật ký lead. Lỗi Mautic không chặn các việc khác.
-
-### 7.2. Điểm tương tác
-
-**Mautic báo về khi:** điểm contact thay đổi, khách xem một trang trên web, khách mở email. Luồng 8 chỉ nhận yêu cầu có mã bí mật đúng (từ 24 ký tự); sai mã thì từ chối.
-
-1. Tìm lead theo contact Mautic, cập nhật điểm Mautic, ghi "Điểm Mautic thay đổi". Khách xem trang `/nha/<số>` thì ghi kèm căn đã xem.
-2. Điểm **vừa vượt** ngưỡng 20 (trước dưới 20, giờ từ 20): báo sale một lần, không báo lại mỗi lần tăng thêm.
-
-| | Tương tác cao (từ 20 điểm) | Tương tác thấp |
-|---|---|---|
-| **Khách nóng** (HOT hoặc điểm AI từ 70) | Ưu tiên số 1, chốt cọc ngay | Tiềm năng cao nhưng đang nguội |
-| **Khách khác** | Tương tác bứt phá, cần ưu tiên | Đang nuôi tự động |
-
-Trang tổng quan, thẻ chi tiết và bộ lọc "Ưu tiên chốt cọc" dùng chung quy tắc HOT hoặc điểm AI từ 70. Các bộ lọc mức HOT/WARM/COLD dùng nhãn AI đã lưu; ma trận không tự sửa nhãn hay điểm.
-
-### 7.3. Theo dõi hành vi trên web khách
-
-Web khách gắn script theo dõi của Mautic: mỗi lần chuyển trang công khai gửi một lượt xem. **Không** tải script hoặc gửi lượt xem trên `/ky`, `/cam-nhan`, `/lich`, `/hop-dong`, `/admin` và trang con. Script đã tải từ trang công khai thì không gửi lượt xem mới khi vào trang bị loại trừ. URL lượt xem được chốt lúc vào hàng đợi; quay về trang công khai thì referrer thuộc đường dẫn bị loại trừ được để trống, để không chuyển mã riêng sang Mautic (BF-07). Dữ liệu tracking cũ có URL chứa token cần kiểm tra và xử lý riêng.
-
-Script chạy cho mọi khách, chưa hỏi đồng ý theo dõi. Làm banner đồng ý hay ghi thành hạn chế đã biết: chưa chốt.
-
-### 7.4. Việc Mautic đã lên kế hoạch
-
-| Việc | Task |
-|---|---|
-| Form đăng ký nhận tin trên web khách (segment "Bản tin hằng tháng") | FE-21 |
-| Cấu hình Mautic trên server: field `ai_nudge_text`, segment, campaign | FE-22 |
-| Khách chọn "muốn xem căn khác" thì gắn tag Mautic để gửi gợi ý căn | Bỏ nếu thiếu giờ |

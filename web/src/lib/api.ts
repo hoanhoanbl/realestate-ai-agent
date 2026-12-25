@@ -167,8 +167,6 @@ export interface Lead {
   automationError?: string | null;
   status: LeadStatus;
   source: string | null;
-  mauticContactId?: number | null;
-  mauticPoints?: number;
   consentMarketing?: boolean;
   lostReason?: LostReason | null;
   createdAt: string;
@@ -235,7 +233,7 @@ export const EVENT_LABELS: Record<string, string> = {
   REMINDER_SENT: "Đã nhắc lịch",
   FEEDBACK_ASKED: "Đã hỏi cảm nhận",
   WARM_NUDGE_SENT: "Đã nhắc khách WARM",
-  WARM_NURTURE_STARTED: "Bắt đầu nuôi khách WARM (Mautic)",
+  WARM_NURTURE_STARTED: "Bắt đầu nuôi khách WARM",
   STAFF_NUDGE_SENT: "Đã nhắc nhân viên duyệt lịch",
   HOT_NUDGE_SENT: "Đã nhắc sale gọi khách HOT",
   COLD_NURTURE_STARTED: "Đã đưa khách COLD vào bản tin",
@@ -255,8 +253,6 @@ export const EVENT_LABELS: Record<string, string> = {
   CONTRACT_REJECTED: "Hợp đồng bị từ chối",
   CONTRACT_EXPIRED: "Hợp đồng hết hạn",
   FOLLOWUP_FAILED: "Follow-up bị lỗi",
-  MAUTIC_SYNCED: "Đồng bộ sang Mautic",
-  MAUTIC_SCORE_CHANGED: "Điểm Mautic thay đổi",
   STATUS_CHANGED: "Đổi trạng thái",
   VIEWING_NO_SHOW: "Khách không đến xem",
   VIEWING_CANCELLED: "Lịch xem bị huỷ",

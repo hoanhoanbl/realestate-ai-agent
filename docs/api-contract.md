@@ -93,7 +93,6 @@ Các webhook khác backend gọi sang n8n (cùng header `X-Webhook-Secret`):
 | `feedback-submitted` | [5](luong/luong-5-cam-nhan.md) | Khách gửi cảm nhận (qua outbox bền vững): `{eventId, feedbackId, leadId}` |
 | `report-requested` | [4](luong/luong-4-bao-cao.md) | Quản lý bấm "Tạo báo cáo ngay" |
 
-> **Lưu ý (`harden-core-n8n-workflows`):** Webhook `lead-changed` (L7) và các endpoint riêng của Mautic (`GET /leads/:id/mautic-context`, `GET /leads/by-mautic/:mauticId`, `PUT /leads/:id/mautic`) đã được gỡ bỏ hoàn toàn. Các cột lịch sử (`consent_marketing`, `mautic_contact_id`, `mautic_points`) chỉ được giữ lại trong database để không mất dữ liệu cũ.
 
 ## 2. n8n → Backend (callback)
 
@@ -171,38 +170,6 @@ Chung cho mọi callback:
 - `type`: một trong các giá trị ở bảng `lead_events` (mục 4). Giá trị khác: `400`.
 - Trả `201` và dòng vừa tạo `{ "id", "leadId", "type", "note", "createdAt" }`. Lead không tồn tại: `404`.
 
-### 2.5. Cập nhật thông tin Mautic (L7 đồng bộ)
-
-`PUT /api/leads/{leadId}/mautic`
-
-```json
-{
-  "mauticContactId": 12,
-  "mauticPoints": 50
-}
-```
-
-- Header: `X-Webhook-Secret: <WEBHOOK_SECRET>`.
-- `mauticContactId`: ID contact bên Mautic sau khi L7 tạo / cập nhật contact thành công.
-- `mauticPoints`: điểm tương tác Mautic (L8 đồng bộ về).
-- Trả `200` và lead sau khi cập nhật.
-
-### 2.6. Tra cứu lead theo Mautic contact (L8 Mautic báo về)
-
-`GET /api/leads/by-mautic/{contactId}?email={email}`
-
-- Header: `X-Webhook-Secret: <WEBHOOK_SECRET>`.
-- Query param: `email` (tùy chọn).
-- Trả `200` và object `Lead` nếu tìm thấy, hoặc `null` nếu chưa liên kết.
-
-### 2.7. Hồ sơ đồng bộ Mautic (L7, FE-40)
-
-`GET /api/leads/{leadId}/mautic-context`
-
-- Header: `X-Webhook-Secret: <WEBHOOK_SECRET>`.
-- Trả `leadId`, `name`, `email` (có thể `null`), `phone`, `phoneNormalized`, `level`, `status`, `source`, `score`, `mauticContactId`. Không trả link duyệt hay mã bí mật.
-- L7 đọc lại hồ sơ hiện tại bằng API này để đồng bộ contact kể cả khách chưa có email. Xem [FE-40](fe-40-l7-khong-email.md).
-
 ## 3. API backend
 
 Bảng tóm tắt các API chính; chi tiết từng nhóm ở các mục 3.1 đến 3.9 và trong Swagger (`/api/docs`).
@@ -212,8 +179,7 @@ Bảng tóm tắt các API chính; chi tiết từng nhóm ở các mục 3.1 đ
 | POST | `/api/viewings` | Khách đăng ký xem nhà; tạo lead + viewing, gọi webhook n8n (nhận kèm `source`) |
 | GET | `/api` | Công khai. Kiểm tra backend đang chạy |
 | GET | `/api/leads` | Danh sách khách (lọc theo `?level=HOT`), mới nhất trước |
-| GET | `/api/leads/{id}` | Chi tiết một khách (trả thêm viewing, property, source, mauticContactId) |
-| GET | `/api/leads/by-mautic/{contactId}` | n8n tra cứu lead theo Mautic contact (mục 2.6, cần `X-Webhook-Secret`) |
+| GET | `/api/leads/{id}` | Chi tiết một khách (trả thêm viewing, property, source) |
 | PUT | `/api/leads/{id}/ai-result` | n8n cập nhật kết quả AI (mục 2.1) |
 | PUT | `/api/leads/{id}/automation-status` | n8n báo lỗi (mục 2.2) |
 | GET | `/api/properties` | Danh sách bất động sản (bản gọn: không có `images`, `panoramas`, thay bằng `imageCount`, `panoramaCount`) |
@@ -222,7 +188,6 @@ Bảng tóm tắt các API chính; chi tiết từng nhóm ở các mục 3.1 đ
 | GET | `/api/viewings/slots?propertyId={id}` | Công khai. Các khung giờ khách đặt được của một căn, đánh dấu khung đã kín (mục 3.1) |
 | GET | `/api/properties/{id}` | Một bất động sản (tuần 2). Không có: `404` |
 | PUT | `/api/leads/{id}/status` | n8n đổi trạng thái bán hàng (mục 2.3, cần `X-Webhook-Secret`) |
-| PUT | `/api/leads/{id}/mautic` | n8n cập nhật ID / điểm Mautic (mục 2.5, cần `X-Webhook-Secret`) |
 | POST | `/api/leads/{id}/events` | n8n ghi sự kiện (mục 2.4, cần `X-Webhook-Secret`) |
 | GET | `/api/leads/{id}/events` | Dòng thời gian của lead, cũ nhất trước |
 
@@ -482,7 +447,7 @@ Ladder dùng lifecycle claim/start/action-done/complete/fail/resolve hiện có.
 | Bảng | Trường chính |
 |---|---|
 | `properties` | id, name, address, price, area, type, status, imageUrl, description; chi tiết (FE-31): bedrooms, bathrooms, floors, landArea, floorArea, roadWidth, direction, legalStatus, furnishing, occupancy (mã trong `backend/src/properties/property-options.ts`); mảng: images (link), features, furniture, nearby (`{ category, name, distance }`), panoramas (`{ title, url }`). Mảng `null` = chưa nhập, `[]` = đã xoá hết |
-| `leads` | id, name, email, phone, budget, needs, score, level, reason, aiReply, emailSent, staffNotified, status, source, mautic_contact_id, mautic_points, automationStatus, automationError, eventId, createdAt, approvalUrl; FE-33: phone_normalized, assigned_user_id, assigned_at, response_due_at, first_response_at; lost_reason (lý do mất khách, `null` nếu chưa mất) |
+| `leads` | id, name, email, phone, budget, needs, score, level, reason, aiReply, emailSent, staffNotified, status, source, automationStatus, automationError, eventId, createdAt, approvalUrl; FE-33: phone_normalized, assigned_user_id, assigned_at, response_due_at, first_response_at; lost_reason (lý do mất khách, `null` nếu chưa mất) |
 | `viewings` | id, propertyId, leadId, viewingTime, status, manage_token |
 | `contracts` | Ngoài các trường lập và ký hợp đồng: `deposit_received_at`, `deposit_received_by` (ai nhận cọc, lúc nào). `agreed_price` (giá thoả thuận, FE-48), `signed_file_path`, `signed_file_sha256`, `signed_file_stored_at` (bản lưu đã ký, FE-48 làm nền, FE-49 ghi tự động). Chỉ mục duy nhất một phần `uq_contracts_active_property` trên `property_id` khi trạng thái là `DRAFTING`, `PENDING_APPROVAL`, `SENT` hoặc `SIGNED`: mỗi căn tối đa một hợp đồng còn hiệu lực |
 | `lead_events` | id, leadId, type, note, createdAt |
@@ -500,12 +465,12 @@ Giá trị `lead_events.type` (danh sách đầy đủ ở `backend/src/leads/le
 - Lịch xem: `VIEWING_RESCHEDULED`, `VIEWING_NO_SHOW`, `VIEWING_CANCELLED`, `CUSTOMER_RESCHEDULE_REQUESTED`
 - Cảm nhận: `FEEDBACK_RECEIVED`, `FEEDBACK_ANALYZED`, `FEEDBACK_WORK_CREATED`, `FEEDBACK_WORK_UPDATED`, `FEEDBACK_ALERT_RESOLVED`
 - Hợp đồng: `CONTRACT_CREATED`, `CONTRACT_REDRAFT_REQUESTED`, `CONTRACT_DRAFTED`, `CONTRACT_SENT`, `CONTRACT_SIGNED`, `CONTRACT_REJECTED`, `CONTRACT_EXPIRED`, `DEPOSIT_RECEIVED`, `PROPERTY_RESERVED`, `PROPERTY_SOLD`
-- Mautic và trạng thái: `MAUTIC_SYNCED`, `MAUTIC_SCORE_CHANGED`, `STATUS_CHANGED`
+- Trạng thái: `STATUS_CHANGED`
 
 ## 5. Xử lý lỗi
 
 - Backend: nếu gọi n8n thất bại, thử lại tối đa 3 lần (cách nhau 2 giây), vẫn lỗi thì đặt `automationStatus = FAILED` và ghi log.
-- n8n: bật Retry On Fail (3 lần, chờ 5 giây) cho **mọi** node có thể lỗi. Các node gọi Mautic bật `continueErrorOutput` để rẽ nhánh sang node "Báo lỗi Backend" ghi `FOLLOWUP_FAILED`. Lỗi không được bắt sẽ kích hoạt [Error workflow](luong/error-workflow.md) báo quản lý; xem cách hai cơ chế bổ trợ nhau ở tài liệu đó.
+- n8n: bật Retry On Fail (3 lần, chờ 5 giây) cho **mọi** node có thể lỗi. Lỗi không được bắt sẽ kích hoạt [Error workflow](luong/error-workflow.md) báo quản lý; xem cách hai cơ chế bổ trợ nhau ở tài liệu đó.
 
 ## 6. L2: giữ tác vụ và checkpoint gửi
 
@@ -515,10 +480,10 @@ Tất cả endpoint sau cần `X-Webhook-Secret`. Chỉ deploy workflow L2 mới
 |---|---|---|
 | POST | `/api/followups/claim` | `{leadId, viewingId, viewingTime, type, owner}`; backend kiểm tra điều kiện và trả `{claimed, taskId?, token?, resume?}` |
 | POST | `/api/followups/{id}/start` | `{token}`; trả `{allowed}`; ghi ACTION_STARTED trước khi gọi dịch vụ ngoài |
-| POST | `/api/followups/{id}/action-done` | `{token, mauticContactId?}`; checkpoint sau khi dịch vụ ngoài xác nhận; contact ID bắt buộc với WARM |
+| POST | `/api/followups/{id}/action-done` | `{token}`; checkpoint sau khi dịch vụ ngoài xác nhận |
 | POST | `/api/followups/{id}/complete` | `{token}`; transaction lưu event, trạng thái tác vụ và contact ID; không tự đổi khách sang VIEWED; lặp lại không tạo thêm event |
 | POST | `/api/followups/{id}/fail` | `{token, error}`; FAILED trước khi gửi, REVIEW khi không chắc kết quả gửi, giữ ACTION_DONE để chỉ thử lại metadata |
-| POST | `/api/followups/{id}/resolve` | Xử lý REVIEW sau khi kiểm tra nhà cung cấp: `{token, resolution: "delivered" / "not-delivered", mauticContactId?}` |
+| POST | `/api/followups/{id}/resolve` | Xử lý REVIEW sau khi kiểm tra nhà cung cấp: `{token, resolution: "delivered" / "not-delivered"}` |
 
 `owner` là execution ID n8n. Token tác vụ là bí mật quyền sở hữu, không trả về API công khai. REMINDER, ATTENDANCE_CHECK và ATTENDANCE_ESCALATE dùng khóa theo lead + viewing + thời gian xem; các loại còn lại theo lead + loại. FEEDBACK chỉ chọn VIEWED + viewing ATTENDED; lịch quá giờ chưa ghi nhận được nhắc xác nhận, không tự xem là đã đến. Hai execution cùng nhận một tác vụ bị chặn bằng row lock và unique task key. SMTP không hỗ trợ giao dịch chung với PostgreSQL: mất phản hồi sau khi gửi thì giữ REVIEW, không tự gửi lại. Chỉ state ACTION_DONE được tự tiếp tục hoàn tất database.
 

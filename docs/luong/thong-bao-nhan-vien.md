@@ -7,7 +7,7 @@ Khung chung của các tài liệu luồng: [README.md](README.md).
 
 ## 1. Làm gì trong thực tế
 
-Nhiều luồng cần "báo người": lead HOT mới, khách muốn gặp nhân viên, khách đã nóng lên trên Mautic, nhắc điểm danh. Thay vì mỗi luồng tự soạn email và tin Telegram, mọi luồng gọi một chỗ chung. Chỗ này:
+Nhiều luồng cần "báo người": lead HOT mới, khách muốn gặp nhân viên, nhắc điểm danh. Thay vì mỗi luồng tự soạn email và tin Telegram, mọi luồng gọi một chỗ chung. Chỗ này:
 
 - Chọn **đúng người** cần báo (sale phụ trách của khách, hoặc quản lý nếu chưa có ai).
 - Gửi qua **hai kênh**: email và Telegram cá nhân. Kênh nào người đó không có thì bỏ qua.
@@ -85,7 +85,6 @@ Chế độ `update` (sửa tin Telegram bằng `telegramMessageId`) vẫn còn 
 | [Luồng 6](luong-6-telegram-agent.md), `Báo nhân viên` | Khách muốn gặp người, hoặc bot chưa trả lời được | Cũ (nhóm sale chung) |
 | [Luồng 6](luong-6-telegram-agent.md), `Báo sale khách mới` | Khách để lại số trong bot | Mới (`assigneeId` của lead) |
 | [Luồng 2](luong-2-follow-up.md) | Nhắc và cảnh báo của follow-up | Cũ, `emailTo` là quản lý |
-| [Luồng 8](luong-8-mautic-bao-ve.md) | Khách vượt ngưỡng điểm hoặc xem trang nhà | Cũ |
 
 [Luồng 3](luong-3-hop-dong.md) **không** gọi sub-workflow này: nó gửi email trực tiếp.
 
@@ -100,7 +99,7 @@ Backend chỉ cung cấp `GET /api/users/:id/notify-target` (header `X-Webhook-S
 | Thiếu `title`, hoặc thiếu cả `message` lẫn `fields` | `Chuẩn hoá` ném lỗi, luồng gọi nhận lỗi |
 | Cách gọi cũ và email hỏng | Ném lỗi cho luồng gọi |
 
-Luồng gọi tự quyết làm gì với kết quả. Ví dụ luồng 1 chỉ coi `staffNotified` là đúng khi ít nhất một kênh gửi được, và luồng 8 đánh dấu lỗi nếu không kênh nào gửi được. Sub-workflow này **không** gắn Error workflow riêng; lỗi nổi lên trong lần chạy của luồng gọi.
+Luồng gọi tự quyết làm gì với kết quả. Ví dụ luồng 1 chỉ coi `staffNotified` là đúng khi ít nhất một kênh gửi được. Sub-workflow này **không** gắn Error workflow riêng; lỗi nổi lên trong lần chạy của luồng gọi.
 
 ## 6. Triển khai lên server
 

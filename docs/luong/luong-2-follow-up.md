@@ -2,7 +2,7 @@
 
 [Workflow n8n](../../n8n-workflows/luong-2-follow-up.json) · `luong2Realestat0` · chạy mỗi giờ hoặc chạy tay, không có webhook riêng.
 
-**Mốc FE-46.** Bản làm việc đã bổ sung thư mời hẹn lại. Cần thử với PostgreSQL, n8n và SMTP thử trước khi bật trên server. Nhắc khách im lặng do [L9](luong-9-follow-up-bac.md) phụ trách. L2 đã gỡ các nhánh Mautic.
+**Mốc FE-46.** Bản làm việc đã bổ sung thư mời hẹn lại. Cần thử với PostgreSQL, n8n và SMTP thử trước khi bật trên server. Nhắc khách im lặng do [L9](luong-9-follow-up-bac.md) phụ trách.
 
 ## 1. Làm gì trong thực tế
 

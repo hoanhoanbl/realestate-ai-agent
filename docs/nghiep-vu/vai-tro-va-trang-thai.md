@@ -7,7 +7,7 @@ File này là luật chung của hệ thống và là **trang đọc đầu tiê
 | [00-tiep-nhan.md](00-tiep-nhan.md) | Nền (thu lead, chia sale) | GĐ1, GĐ2, phần máy của GĐ4 |
 | [01-visits.md](01-visits.md) | **Visits** | GĐ5, phần đầu GĐ6 (điểm danh, vắng mặt) |
 | [02-document-signing.md](02-document-signing.md) | **Document signing** | GĐ8, GĐ9 |
-| [03-lead-follow-up.md](03-lead-follow-up.md) | **Lead follow-up** | GĐ3, phần sau GĐ6 (cảm nhận), GĐ7, GĐ12; Mautic (mở rộng) |
+| [03-lead-follow-up.md](03-lead-follow-up.md) | **Lead follow-up** | GĐ3, phần sau GĐ6 (cảm nhận), GĐ7, GĐ12 |
 | [04-sales-analytics.md](04-sales-analytics.md) | **Sales analytics** | Dữ liệu của mọi giai đoạn |
 
 Tài liệu luồng trong `docs/luong/` chỉ link về đây, không chép lại quy tắc. Nếu code chạy khác với các file này, báo trong nhóm để sửa một trong hai, không để lệch. Kế hoạch dẫn tới cách chia này: [../ke-hoach-hanh-trinh-va-luong-n8n.md](../ke-hoach-hanh-trinh-va-luong-n8n.md).
@@ -26,7 +26,6 @@ Các file nghiệp vụ mô tả **hành trình đích**: cả phần đã chạ
 | **[Sắp làm FE-xx]** | Đã chốt, đã cấp mã task trong [../danh-sach-task.md](../danh-sach-task.md), chưa có code. Làm xong task thì đổi nhãn thành "Đang chạy" trong cùng PR |
 | **[Đang làm FE-xx]** | Có người đang làm, chưa merge |
 | **[Làm sau]** | Làm nếu còn thời gian trước 3/12; không làm thì ghi vào "hạn chế đã biết" của báo cáo |
-| **[Mở rộng]** | Marketing Automation qua Mautic, ngoài đề tài, đóng băng |
 | (đề xuất) | Ý của người viết tài liệu, chưa ai chốt; chốt ở change OpenSpec của task tương ứng |
 
 ### 1.2. Các giai đoạn
@@ -62,7 +61,7 @@ Khung 12 giai đoạn lấy theo các CRM bất động sản (Follow Up Boss, S
 | 9 | Đặt cọc, ký | AI soạn và rà hợp đồng, chờ duyệt, link ký, nhắc ký, hết hạn tự trả căn; PDF, hash, lưu trữ | Quản lý duyệt, khách ký, quản lý xác nhận cọc | L3 | **Document signing** | 02 | Đang chạy; lưu trữ sắp làm FE-49 |
 | 10 | Công chứng, sang tên | | Thủ tục ở cơ quan nhà nước | | | | Ngoài hệ thống |
 | 11 | Sau bán | | | | | | Ngoài phạm vi |
-| 12 | Nuôi hoặc đóng | Lead im 7 ngày nhắc sale, 14 ngày tự đóng `STALE`; Mautic nuôi khách đồng ý nhận tin | Sale duyệt thư AI soạn | L9; L7, L8 | **Lead follow-up** | 03 | Sắp làm FE-45; Mautic mở rộng |
+| 12 | Nuôi hoặc đóng | Lead im 7 ngày nhắc sale, 14 ngày tự đóng `STALE` | Sale duyệt thư AI soạn | L9 | **Lead follow-up** | 03 | Sắp làm FE-45 |
 | Mọi GĐ | Phân tích | Báo cáo tuần, cảnh báo theo quy tắc, AI Agent nhận xét | Quản lý đọc, quyết định | L4 | **Sales analytics** | 04 | Đang chạy; số liệu mới FE-23, FE-47 |
 
 ## 2. Hệ thống mô phỏng gì
@@ -135,7 +134,6 @@ Khách không có tài khoản. Hệ thống gửi cho khách qua email; mỗi v
 | Quản lý duyệt hợp đồng | Thư mời ký | `/ky/<mã>`: đọc và ký hợp đồng | Không |
 | 48 giờ chưa ký | Thư nhắc ký | `/ky/<mã>` (cùng link) | Không |
 | Ký xong | Thư xác nhận đã ký | `/hop-dong/<mã>`: xem lại, in hoặc lưu PDF | Không |
-| Khách đồng ý nhận tin *(mở rộng)* | Chuỗi email nuôi khách, bản tin của Mautic | | **Có** |
 
 Khách cũng chat với trợ lý AI trên Telegram để tìm nhà, hỏi đáp, đặt lịch và tra các lịch đã đặt. Muốn tra lịch, khách phải nhập đúng cả email và số điện thoại đã dùng khi đặt.
 
@@ -316,7 +314,6 @@ Mỗi lần trạng thái đổi hoặc hệ thống làm một việc trên m�
 | Liên hệ *(FE-43)* | Đã liên hệ được · Gọi không được (kèm kết quả) · Đã nhắc sale theo bậc · Sale duyệt thư · Lead nguội bị đóng |
 | Sau buổi xem | Đã hỏi cảm nhận · Khách gửi cảm nhận · AI phân tích cảm nhận · Tạo việc chăm sóc · Cập nhật việc chăm sóc · Đã nhắc sale gọi khách HOT · Đã nhắc khách WARM · Bắt đầu nuôi khách WARM |
 | Hợp đồng, căn | Tạo hợp đồng · Yêu cầu soạn lại · Hợp đồng soạn xong · Hợp đồng gửi khách ký · Khách ký hợp đồng · Hợp đồng bị từ chối · Hợp đồng hết hạn · Đã nhận tiền cọc · Căn chuyển sang giữ cọc · Căn đã bán · Ghi giá thoả thuận *(FE-48)* · Đã lưu trữ bản ký *(FE-49)* |
-| Marketing *(mở rộng)* | Đồng bộ sang Mautic · Điểm Mautic thay đổi |
 | Chung | Đổi trạng thái · Follow-up bị lỗi |
 
 Danh sách mã đầy đủ: `LEAD_EVENT_TYPES` trong `backend/src/leads/lead.constants.ts`; mã sắp thêm: design D10 của change `journey-followup-ladder`.
@@ -350,5 +347,4 @@ Việc chăm sóc sau phản hồi có trang riêng `/admin/theo-doi-phan-hoi` (
 | Giữ cọc | Căn đã có hợp đồng đặt cọc còn hiệu lực, tạm ngừng nhận lịch xem |
 | Link quản lý lịch | Link riêng trong thư xác nhận (`/lich/<mã>`) để khách huỷ hoặc xin đổi lịch |
 | Guardrail | Bước kiểm tra nội dung AI soạn trước khi dùng (bỏ nháp hứa giá, bịa thông tin, quá dài) |
-| Nuôi khách | Gửi nội dung định kỳ cho khách chưa sẵn sàng mua, qua Mautic (mở rộng) |
 | Đồng ý nhận tin | Ô khách tick khi đặt lịch; không tick thì không gửi nội dung marketing (Nghị định 13/2023) |

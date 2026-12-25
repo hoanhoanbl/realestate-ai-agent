@@ -23,7 +23,6 @@ Mọi quy tắc, ngoại lệ và bước làm tay đều nằm trong `docs/`. �
 | Quy ước giao diện web (component, điện thoại, icon, font) | [docs/giao-dien-web.md](docs/giao-dien-web.md) |
 | Cách tạo nhánh, mở PR, phát hành | [docs/quy-trinh-git.md](docs/quy-trinh-git.md) |
 | Đưa code lên server, bước làm tay mỗi bản phát hành, xử lý sự cố | [docs/trien-khai.md](docs/trien-khai.md) |
-| Cài và cấu hình Mautic (mở rộng, phát triển sau) | [docs/mautic-setup.md](docs/mautic-setup.md) |
 | Lỗ hổng còn lại, xếp theo vòng đời khách | [docs/danh-sach-lo-hong.md](docs/danh-sach-lo-hong.md) |
 | Kế hoạch hoàn thiện hành trình khách và các luồng n8n (13/11) | [docs/ke-hoach-hanh-trinh-va-luong-n8n.md](docs/ke-hoach-hanh-trinh-va-luong-n8n.md) |
 

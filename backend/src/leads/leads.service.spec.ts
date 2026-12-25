@@ -72,12 +72,12 @@ describe('BF-06: không chuyển sang Không mua khi đang đặt cọc', () => 
     await service.updateStatus(4, { status: 'LOST' });
     expect(events).toHaveLength(0);
   });
-  it('FE-30: callback điểm AI muộn không cấp lại link duyệt cho lead đã đóng và không gọi Mautic', async () => {
+  it('FE-30: callback điểm AI muộn không cấp lại link duyệt cho lead đã đóng và không gọi webhook', async () => {
     const callWebhook = jest.fn().mockResolvedValue(undefined);
     (service as any).n8nService = { callWebhook };
-    lead.status = 'LOST'; lead.lostReason = 'EXPIRED'; lead.approvalUrl = null; lead.mauticContactId = 8;
+    lead.status = 'LOST'; lead.lostReason = 'EXPIRED'; lead.approvalUrl = null;
     await service.updateAiResult(4, { score: 75, level: 'HOT', approvalUrl: 'https://example.invalid/old' });
-    expect(lead).toMatchObject({ status: 'LOST', lostReason: 'EXPIRED', approvalUrl: null, score: 75, mauticContactId: 8 });
+    expect(lead).toMatchObject({ status: 'LOST', lostReason: 'EXPIRED', approvalUrl: null, score: 75 });
     expect(callWebhook).not.toHaveBeenCalled();
   });
   it('FE-33: callback duyệt ghi nhận phản hồi ngay trong transaction và không đè thời điểm cũ', async () => {
@@ -102,8 +102,8 @@ describe('BF-06: không chuyển sang Không mua khi đang đặt cọc', () => 
   });
 });
 
-describe('harden-core-n8n-workflows 4.1: không gọi webhook Mautic khi hồ sơ đổi điểm hay trạng thái', () => {
-  it('notifyFollowupStatusChanged là no-op và không phát sinh gọi webhook đồng bộ Mautic', async () => {
+describe('harden-core-n8n-workflows 4.1: không gọi webhook khi hồ sơ đổi điểm hay trạng thái', () => {
+  it('notifyFollowupStatusChanged là no-op và không phát sinh gọi webhook', async () => {
     const callWebhook = jest.fn().mockResolvedValue(undefined);
     const service = new LeadsService({} as any, {} as any, {} as any, {} as any, { callWebhook } as any);
     await service.notifyFollowupStatusChanged(8);

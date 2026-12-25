@@ -160,6 +160,9 @@ const MIN = 60000;
       expect(await events(lead.id, 'VIEWING_CONFIRMATION_SENT')).toHaveLength(0);
 
       const due = async () => (await db.query(FOLLOWUP_SELECTOR_SQL)).filter((r: any) => r.lead_id === lead.id).map((r: any) => r.type);
+      // Vừa chốt thì thư nhắc hoãn 15 phút để khách không nhận hai thư liền nhau (FOLLOWUP_SELECTOR_SQL)
+      expect(await due()).toEqual([]);
+      await db.query("UPDATE lead_events SET created_at = created_at - interval '20 minutes' WHERE lead_id = $1 AND type = 'STATUS_CHANGED'", [lead.id]);
       expect(await due()).toEqual(['REMINDER']);
       await db.getRepository(Viewing).update(viewing.id, { viewingTime: new Date(Date.now() - HOUR) });
       expect(await due()).not.toContain('EXPIRE_LEAD');

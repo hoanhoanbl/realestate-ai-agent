@@ -133,6 +133,32 @@ const url = process.env.FE33_TEST_DATABASE_URL;
     expect((await send('/leads/999999/contacted', 'POST', {}, manager)).status).toBe(404);
   });
 
+  it('a new assignment session starts uncontacted, records its own contact and keeps the first contact time', async () => {
+    await service.markContacted(lead.id, owner);
+    const first = await stored();
+    expect(await service.findDetail(lead.id, owner)).toMatchObject({ sessionContactedAt: expect.any(Date) });
+    await intake.reassign(lead.id, { assignedUserId: other.id }, manager);
+    expect(await service.findDetail(lead.id, other)).toMatchObject({ sessionContactedAt: null, contactedAt: first.contactedAt });
+    const response = await send(`/leads/${lead.id}/contacted`, 'POST', {}, other);
+    expect(response.status).toBe(201);
+    expect((await response.json()).sessionContactedAt).toEqual(expect.any(String));
+    const after = await stored();
+    expect(after.contactedAt).toEqual(first.contactedAt);
+    expect(after.firstResponseAt).toBeInstanceOf(Date);
+    await service.markContacted(lead.id, other);
+    const events = await db.getRepository(LeadEvent).find({ where: { leadId: lead.id, type: 'CONTACTED' }, order: { id: 'ASC' } });
+    expect(events.map(e => e.actorUserId)).toEqual([owner.id, other.id]);
+  });
+
+  it('attendance in a new assignment session counts as contact even when an earlier sale already reached the customer', async () => {
+    await service.markContacted(lead.id, owner);
+    await intake.reassign(lead.id, { assignedUserId: other.id }, manager);
+    const viewing = await scheduled();
+    await viewings.recordAttendance(viewing.id, { outcome: 'ATTENDED' }, other);
+    expect(await db.getRepository(LeadEvent).countBy({ leadId: lead.id, type: 'CONTACTED' })).toBe(2);
+    expect(await service.findDetail(lead.id, other)).toMatchObject({ sessionContactedAt: expect.any(Date) });
+  });
+
   it('two simultaneous contact marks write exactly one CONTACTED event', async () => {
     await Promise.all([service.markContacted(lead.id, owner), service.markContacted(lead.id, manager)]);
     expect(await db.getRepository(LeadEvent).countBy({ leadId: lead.id, type: 'CONTACTED' })).toBe(1);

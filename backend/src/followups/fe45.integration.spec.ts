@@ -55,6 +55,8 @@ const url=process.env.FE33_TEST_DATABASE_URL;
     headers:{'Content-Type':'application/json',...(withSecret?{'X-Webhook-Secret':secret}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
   const stored=()=>db.getRepository(Lead).findOneByOrFail({id:lead.id});
   const events=(type:string)=>db.getRepository(LeadEvent).findBy({leadId:lead.id,type});
+  // Sale đã được nhắc sau hoạt động cuối: điều kiện bắt buộc trước khi đóng STALE
+  const reminded=(days:number)=>db.getRepository(LeadEvent).save({leadId:lead.id,type:'LADDER_STEP_SENT',note:`L9 LADDER_QUIET:${lead.id}:fixture`,createdAt:ago(days)});
   async function candidate(){return (await ladder.due()).find((d:any)=>d.leadId===lead.id);}
   async function claim(owner='execution-1'){
     const due=await candidate();expect(due).toBeDefined();
@@ -106,7 +108,9 @@ const url=process.env.FE33_TEST_DATABASE_URL;
     await db.getRepository(Lead).update(lead.id,{createdAt:ago(17.1),assignedAt:ago(17.1)});
     await db.getRepository(LeadEvent).save({leadId:lead.id,type:'STATUS_CHANGED',note:'CONFIRMED -> CONSULTING',createdAt:ago(7.1)});
     expect(await candidate()).toMatchObject({kind:'QUIET'});
-    await db.query("UPDATE lead_events SET created_at=now()-interval '14.1 days'");expect(await candidate()).toMatchObject({kind:'STALE'});
+    await db.getRepository(Lead).update(lead.id,{createdAt:ago(24.1),assignedAt:ago(24.1)});
+    await db.query("UPDATE lead_events SET created_at=now()-interval '14.1 days'");expect(await candidate()).toMatchObject({kind:'QUIET'});
+    await reminded(7.1);expect(await candidate()).toMatchObject({kind:'STALE'});
   });
   it('notes reset silence; automated events do not',async()=>{
     await db.getRepository(Lead).update(lead.id,{status:'VIEWED',createdAt:ago(8),assignedAt:ago(8),contactedAt:ago(8)});
@@ -126,7 +130,7 @@ const url=process.env.FE33_TEST_DATABASE_URL;
     expect(await candidate()).toBeUndefined();
   });
   it('stale close is atomic and recovers after crash before notification',async()=>{
-    await db.getRepository(Lead).update(lead.id,{createdAt:ago(15),assignedAt:ago(15),contactedAt:ago(15)});
+    await db.getRepository(Lead).update(lead.id,{createdAt:ago(15),assignedAt:ago(15),contactedAt:ago(15)});await reminded(7.1);
     const c=await claim();expect((await stored()).status).toBe('LOST');expect((await stored()).lostReason).toBe('STALE');
     expect(await events('LEAD_STALE_CLOSED')).toHaveLength(1);
     await db.getRepository(FollowupTask).update(c.taskId!,{leaseUntil:new Date(0)});
@@ -135,8 +139,29 @@ const url=process.env.FE33_TEST_DATABASE_URL;
     await worker.start(again.taskId!,again.token!);await worker.actionDone(again.taskId!,{token:again.token!});await worker.complete(again.taskId!,again.token!);
     expect(await candidate()).toBeUndefined();expect(await events('LEAD_STALE_CLOSED')).toHaveLength(1);
   });
+  it('turning L9 on for a long-silent customer reminds first and closes only 7 days later',async()=>{
+    await db.getRepository(Lead).update(lead.id,{createdAt:ago(200),assignedAt:ago(200),contactedAt:ago(200)});
+    expect(await candidate()).toMatchObject({kind:'QUIET'});
+    expect(await worker.claim({type:'LADDER_STALE',leadId:lead.id,viewingId:0,viewingTime:(await stored()).contactedAt!.toISOString(),owner:'forged'})).toMatchObject({claimed:false});
+    await reminder();expect((await stored()).status).toBe('CONSULTING');expect(await candidate()).toBeUndefined();
+    await db.query("UPDATE lead_events SET created_at=now()-interval '7.1 days' WHERE type='LADDER_STEP_SENT'");
+    expect(await candidate()).toMatchObject({kind:'STALE'});
+  });
+  it('contact made by the previous sale does not count for the new session; reach steps restart',async()=>{
+    await db.getRepository(Lead).update(lead.id,{createdAt:ago(30),contactedAt:ago(29),assignedAt:ago(1.1)});
+    await db.getRepository(LeadEvent).save({leadId:lead.id,type:'CONTACTED',createdAt:ago(29)});
+    expect(await candidate()).toMatchObject({kind:'REACH',step:1});
+    await db.getRepository(LeadEvent).save({leadId:lead.id,type:'CONTACTED',createdAt:ago(1)});
+    expect(await candidate()).toBeUndefined();
+  });
+  it('a cancelled contract no longer blocks reminders',async()=>{
+    const c=await db.getRepository(Contract).save({leadId:lead.id,propertyId:property.id,status:'SIGNED',propertyPrice:3_000_000_000,depositAmount:100_000_000,signedAt:ago(1)});
+    expect(await candidate()).toBeUndefined();
+    await db.getRepository(Contract).update(c.id,{status:'CANCELLED',cancelledAt:new Date()});
+    expect(await candidate()).toMatchObject({kind:'REACH',step:1});
+  });
   it('DB failure rolls back stale close and claim together',async()=>{
-    await db.getRepository(Lead).update(lead.id,{createdAt:ago(15),assignedAt:ago(15),contactedAt:ago(15)});
+    await db.getRepository(Lead).update(lead.id,{createdAt:ago(15),assignedAt:ago(15),contactedAt:ago(15)});await reminded(7.1);
     await db.query("ALTER TABLE lead_events ADD CONSTRAINT fe45_reject CHECK(type<>'LEAD_STALE_CLOSED')");
     try{await expect(claim()).rejects.toBeDefined();}finally{await db.query('ALTER TABLE lead_events DROP CONSTRAINT fe45_reject');}
     expect((await stored()).status).toBe('CONSULTING');expect(await db.getRepository(FollowupTask).count()).toBe(0);
@@ -168,15 +193,17 @@ const url=process.env.FE33_TEST_DATABASE_URL;
   it('upstream error returns 502 and a retry dispatches the same saved email once',async()=>{
     const r=await reminder();n8n.callWebhook.mockRejectedValueOnce(new Error('offline'));
     expect((await http(`/ladder-links/${r.linkToken}/confirm`,{decision:'SEND',text:'Original approved'},false)).status).toBe(502);
-    expect((await ladder.preview(r.linkToken)).state).toBe('OPEN');
+    expect(await ladder.preview(r.linkToken)).toMatchObject({state:'OPEN',retryPending:true,approvedText:'Original approved'});
     expect((await http(`/ladder-links/${r.linkToken}/confirm`,{decision:'SEND',text:'Replacement on retry'},false)).status).toBe(201);
     expect(await db.getRepository(FollowupTask).countBy({type:'LADDER_EMAIL'})).toBe(1);expect(await events('LADDER_APPROVED')).toHaveLength(1);
     expect((await db.getRepository(FollowupTask).findOneByOrFail({id:r.id})).result).toMatchObject({approval:{text:'Original approved'}});
   });
   it('SKIP handles the link without an email task, including without consent',async()=>{
     const r=await reminder();await db.getRepository(Lead).update(lead.id,{careEmailConsent:false});
-    expect(await ladder.preview(r.linkToken)).toMatchObject({canSend:false,refusal:'NO_CONSENT'});
-    await ladder.confirm(r.linkToken,{decision:'SKIP'});expect(await ladder.confirm(r.linkToken,{decision:'SKIP'})).toMatchObject({already:true});expect(n8n.callWebhook).not.toHaveBeenCalled();
+    expect(await ladder.preview(r.linkToken)).toMatchObject({canSend:false,refusal:'NO_CONSENT',retryPending:false,approvedText:null});
+    await ladder.confirm(r.linkToken,{decision:'SKIP'});
+    // Bỏ qua không phải chăm khách: không được đặt lại đồng hồ im lặng
+    expect(await events('LADDER_APPROVED')).toHaveLength(0);expect(await events('LADDER_SKIPPED')).toHaveLength(1);expect(await ladder.confirm(r.linkToken,{decision:'SKIP'})).toMatchObject({already:true});expect(n8n.callWebhook).not.toHaveBeenCalled();
   });
   it.each(['consent','email','closed','owner','WAIT','newer'])('rejects SEND when %s changes',async change=>{
     const r=await reminder(change==='WAIT'?'WAIT':'CALL');

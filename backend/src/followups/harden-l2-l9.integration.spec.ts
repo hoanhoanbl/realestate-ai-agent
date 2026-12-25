@@ -277,7 +277,7 @@ const DAY = 86_400_000;
       phone: '0901000004',
       email: 'quiet@example.test',
       status: 'VIEWED',
-      contactedAt: ago(8),
+      contactedAt: ago(7.9), // sau assignedAt: liên hệ phải nằm trong phiên phụ trách hiện tại
       careEmailConsent: true,
       careEmailConsentEmail: 'quiet@example.test',
       careEmailConsentAt: ago(8),

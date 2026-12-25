@@ -18,7 +18,7 @@ import { assertViewingStarted } from '../viewings/viewing-time';
 import { NORMALIZED_PHONE_SQL } from './intake-rules';
 import { User } from '../users/entities/user.entity';
 import { closeFeedbackWork } from '../feedback/feedback-work.lifecycle';
-import { manualLostReason, planContactAttempt, planContactMark } from './contact.rules';
+import { manualLostReason, planContactAttempt, planContactMark, sessionContactedAt } from './contact.rules';
 import { assertSaleFreeForApproval } from '../viewings/booking-rules';
 import { assertLeadAccess, ownerScope } from './lead-access';
 
@@ -130,7 +130,8 @@ export class LeadsService {
         ORDER BY v.id DESC`,
       [id],
     );
-    return { ...lead, viewing, property, otherBookings, assignedUser, viewings };
+    return { ...lead, sessionContactedAt: await sessionContactedAt(this.leadRepository.manager, id),
+      viewing, property, otherBookings, assignedUser, viewings };
   }
 
   async updateAiResult(
@@ -292,29 +293,33 @@ export class LeadsService {
     return { via: 'manual' };
   }
 
-  markContacted(id: number, user: AuthUser): Promise<Lead> {
+  markContacted(id: number, user: AuthUser): Promise<Lead & { sessionContactedAt: Date | null }> {
     return this.saveContact(id, user, { kind: 'mark' });
   }
 
-  recordContactAttempt(id: number, result: unknown, user: AuthUser): Promise<Lead> {
+  recordContactAttempt(id: number, result: unknown, user: AuthUser): Promise<Lead & { sessionContactedAt: Date | null }> {
     return this.saveContact(id, user, { kind: 'attempt', result });
   }
 
-  private async saveContact(id: number, user: AuthUser, action: { kind: 'mark' } | { kind: 'attempt'; result: unknown }): Promise<Lead> {
-    const result = await this.leadRepository.manager.transaction(async em => {
+  private saveContact(
+    id: number, user: AuthUser, action: { kind: 'mark' } | { kind: 'attempt'; result: unknown },
+  ): Promise<Lead & { sessionContactedAt: Date | null }> {
+    return this.leadRepository.manager.transaction(async em => {
       const repo = em.getRepository(Lead);
       const lead = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!lead) throw new NotFoundException(`Lead with id ${id} not found`);
+      const contactedAt = await sessionContactedAt(em, id);
       const now = new Date();
-      const plan = action.kind === 'mark' ? planContactMark(lead, user, now) : planContactAttempt(lead, user, action.result, now);
+      const snapshot = { ...lead, sessionContactedAt: contactedAt };
+      const plan = action.kind === 'mark' ? planContactMark(snapshot, user, now) : planContactAttempt(snapshot, user, action.result, now);
       if (Object.keys(plan.patch).length) {
         Object.assign(lead, plan.patch);
         await repo.save(lead);
       }
-      if (plan.event) await em.getRepository(LeadEvent).save({ leadId: id, ...plan.event });
-      return { saved: lead, changed: Object.keys(plan.patch).length > 0 || plan.event !== null };
+      // createdAt ghi theo đồng hồ của backend như assigned_at, để so được "liên hệ sau khi nhận khách"
+      if (plan.event) await em.getRepository(LeadEvent).save({ leadId: id, ...plan.event, createdAt: now });
+      return { ...lead, sessionContactedAt: plan.event?.type === 'CONTACTED' ? now : contactedAt };
     });
-    return result.saved;
   }
 
   // Nhân viên tự đặt VIEWED hoặc đóng LOST bằng một lý do thủ công.
@@ -372,9 +377,9 @@ export class LeadsService {
       assertViewingStarted(currentViewing.viewingTime);
       const now = new Date();
       currentViewing.status = 'ATTENDED'; current.status = 'VIEWED';
-      if (!current.contactedAt) {
-        current.contactedAt = now;
-        await em.getRepository(LeadEvent).save({ leadId: current.id, type: 'CONTACTED', actorUserId: user.id,
+      if (!(await sessionContactedAt(em, current.id))) {
+        current.contactedAt ??= now;
+        await em.getRepository(LeadEvent).save({ leadId: current.id, type: 'CONTACTED', actorUserId: user.id, createdAt: now,
           note: `Đã liên hệ được khi điểm danh có đến buổi xem #${viewing.id}` });
       }
       if (!current.firstResponseAt && (user.role === 'MANAGER' || user.id === current.assignedUserId)) current.firstResponseAt = now;

@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Icon, type IconName } from "@/components/ui";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChangePasswordModal } from "@/app/admin/tai-khoan/PasswordModals";
+import { Alert, Icon, type IconName } from "@/components/ui";
 import { applyAdminTheme, setAdminTheme, useAdminTheme } from "@/lib/adminTheme";
 import { getFunnel } from "@/lib/api";
-import { clearSession, useSession, type Role } from "@/lib/auth";
+import { clearSession, loginPath, useSession, type Role } from "@/lib/auth";
 
 interface NavLink {
   href: string;
@@ -132,6 +133,46 @@ function initials(name: string): string {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
 
+// Menu trượt trên điện thoại. <dialog> modal: con trỏ ở trong menu, Esc đóng, đóng xong trả con trỏ về nút mở
+function MobileMenu({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    dialog.showModal();
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = "";
+      dialog.close();
+    };
+  }, []);
+
+  // Kéo rộng sang cỡ máy tính thì đóng hẳn, không để hộp thoại ẩn khoá cả trang
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const onChange = () => wide.matches && onClose();
+    wide.addEventListener("change", onChange);
+    return () => wide.removeEventListener("change", onChange);
+  }, [onClose]);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-label="Menu"
+      className="m-0 h-dvh max-h-none w-72 max-w-[85%] border-0 bg-[#0a1324] p-0 shadow-xl backdrop:bg-slate-900/40 lg:hidden"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      // Bấm ra ngoài (vào lớp nền) thì đóng
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="flex h-full flex-col">{children}</div>
+    </dialog>
+  );
+}
+
 // Khung của khu quản trị: kiểm tra đăng nhập, menu dọc bên trái (điện thoại: menu trượt), thanh trên cùng
 export default function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -139,14 +180,20 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const session = useSession();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [pending, setPending] = useState(0);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordChanged, setPasswordChanged] = useState(false);
+  // Tự bấm đăng xuất thì không nhớ trang đang xem cho người đăng nhập sau
+  const loggingOut = useRef(false);
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const theme = useAdminTheme();
   const isLogin = pathname === "/admin/login";
   // Trang in hợp đồng: không có menu, chỉ còn nội dung khổ A4
   const isPrint = pathname.endsWith("/in");
 
   useEffect(() => {
-    if (session === null && !isLogin) router.replace("/admin/login");
-  }, [session, isLogin, router]);
+    if (isLogin) loggingOut.current = false;
+    else if (session === null) router.replace(loggingOut.current ? "/admin/login" : loginPath(pathname + window.location.search));
+  }, [session, isLogin, pathname, router]);
 
   // Trang đăng nhập và trang in hợp đồng luôn nền sáng; rời khu quản trị thì trả lại nền của trang khách
   const themed = Boolean(session) && !isLogin && !isPrint;
@@ -169,17 +216,11 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     };
   }, [themed, pathname]);
 
-  // Menu trượt đang mở thì khoá cuộn trang phía sau, bấm Esc để đóng
   useEffect(() => {
-    if (!drawerOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setDrawerOpen(false);
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = "";
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [drawerOpen]);
+    if (!passwordChanged) return;
+    const timer = window.setTimeout(() => setPasswordChanged(false), 6000);
+    return () => window.clearTimeout(timer);
+  }, [passwordChanged]);
 
   if (isLogin) return <main className="flex flex-1">{children}</main>;
   if (!session) return <p className="p-8 text-slate-500">Đang kiểm tra đăng nhập...</p>;
@@ -192,6 +233,8 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const current = groups.flatMap((g) => g.links).find((l) => isActive(l, pathname));
 
   function logout() {
+    loggingOut.current = true;
+    setPasswordChanged(false);
     clearSession();
     router.replace("/admin/login");
   }
@@ -214,6 +257,19 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         </div>
         <button
           type="button"
+          onClick={() => {
+            setDrawerOpen(false);
+            setPasswordChanged(false);
+            setChangingPassword(true);
+          }}
+          title="Đổi mật khẩu"
+          aria-label="Đổi mật khẩu"
+          className="rounded-lg p-2 text-[#c3cfe4] outline-none transition-colors duration-300 hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-amber-400"
+        >
+          <Icon name="lock" />
+        </button>
+        <button
+          type="button"
           onClick={logout}
           title="Đăng xuất"
           aria-label="Đăng xuất"
@@ -227,6 +283,9 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   return (
     <div className="flex min-h-full flex-1">
+      <a href="#noi-dung" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-slate-900 focus:shadow-lg">
+        Bỏ qua tới nội dung
+      </a>
       {/* Máy tính: menu dọc cố định */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col bg-[#0a1324] lg:flex">
         <div className="flex h-16 items-center px-5">
@@ -238,19 +297,16 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
       {/* Điện thoại: menu trượt từ trái */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <button type="button" aria-label="Đóng menu" className="absolute inset-0 bg-slate-900/40" onClick={() => setDrawerOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85%] flex-col bg-[#0a1324] shadow-xl">
-            <div className="flex h-16 items-center justify-between px-5">
-              <Brand onDark />
-              <button type="button" aria-label="Đóng menu" onClick={() => setDrawerOpen(false)} className="flex h-11 w-11 items-center justify-center rounded-lg text-white hover:bg-white/10">
-                <Icon name="close" />
-              </button>
-            </div>
-            {nav}
-            {userBox}
-          </aside>
-        </div>
+        <MobileMenu onClose={closeDrawer}>
+          <div className="flex h-16 shrink-0 items-center justify-between px-5">
+            <Brand onDark />
+            <button type="button" aria-label="Đóng menu" onClick={closeDrawer} className="flex h-11 w-11 items-center justify-center rounded-lg text-white hover:bg-white/10">
+              <Icon name="close" />
+            </button>
+          </div>
+          {nav}
+          {userBox}
+        </MobileMenu>
       )}
 
       <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
@@ -285,8 +341,12 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             </Link>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-[1760px] flex-1 px-4 pb-3 pt-4 sm:px-6">{children}</main>
+        <main id="noi-dung" tabIndex={-1} className="mx-auto w-full max-w-[1760px] flex-1 px-4 pb-3 pt-4 outline-none sm:px-6">
+          {passwordChanged && <Alert tone="success" className="mb-3">Đã đổi mật khẩu.</Alert>}
+          {children}
+        </main>
       </div>
+      <ChangePasswordModal open={changingPassword} onClose={() => setChangingPassword(false)} onDone={() => setPasswordChanged(true)} />
     </div>
   );
 }

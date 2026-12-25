@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChoiceTiles, Modal, MODAL_INPUT, ModalField, ModalForm } from "@/components/ui";
 import { createUser, updateUserRouting, type UserAccount, type UserRoutingInfo } from "@/lib/api";
 import type { Role } from "@/lib/auth";
+import { MIN_PASSWORD_LENGTH } from "@/app/admin/tai-khoan/PasswordModals";
 
 interface NewUser {
   email: string;
@@ -30,7 +31,7 @@ function AddUserForm({ onClose, onCreated }: { onClose: () => void; onCreated: (
   async function save() {
     if (!form.name.trim()) return setError("Họ tên không được để trống.");
     if (!form.email.trim() || !form.email.includes("@")) return setError("Email không hợp lệ.");
-    if (form.password.length < 6) return setError("Mật khẩu phải từ 6 ký tự trở lên.");
+    if (form.password.length < MIN_PASSWORD_LENGTH) return setError(`Mật khẩu phải từ ${MIN_PASSWORD_LENGTH} ký tự trở lên.`);
     setSaving(true);
     setError(null);
     try {
@@ -51,7 +52,7 @@ function AddUserForm({ onClose, onCreated }: { onClose: () => void; onCreated: (
       <ModalField id="u-email" label="Email đăng nhập" required icon="mail">
         <input id="u-email" type="email" autoComplete="off" className={MODAL_INPUT} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="namtran@example.com" />
       </ModalField>
-      <ModalField id="u-password" label="Mật khẩu khởi tạo" required icon="lock" hint="Từ 6 ký tự trở lên.">
+      <ModalField id="u-password" label="Mật khẩu khởi tạo" required icon="lock" hint={`Từ ${MIN_PASSWORD_LENGTH} ký tự trở lên.`}>
         <input id="u-password" type="password" autoComplete="new-password" className={MODAL_INPUT} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
       </ModalField>
       <ChoiceTiles

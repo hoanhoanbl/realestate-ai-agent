@@ -145,7 +145,7 @@ function AddCustomerForm({ onHandedOff }: { onHandedOff: (message: string) => vo
   // Người phụ trách: người nhập nếu đang nhận khách (hoặc là quản lý), không thì để trống bắt buộc chọn
   const ownerOptions = useMemo(() => {
     if (!assignees) return [];
-    const list = assignees.filter((u) => u.acceptingLeads || u.role === "MANAGER");
+    const list = assignees.filter((u) => u.active && (u.acceptingLeads || u.role === "MANAGER"));
     return me ? [...list.filter((u) => u.id === me.id), ...list.filter((u) => u.id !== me.id)] : list;
   }, [assignees, me]);
 

@@ -328,7 +328,7 @@ function LeadsContent() {
                   .map((u) => (
                     <option key={u.id} value={String(u.id)}>
                       {u.name}
-                      {u.role === "MANAGER" ? " (quản lý)" : u.acceptingLeads ? "" : " (tạm ngừng nhận)"}
+                      {!u.active ? " (đã khoá)" : u.role === "MANAGER" ? " (quản lý)" : u.acceptingLeads ? "" : " (tạm ngừng nhận)"}
                     </option>
                   ))}
               </select>

@@ -72,3 +72,20 @@ export function useSession(): Session | null | undefined {
     }
   }, [raw]);
 }
+
+// Chỉ quay lại đường dẫn nội bộ dưới /admin sau khi đăng nhập; giá trị lạ (//evil, \, %2f, ..) về trang tổng quan
+export function safeNextPath(next: string | null): string {
+  if (!next || !next.startsWith("/admin") || /[\\\u0000-\u001f]/.test(next)) return "/admin";
+  const base = "http://noi-bo.invalid";
+  const url = new URL(next, base);
+  const path = url.pathname; // đã gộp các đoạn . và ..
+  const inside = path === "/admin" || path.startsWith("/admin/");
+  if (url.origin !== base || !inside || path.startsWith("/admin/login") || /%2f|%5c/i.test(path)) return "/admin";
+  return path + url.search + url.hash;
+}
+
+// Trang đăng nhập kèm trang đang xem dở
+export function loginPath(current: string): string {
+  const next = safeNextPath(current);
+  return next === "/admin" ? "/admin/login" : `/admin/login?next=${encodeURIComponent(next)}`;
+}

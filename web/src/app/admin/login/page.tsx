@@ -4,13 +4,15 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { login } from "@/lib/api";
 import { Alert, Button, Field, Icon, INPUT } from "@/components/ui";
-import { saveSession, useSession } from "@/lib/auth";
+import { safeNextPath, saveSession, useSession } from "@/lib/auth";
 
 const FEATURES = [
   "AI chấm điểm khách ngay khi họ đặt lịch",
   "Duyệt lịch, đổi giờ và nhắc khách tự động qua email, Telegram",
   "Hợp đồng đặt cọc soạn sẵn, khách ký online",
 ];
+
+const nextPath = () => safeNextPath(new URLSearchParams(window.location.search).get("next"));
 
 export default function LoginPage() {
   const router = useRouter();
@@ -21,19 +23,30 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Đã đăng nhập rồi thì vào thẳng trang tổng quan
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
+
+  // Đã đăng nhập rồi thì vào thẳng trang đang xem dở (mặc định là tổng quan)
   useEffect(() => {
-    if (session) router.replace("/admin");
+    if (session) router.replace(nextPath());
   }, [session, router]);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    const problems = {
+      email: !email.trim() ? "Hãy nhập email." : /^[^\s@]+@[^\s@]+$/.test(email.trim()) ? undefined : "Email không đúng định dạng.",
+      password: password ? undefined : "Hãy nhập mật khẩu.",
+    };
+    setFieldErrors(problems);
+    if (problems.email || problems.password) {
+      document.getElementById(problems.email ? "email" : "password")?.focus();
+      return;
+    }
     setSubmitting(true);
     try {
       const result = await login(email.trim(), password);
       saveSession({ token: result.accessToken, user: result.user });
-      router.replace("/admin");
+      router.replace(nextPath());
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Đăng nhập thất bại.");
     } finally {
@@ -69,7 +82,7 @@ export default function LoginPage() {
       </div>
 
       <div className="flex items-center justify-center px-4 py-12 sm:px-6">
-        <form onSubmit={handleSubmit} className="w-full max-w-sm space-y-5">
+        <form onSubmit={handleSubmit} noValidate className="w-full max-w-sm space-y-5">
           <div>
             <p className="mb-6 flex items-center gap-2 font-bold text-slate-900 lg:hidden">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white">
@@ -89,7 +102,10 @@ export default function LoginPage() {
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="username"
               required
+              aria-invalid={fieldErrors.email || error ? true : undefined}
+              aria-describedby={fieldErrors.email ? "email-error" : error ? "login-error" : undefined}
             />
+            {fieldErrors.email && <p id="email-error" className="mt-1 text-xs font-medium text-red-700">{fieldErrors.email}</p>}
           </Field>
           <Field id="password" label="Mật khẩu">
             <div className="relative">
@@ -101,6 +117,8 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="current-password"
                 required
+                aria-invalid={fieldErrors.password || error ? true : undefined}
+                aria-describedby={fieldErrors.password ? "password-error" : error ? "login-error" : undefined}
               />
               <button
                 type="button"
@@ -112,8 +130,13 @@ export default function LoginPage() {
                 <Icon name={showPassword ? "eyeOff" : "eye"} className="h-5 w-5" />
               </button>
             </div>
+            {fieldErrors.password && <p id="password-error" className="mt-1 text-xs font-medium text-red-700">{fieldErrors.password}</p>}
           </Field>
-          {error && <Alert>{error}</Alert>}
+          {error && (
+            <div id="login-error">
+              <Alert>{error}</Alert>
+            </div>
+          )}
           <Button type="submit" size="lg" disabled={submitting} className="w-full">
             {submitting ? "Đang đăng nhập..." : "Đăng nhập"}
           </Button>

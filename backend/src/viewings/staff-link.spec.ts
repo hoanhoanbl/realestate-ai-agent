@@ -26,6 +26,12 @@ describe('Staff action link', () => {
     for (const junk of ['', 'a', 'a.b.c', '....', 'x'.repeat(400)]) expect(verifyStaffLink(junk, secret)).toBeNull();
   });
 
+  it('mang theo người phụ trách; link cũ không có trường này vẫn đọc được', () => {
+    expect(verifyStaffLink(signStaffLink({ viewingId: 12, action: 'approve', assigneeId: 5 }, secret), secret)).toEqual({ viewingId: 12, action: 'approve', assigneeId: 5 });
+    expect(verifyStaffLink(signStaffLink({ viewingId: 12, action: 'approve', assigneeId: 0 }, secret), secret)?.assigneeId).toBe(0);
+    expect(verifyStaffLink(signStaffLink({ viewingId: 12, action: 'approve' }, secret), secret)).toEqual({ viewingId: 12, action: 'approve' });
+  });
+
   it('link trỏ tới trang /duyet của web', () => {
     expect(staffLinkUrl('abc.def', 'https://nha.example/')).toBe('https://nha.example/duyet/abc.def');
   });
@@ -37,6 +43,8 @@ describe('Staff action link refusal', () => {
     action: 'approve' as const,
     leadStatus: 'NEW',
     automationStatus: 'COMPLETED',
+    requestedAt: new Date('2026-11-12T02:55:00Z'),
+    propertyStatus: 'AVAILABLE',
     viewingStatus: 'NEW',
     viewingTime: new Date('2026-11-14T03:00:00Z'),
     isOpenViewing: true,
@@ -57,8 +65,19 @@ describe('Staff action link refusal', () => {
     [{ viewingTime: new Date('2026-11-12T03:00:00Z') }, /tới giờ hẹn/],
     [{ viewingTime: null }, /tới giờ hẹn/],
     [{ automationStatus: 'PENDING' }, /AI chưa chấm/],
+    [{ propertyStatus: 'SOLD' }, /đã bán/],
+    [{ propertyStatus: 'HIDDEN' }, /ngừng bán/],
   ])('từ chối %j', (change, message) => {
     expect(staffLinkRefusal({ ...ok, ...change })).toMatch(message);
+  });
+
+  it('AI kẹt quá 10 phút, hoặc dữ liệu cũ không có mốc, thì duyệt được', () => {
+    expect(staffLinkRefusal({ ...ok, automationStatus: 'PENDING', requestedAt: new Date('2026-11-12T02:50:00Z') })).toBeNull();
+    expect(staffLinkRefusal({ ...ok, automationStatus: 'PENDING', requestedAt: null })).toBeNull();
+  });
+
+  it('căn đang giữ cọc: khách đã có lịch vẫn được duyệt, là khách dự phòng', () => {
+    expect(staffLinkRefusal({ ...ok, propertyStatus: 'RESERVED' })).toBeNull();
   });
 
   it('chấm điểm chưa xong không chặn yêu cầu đổi giờ', () => {

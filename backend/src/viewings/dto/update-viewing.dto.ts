@@ -1,6 +1,16 @@
-import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, MaxLength, Min, ValidateIf } from 'class-validator';
 
 export class UpdateViewingDto {
+  @IsISO8601()
+  viewingTime: string;
+}
+
+// Nhân viên đặt lịch xem hộ khách. Không kèm múi giờ thì hiểu là giờ Việt Nam
+export class BookForLeadDto {
+  @IsInt()
+  @Min(1)
+  propertyId: number;
+
   @IsISO8601()
   viewingTime: string;
 }
@@ -55,6 +65,31 @@ export class L1bPrepareDto {
   @IsString()
   @MaxLength(120)
   by?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  executionId?: string;
+
+  // Giờ hẹn mà lần chạy đã đọc để soạn thư; khác giờ hiện tại thì không gửi
+  @IsOptional()
+  @IsISO8601()
+  viewingTime?: string;
+}
+
+export class L1bFailDto {
+  @IsIn(['approved', 'rescheduled', 'reschedule_requested'])
+  event: 'approved' | 'rescheduled' | 'reschedule_requested';
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  error: string;
+
+  // Không có khi luồng chưa thử gửi (khách không có email)
+  @IsOptional()
+  @IsInt()
+  actionId?: number;
 
   @IsOptional()
   @IsString()

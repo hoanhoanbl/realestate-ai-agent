@@ -3,7 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { HttpModule } from '@nestjs/axios';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
-import { ViewingsController } from './viewings.controller';
+import { LeadViewingsController, ViewingsController } from './viewings.controller';
 import { ViewingsService } from './viewings.service';
 import { Viewing } from './entities/viewing.entity';
 import { ViewingRescheduleTask } from './entities/viewing-reschedule-task.entity';
@@ -35,7 +35,7 @@ import { LeadsModule } from '../leads/leads.module';
       }),
     }),
   ],
-  controllers: [ViewingsController],
+  controllers: [ViewingsController, LeadViewingsController],
   providers: [ViewingsService],
 })
 export class ViewingsModule {}

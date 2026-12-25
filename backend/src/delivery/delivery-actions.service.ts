@@ -1,6 +1,6 @@
 import { FeedbackOutboxEvent } from '../feedback/feedback-outbox.entity';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { DeliveryAction, type DeliveryStatus } from './delivery-action.entity';
 import {
   BeginDeliveryActionDto,
@@ -9,6 +9,9 @@ import {
   ResolveDeliveryActionDto,
 } from './delivery-actions.dto';
 import type { AuthUser } from '../auth/auth.types';
+import { Lead } from '../leads/entities/lead.entity';
+import { LeadEvent } from '../leads/entities/lead-event.entity';
+import { buildViewingConfirmationNote } from '../leads/lead.constants';
 
 const STALE_STARTED_MS = 30 * 60_000;
 
@@ -236,14 +239,18 @@ export class DeliveryActionsService {
     });
   }
 
-  listReview() {
-    return this.db
+  async listReview() {
+    const rows = await this.db
       .getRepository(DeliveryAction)
       .createQueryBuilder('d')
       .where("d.status = 'REVIEW' OR (d.status = 'STARTED' AND d.attempted_at <= now() - interval '30 minutes')")
       .orderBy('d.updated_at', 'DESC')
       .limit(200)
       .getMany();
+    const ids = [...new Set(rows.flatMap((r) => r.leadId ?? []))];
+    const leads = ids.length ? await this.db.getRepository(Lead).find({ select: { id: true, name: true }, where: { id: In(ids) } }) : [];
+    const names = new Map(leads.map((l) => [l.id, l.name]));
+    return rows.map((r) => ({ ...r, leadName: (r.leadId && names.get(r.leadId)) || null }));
   }
 
   async resolve(id: number, dto: ResolveDeliveryActionDto, user: AuthUser) {
@@ -268,6 +275,19 @@ export class DeliveryActionsService {
         row.reason = null;
       } else {
         row.status = 'FAILED_BEFORE_SEND';
+      }
+      const viewingTime = row.metadata?.viewingTime;
+      if (row.workflow === 'L1B' && dto.resolution === 'delivered' && row.leadId && typeof viewingTime === 'string') {
+        // Lịch đã chốt trước khi gửi thư, chỉ còn thiếu dấu "đã gửi" để luồng 2 không nhắc thừa. Ghi theo lúc gửi thật.
+        row.status = 'COMPLETED';
+        if (row.actionType !== 'RESCHEDULE_REQUESTED') {
+          await em.getRepository(LeadEvent).save({
+            leadId: row.leadId,
+            type: 'VIEWING_CONFIRMATION_SENT',
+            note: buildViewingConfirmationNote(row.entityId, viewingTime),
+            createdAt: row.attemptedAt,
+          });
+        }
       }
       if (row.workflow === 'L5' && row.entityType === 'FEEDBACK') {
         // L5's completion step only records delivery. The receipt has now been verified.

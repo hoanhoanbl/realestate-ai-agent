@@ -494,6 +494,8 @@ integration(
       await leads.addEvent(lead.id, { type: 'REMINDER_SENT' });
       expect((await leads.findOne(lead.id)).firstResponseAt).toBeNull();
       await db.getRepository(Lead).update(lead.id, { status: 'NEW' });
+      await expect(leads.updateStatus(lead.id, { status: 'CONFIRMED' })).rejects.toThrow('chưa có lịch xem');
+      await db.getRepository(Viewing).save({ leadId: lead.id, propertyId: 1, viewingTime: new Date(Date.now() + 86400000), status: 'NEW' });
       const confirmed = await leads.updateStatus(lead.id, {
         status: 'CONFIRMED',
       });
@@ -883,7 +885,7 @@ integration(
         );
         const viewings = new ViewingsService(
           db.getRepository(Viewing), db.getRepository(Lead), db.getRepository(Property),
-          {} as any, leadsService, { callWebhook: jest.fn().mockResolvedValue(undefined) } as any, service,
+          {} as any, leadsService, { callWebhook: jest.fn().mockResolvedValue(undefined), notifyStaff: jest.fn().mockResolvedValue(true) } as any, service,
         );
         jest.spyOn(viewings as any, 'triggerN8nWebhook').mockResolvedValue(undefined);
         return { viewings, leadsService };

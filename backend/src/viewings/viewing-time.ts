@@ -123,11 +123,18 @@ export function parseViewingTime(raw: string): { text: string; date: Date } {
   return { text, date };
 }
 
-// Được ghi nhận "đã xem" / "không đến" từ 30 phút trước giờ hẹn trở đi
+// "Khách đã đến" ghi được từ 30 phút trước giờ hẹn: khách có thể tới sớm
 export const ATTENDANCE_GRACE_MS = 30 * 60 * 1000;
 
 export function assertViewingStarted(viewingTime: Date | null): void {
   if (viewingTime && Date.now() < viewingTime.getTime() - ATTENDANCE_GRACE_MS) {
     throw new BadRequestException('Chưa đến giờ hẹn, chưa ghi nhận được khách có đến hay không');
+  }
+}
+
+// "Khách không đến" chỉ ghi được từ đúng giờ hẹn: trước đó khách vẫn có thể tới
+export function assertViewingDue(viewingTime: Date | null): void {
+  if (viewingTime && Date.now() < viewingTime.getTime()) {
+    throw new BadRequestException('Chưa tới giờ hẹn nên chưa ghi "khách không đến" được. Khách báo bận thì đổi giờ hoặc huỷ lịch.');
   }
 }

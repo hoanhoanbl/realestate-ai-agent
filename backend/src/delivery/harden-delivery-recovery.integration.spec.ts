@@ -204,12 +204,13 @@ const HOUR = 3_600_000;
   });
 
   // ---- Task 3.2: L1b recovery, compensation, reschedule version, old link click ----
-  it('3.2: L1b backfills CONFIRMED/APPROVED/VIEWING_CONFIRMATION_SENT once without duplicate SMTP, handles reschedule & old viewing click', async () => {
+  it('3.2: approval commits CONFIRMED/APPROVED first, L1b records VIEWING_CONFIRMATION_SENT once without duplicate SMTP, handles reschedule & old viewing click', async () => {
     const lead = await db.getRepository(Lead).save({
       name: 'Khách L1b',
       phone: '0902000001',
       email: 'l1b@example.test',
       status: 'NEW',
+      automationStatus: 'COMPLETED',
       assignedUserId: sale.id,
       assignedAt: new Date(),
     });
@@ -222,6 +223,11 @@ const HOUR = 3_600_000;
       manageToken: 'tok-l1b-1',
     });
 
+    // Lịch chưa duyệt thì không gửi thư chốt; duyệt chốt lịch trước, thư gửi sau
+    expect((await viewings.l1bPrepare(v1.id, { event: 'approved', by: 'Sale 1' })).action).toBe('SKIP');
+    await leads.approve(lead.id, { id: sale.id, email: sale.email, name: sale.name, role: 'SALE' });
+    expect((await db.getRepository(Lead).findOneByOrFail({ id: lead.id })).status).toBe('CONFIRMED');
+
     let smtpCount = 0;
     const prep1 = await viewings.l1bPrepare(v1.id, { event: 'approved', by: 'Sale 1', executionId: 'run-1' });
     expect(prep1.action).toBe('SEND');
@@ -229,7 +235,7 @@ const HOUR = 3_600_000;
 
     // Simulate crash right after SMTP accepted (only markDelivered succeeded, DB updates did not run yet!)
     await delivery.markDelivered(prep1.actionId!, { receipt: '<l1b-1@smtp.test>' });
-    expect((await db.getRepository(Lead).findOneByOrFail({ id: lead.id })).status).toBe('NEW');
+    expect(await db.getRepository(LeadEvent).countBy({ leadId: lead.id, type: 'VIEWING_CONFIRMATION_SENT' })).toBe(0);
 
     // Recovery run -> MUST return FINALIZE_ONLY (NO second SMTP send!)
     const prepRetry = await viewings.l1bPrepare(v1.id, { event: 'approved', by: 'Sale 1', executionId: 'run-2' });
@@ -246,7 +252,7 @@ const HOUR = 3_600_000;
     expect(finalized).toMatchObject({
       ok: true,
       status: 'COMPLETED',
-      backfilled: { confirmed: true, approvedEvent: true, confirmationSentEvent: true },
+      confirmationSentEvent: true,
     });
 
     // Running L1b again for same version -> SKIP!

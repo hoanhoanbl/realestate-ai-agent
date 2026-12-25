@@ -11,6 +11,7 @@ import { FeedbackWork, FeedbackWorkAlert, FeedbackWorkHistory } from './feedback
 import { Feedback } from './entities/feedback.entity';
 import { Lead } from '../leads/entities/lead.entity';
 import { LeadEvent } from '../leads/entities/lead-event.entity';
+import { UsersService } from '../users/users.service';
 import { User } from '../users/entities/user.entity';
 import { Property } from '../properties/entities/property.entity';
 import { Viewing } from '../viewings/entities/viewing.entity';
@@ -194,7 +195,7 @@ integration('L5: feedback work with real PostgreSQL transactions and HTTP guards
   it('HTTP validates input and enforces JWT ownership / webhook secret; review never returns tokens',async()=>{
     const oldSecret=process.env.WEBHOOK_SECRET;process.env.WEBHOOK_SECRET='l5-integration-secret';
     const jwt=new JwtService({secret:'l5-test-only'});
-    @Module({controllers:[FeedbackWorkController,FeedbackController],providers:[{provide:FeedbackWorkService,useValue:work},{provide:FeedbackService,useValue:feedback},{provide:JwtService,useValue:jwt}]}) class TestModule {}
+    @Module({controllers:[FeedbackWorkController,FeedbackController],providers:[{provide:FeedbackWorkService,useValue:work},{provide:FeedbackService,useValue:feedback},{provide:JwtService,useValue:jwt},{provide:UsersService,useValue:new UsersService(db.getRepository(User))}]}) class TestModule {}
     const app=await NestFactory.create(TestModule,{logger:false});app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.init();
     try {
       const w=await createWork();const http=request(app.getHttpServer());const token=(u:AuthUser)=>jwt.sign({...u,sub:u.id});

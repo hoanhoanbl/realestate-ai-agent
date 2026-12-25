@@ -17,6 +17,7 @@ const classes = [
 ];
 const entities = Object.fromEntries(classes.map(([p,k]) => [k,load(p,k)]));
 const { FeedbackWork, FeedbackWorkHistory, FeedbackWorkAlert, Feedback, Lead, User, Property, Viewing } = entities;
+const UsersService = load('users/users.service','UsersService');
 const FeedbackWorkService = load('feedback/feedback-work.service','FeedbackWorkService');
 const FeedbackWorkController = load('feedback/feedback-work.controller','FeedbackWorkController');
 const root = path.resolve(__dirname,'..'), schema = 'l5_runtime_test';
@@ -68,7 +69,7 @@ async function cleanup() {
     for(const [method,decorator] of [['login',Post('auth/login')],['properties',Get('properties')],['stopPreview',Post('test-stop-preview')],['notification',Post('test-notifications')]])decorator(TestController.prototype,method,Object.getOwnPropertyDescriptor(TestController.prototype,method));
     Req()(TestController.prototype,'notification',0);
     class TestModule {}
-    Module({imports:[JwtModule.register({secret:'l5-preview-only'})],controllers:[FeedbackWorkController,TestController],providers:[{provide:FeedbackWorkService,useValue:service}]})(TestModule);
+    Module({imports:[JwtModule.register({secret:'l5-preview-only'})],controllers:[FeedbackWorkController,TestController],providers:[{provide:FeedbackWorkService,useValue:service},{provide:UsersService,useValue:new UsersService(db.getRepository(User))}]})(TestModule);
     app=await NestFactory.create(TestModule,{logger:false});app.setGlobalPrefix('api');app.enableCors();app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.listen(18095,'0.0.0.0');
     if(process.argv.includes('--preview-only')) {
       console.log('Preview API http://localhost:18095/api; demo manager@example.invalid / demo. POST /api/test-stop-preview to clean up.');

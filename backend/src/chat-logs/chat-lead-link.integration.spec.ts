@@ -9,6 +9,7 @@ import { ChatLogsController } from './chat-logs.controller';
 import { ChatLogsService } from './chat-logs.service';
 import { Lead } from '../leads/entities/lead.entity';
 import { LeadEvent } from '../leads/entities/lead-event.entity';
+import { UsersService } from '../users/users.service';
 import { User } from '../users/entities/user.entity';
 import { Property } from '../properties/entities/property.entity';
 import { Viewing } from '../viewings/entities/viewing.entity';
@@ -78,6 +79,7 @@ integration('FE-36: gắn lịch sử chat Telegram vào lead (PostgreSQL thật
         { provide: ViewingsService, useValue: bookingStub },
         { provide: ChatLogsService, useValue: chatLogs },
         { provide: JwtService, useValue: jwt },
+        { provide: UsersService, useValue: { findForAuth: async (id: number) => ({ id, role: 'MANAGER', name: 'Quản lý', email: 'm@example.test', active: true, tokenVersion: 0 }) } },
       ],
     })
     class HttpTestModule {}

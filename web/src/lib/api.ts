@@ -1,4 +1,4 @@
-import { clearSession, getToken, type SessionUser } from "@/lib/auth";
+import { clearSession, getToken, loginPath, type SessionUser } from "@/lib/auth";
 
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8081/api";
@@ -338,13 +338,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!res.ok) {
-    // Token hết hạn: xoá phiên và đưa về trang đăng nhập
-    if (res.status === 401 && token) {
+    // Token hết hạn: xoá phiên và đưa về trang đăng nhập. Bỏ qua nếu token đã được thay (vừa đổi mật khẩu)
+    if (res.status === 401 && token && getToken() === token) {
+      const current = window.location.pathname + window.location.search;
       clearSession();
       if (!window.location.pathname.startsWith("/admin/login")) {
         // tải lại cả trang để xoá sạch dữ liệu của phiên cũ
-        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        window.location.href = "/admin/login";
+        window.location.href = loginPath(current);
       }
     }
     let message = `Lỗi ${res.status}`;
@@ -763,7 +763,7 @@ export function addLeadNote(id: number, note: string): Promise<LeadEvent> {
   return request(`/leads/${id}/notes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) });
 }
 
-export type AssigneeOption = Pick<UserAccount, "id" | "name" | "role" | "acceptingLeads">;
+export type AssigneeOption = Pick<UserAccount, "id" | "name" | "role" | "acceptingLeads" | "active">;
 export type UserRoutingInfo = Pick<UserAccount, "id" | "name" | "email" | "role" | "acceptingLeads" | "telegramChatId">;
 export function getMyRouting(): Promise<UserRoutingInfo> {
   return request("/users/me/routing");
@@ -1148,6 +1148,8 @@ export interface UserAccount {
   role: "MANAGER" | "SALE";
   telegramChatId: string | null;
   acceptingLeads: boolean;
+  // false = quản lý đã khoá tài khoản
+  active: boolean;
   lastAssignedAt: string | null;
   createdAt: string;
 }
@@ -1167,6 +1169,18 @@ export function createUser(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
+}
+
+export function setUserActive(id: number, active: boolean): Promise<{ id: number; active: boolean; acceptingLeads: boolean; openLeads: number }> {
+  return request(`/users/${id}/active`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active }) });
+}
+
+export function resetUserPassword(id: number, password: string): Promise<{ id: number }> {
+  return request(`/users/${id}/password`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+}
+
+export function changeMyPassword(currentPassword: string, newPassword: string): Promise<{ accessToken: string; user: SessionUser }> {
+  return request("/users/me/password", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ currentPassword, newPassword }) });
 }
 
 // Nhãn nguồn khách cho hiển thị

@@ -1,6 +1,7 @@
 import { Module, ValidationPipe, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
+import { UsersService } from '../users/users.service';
 import { DataSource } from 'typeorm';
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
@@ -57,6 +58,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
         imports: [JwtModule.register({ secret: 'l4-disposable-jwt' })],
         controllers: [ReportsController],
         providers: [
+          { provide: UsersService, useValue: { findForAuth: async () => null } },
           { provide: ReportsService, useValue: {} },
           {
             provide: ReportBreakdownsService,

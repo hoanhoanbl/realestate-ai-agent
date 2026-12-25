@@ -269,7 +269,7 @@ function ReassignForm({ lead, ...rest }: FormProps) {
   useEffect(() => {
     let active = true;
     getAssignees()
-      .then((data) => { if (active) setOptions(data); })
+      .then((data) => { if (active) setOptions(data.filter((u) => u.active)); })
       .catch((e: unknown) => { if (active) setLoadError(e instanceof Error ? e.message : "Không tải được danh sách nhân viên"); });
     return () => { active = false; };
   }, []);

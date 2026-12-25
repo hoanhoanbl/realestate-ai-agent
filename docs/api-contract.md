@@ -271,6 +271,10 @@ Log đã thuộc lead khác giữ nguyên. Lỗi khi gắn chỉ ghi log ở bac
 | POST | `/api/auth/login` | Công khai | `{email, password}`; trả `200` với `{accessToken, user}` |
 | GET | `/api/auth/me` | JWT | Thông tin người đang đăng nhập |
 
+- Đăng nhập sai email hay sai mật khẩu đều trả `401` "Email hoặc mật khẩu không đúng". Tài khoản bị khoá mà nhập đúng mật khẩu trả `401` "Tài khoản đã bị khoá, liên hệ quản lý".
+- Mỗi IP + email thử tối đa `LOGIN_RATE_LIMIT` lần (mặc định 10) trong `LOGIN_RATE_TTL_MS` (mặc định 10 phút), tính cả lần đúng; quá thì `429`.
+- Token sống 8 giờ, mang `ver = users.token_version`. Mỗi lần gọi API, backend đọc lại tài khoản: bị khoá, bị xoá hoặc `ver` cũ thì `401`; vai trò và tên lấy theo DB. Token cấp trước v0.5.0 không có `ver`, tính là 0.
+
 ### 3.5. Khách, người phụ trách và nhân viên
 
 Quy tắc nghiệp vụ: [nghiep-vu/00-tiep-nhan.md](nghiep-vu/00-tiep-nhan.md). Chi tiết FE-33: [fe-33-nen-tiep-nhan.md](fe-33-nen-tiep-nhan.md).
@@ -287,10 +291,15 @@ Quy tắc nghiệp vụ: [nghiep-vu/00-tiep-nhan.md](nghiep-vu/00-tiep-nhan.md).
 | POST | `/api/leads/{id}/approve` | JWT | Duyệt lịch từ web admin (gọi luồng 1b) |
 | PUT | `/api/leads/{id}/admin-status` | JWT | Đổi trạng thái từ web admin; cùng quy tắc mục 2.3 |
 | GET | `/api/users` | Quản lý | Danh sách tài khoản |
-| POST | `/api/users` | Quản lý | `{email, name, password, role: MANAGER \| SALE}` tạo tài khoản |
-| GET | `/api/users/assignees` | JWT | `[{id, name, role, acceptingLeads}]` danh sách người nhận khách |
+| POST | `/api/users` | Quản lý | `{email, name, password, role: MANAGER \| SALE}` tạo tài khoản; mật khẩu theo quy tắc bên dưới |
+| PUT | `/api/users/{id}/active` | Quản lý | `{active}` khoá hoặc mở khoá; trả `{id, active, acceptingLeads, openLeads}` (`openLeads`: khách còn mở, chưa `SIGNED`/`LOST`). Không tự khoá mình, không khoá quản lý cuối cùng (`400`) |
+| PUT | `/api/users/{id}/password` | Quản lý | `{password}` đặt lại mật khẩu cho người khác; trả `{id}`; token cũ của người đó hết hiệu lực |
+| PUT | `/api/users/me/password` | JWT | `{currentPassword, newPassword}`; trả `{accessToken, user}` mới, token cũ hết hiệu lực; sai mật khẩu hiện tại trả `400` |
+| GET | `/api/users/assignees` | JWT | `[{id, name, role, acceptingLeads, active}]` mọi tài khoản, để hiện tên; bộ chọn người phụ trách chỉ đưa người `active` |
 | GET | `/api/users/me/routing` | JWT | Cấu hình nhận khách của chính mình (FE-39) |
 | PUT | `/api/users/{id}/routing` | JWT | `{acceptingLeads?, telegramChatId?}`; chỉ sửa được của mình, quản lý sửa được của người khác (FE-39) |
+
+Mật khẩu mới (tạo, đặt lại, đổi, tài khoản mẫu): từ 10 ký tự, tối đa 72 byte, khác mật khẩu hiện tại, không phải giá trị mẫu đã lộ; sai trả `400`. Tài khoản đã có không bị ép đổi. `GET /api/users/{id}/notify-target` của tài khoản bị khoá trả `email` và `telegramChatId` là `null` để luồng thông báo chuyển cho quản lý.
 
 **Ghi nhận liên hệ FE-44 (local, chưa merge):** hai route mới trả `201`; thiếu JWT `401`, sale khác người phụ trách `403`, lead không tồn tại `404`, kết quả không hợp lệ hoặc lead `LOST`/`SIGNED` trả `400`. Actor và thời điểm lấy ở server, không nhận từ body. Cả hai ghi `firstResponseAt` khi đang trống. Khoá dòng lead và lưu mốc/event trong cùng transaction. Điểm danh `ATTENDED` tự ghi mốc liên hệ nếu chưa có, cùng transaction đổi trạng thái buổi xem; `NO_SHOW` không đánh dấu đã liên hệ. `admin-status` dùng trường `reason`, cũng chỉ chấp nhận sáu lý do thủ công như `lostReason` của `PUT status`; lịch đang mở được huỷ trong cùng transaction khi đóng lead, và giữ chặn `DEPOSIT -> LOST`.
 

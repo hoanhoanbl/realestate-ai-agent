@@ -12,6 +12,7 @@ const load=(file,key)=>require('../backend/dist/'+file)[key];
 const WeeklyReport=load('reports/entities/weekly-report.entity','WeeklyReport');
 const ReportsService=load('reports/reports.service','ReportsService');
 const ReportsController=load('reports/reports.controller','ReportsController');
+const UsersService=load('users/users.service','UsersService');
 const Breakdowns=load('reports/report-breakdowns.service','ReportBreakdownsService');
 const schema='l4_runtime_test';
 const db=new DataSource({type:'postgres',url:'postgresql://postgres@127.0.0.1:55433/fe33_test',schema,entities:[WeeklyReport],extra:{options:'-c search_path='+schema}});
@@ -41,7 +42,7 @@ async function docker(args){return new Promise((resolve,reject)=>{const p=spawn(
   class LoginController { login(){return {accessToken:jwt.sign({sub:user.id,...user}),user};} }
   Controller('auth')(LoginController);Post('login')(LoginController.prototype,'login',Object.getOwnPropertyDescriptor(LoginController.prototype,'login'));
   class TestModule{}
-  Module({imports:[JwtModule.register({secret:'l4-local-jwt-secret'})],controllers:[ReportsController,LoginController],providers:[{provide:ReportsService,useValue:new ReportsService(db.getRepository(WeeklyReport),{callWebhook:async()=>({})})},{provide:Breakdowns,useValue:new Breakdowns(db)}]})(TestModule);
+  Module({imports:[JwtModule.register({secret:'l4-local-jwt-secret'})],controllers:[ReportsController,LoginController],providers:[{provide:UsersService,useValue:{findForAuth:async()=>({...user,active:true,tokenVersion:0})}},{provide:ReportsService,useValue:new ReportsService(db.getRepository(WeeklyReport),{callWebhook:async()=>({})})},{provide:Breakdowns,useValue:new Breakdowns(db)}]})(TestModule);
   app=await NestFactory.create(TestModule,{logger:false});app.setGlobalPrefix('api');app.enableCors();app.useGlobalPipes(new ValidationPipe({transform:true,whitelist:true}));await app.listen(18092,'0.0.0.0');
   const root=path.resolve(__dirname,'..');fs.mkdirSync(path.join(root,'tmp'),{recursive:true});folder=fs.mkdtempSync(path.join(root,'tmp','l4-engine-'));
   const w=JSON.parse(fs.readFileSync(path.join(root,'n8n-workflows/luong-4-bao-cao.json'),'utf8'));w.id='l4DisposableTest';w.active=false;

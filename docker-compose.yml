@@ -66,6 +66,8 @@ services:
       SEED_USER_PASSWORD: ${SEED_USER_PASSWORD}
       BOOKING_RATE_LIMIT: ${BOOKING_RATE_LIMIT:-5}
       BOOKING_RATE_TTL_MS: ${BOOKING_RATE_TTL_MS:-600000}
+      LOGIN_RATE_LIMIT: ${LOGIN_RATE_LIMIT:-10}
+      LOGIN_RATE_TTL_MS: ${LOGIN_RATE_TTL_MS:-600000}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       # FE-48: thu muc luu ban hop dong da ky (PDF + ma bam). Nam tren volume contract_files, nho sao luu
       CONTRACT_ARCHIVE_DIR: /app/storage/contracts

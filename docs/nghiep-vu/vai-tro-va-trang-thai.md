@@ -116,7 +116,11 @@ Mỗi khách có một sale phụ trách: hệ thống chia lần lượt cho c�
 | Xem báo cáo tuần, bấm tạo báo cáo ngay | | | ✅ | Lập báo cáo mỗi thứ Hai |
 | Xem trang Đội sale, lọc danh sách khách theo người phụ trách | | | ✅ | Sale không thấy mục này và ô lọc |
 | Tạo tài khoản nhân viên | | | ✅ | |
+| Khoá, mở khoá, đặt lại mật khẩu tài khoản | | | ✅ | |
+| Đổi mật khẩu của chính mình | | ✅ | ✅ | |
 | Xem danh sách khách, lịch xem, hợp đồng, số liệu tổng quan | | ✅ | ✅ | |
+
+**Khoá tài khoản:** người bị khoá bị đăng xuất ngay, không đăng nhập lại được, không được chia hay chuyển khách, không nhận thông báo (chuyển cho quản lý). Khách đang phụ trách vẫn đứng tên họ cho tới khi quản lý chuyển; web nhắc số khách còn mở. Không tự khoá mình và luôn còn ít nhất một quản lý hoạt động. Mở khoá xong, sale phải bật lại công tắc "Nhận khách".
 
 ### 4.1. Khách nhận thông tin qua đâu
 

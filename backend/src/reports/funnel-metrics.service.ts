@@ -26,7 +26,7 @@ export class FunnelMetricsService {
       const events = await em.query<FunnelMetricsInput['events']>(
         `SELECT lead_id AS "leadId", type, note, created_at AS "createdAt"
            FROM lead_events
-          WHERE type IN ('APPROVED', 'STATUS_CHANGED')
+          WHERE type = 'APPROVED'
             AND created_at >= $1 AND created_at <= $2`,
         [from, windowEnd],
       );

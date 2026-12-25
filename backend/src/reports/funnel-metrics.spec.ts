@@ -142,4 +142,24 @@ describe('L4 funnel metrics (harden-core-n8n-workflows 6.1 & 6.2)', () => {
     expect(res.cohort.signed).toEqual({ count: 2, rate: 100 });
     expect(res.cohort.depositConfirmed).toEqual({ count: 1, rate: 50 });
   });
+
+  it('counts viewed customers by attended viewings only, and signings by signed_at even after a later cancellation', () => {
+    const t = new Date(from.getTime() + 2 * HOUR);
+    const res = buildFunnelMetrics(
+      {
+        leads: [{ id: 1, createdAt: t }],
+        // Khách đã xem một lần, buổi sau bị huỷ: lead về VIEWED nhưng tuần này không có buổi nào có đến
+        events: [{ leadId: 1, type: 'STATUS_CHANGED', note: 'CONFIRMED -> VIEWED: Khách tự huỷ lịch', createdAt: t }],
+        viewings: [{ id: 1, leadId: 1, status: 'CANCELLED', viewingTime: t }],
+        contracts: [{ id: 1, leadId: 1, status: 'CANCELLED', depositAmount: 100, createdAt: t, signedAt: t, depositReceivedAt: null }],
+      },
+      from,
+      to,
+      matureAsOf,
+    );
+    expect(res.activity.viewedLeads).toBe(0);
+    expect(res.cohort.viewed.count).toBe(0);
+    expect(res.activity.contractsSigned).toBe(1);
+    expect(res.activity.signedDepositAmount).toBe(100);
+  });
 });

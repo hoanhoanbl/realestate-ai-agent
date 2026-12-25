@@ -22,7 +22,11 @@ const run = (name, json, start = {}) => new Function('$', '$json', node(name).pa
   n => ({ first: () => ({ json: { managerEmail: 'manager@example.invalid' } }), item: { json: start } }), json);
 const staff = run('Chuẩn bị người nhận', { kind: 'REMIND', assigneeId: 12 });
 assert.equal(staff.json.assigneeId, 12); assert(!staff.json.emailTo);
-assert.equal(run('Chuẩn bị người nhận', { kind: 'ESCALATE' }).json.emailTo, 'manager@example.invalid');
+// Quản lý và việc chưa có sale: assigneeId 0 = email quản lý, không bao giờ vào nhóm Telegram chung
+for (const input of [{ kind: 'ESCALATE' }, { kind: 'NEW', assigneeId: null }]) {
+  const manager = run('Chuẩn bị người nhận', input).json;
+  assert.equal(manager.assigneeId, 0); assert(!('emailTo' in manager));
+}
 assert.throws(() => run('Kiểm tra giao thông báo', {}, { kind: 'REMIND' }));
 assert.throws(() => run('Kiểm tra giao thông báo', { telegramSent: true }, { kind: 'ESCALATE' }));
 for (const channel of ['emailSent','telegramSent']) assert(run('Kiểm tra giao thông báo', { [channel]: true }, { kind: 'REMIND' }));

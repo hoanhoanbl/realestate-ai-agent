@@ -20,7 +20,7 @@ fetch.parameters = {
   options:{timeout:30000},
 };
 fetch.credentials = structuredClone(save.credentials);
-fetch.position = [previous.position[0] + 240, previous.position[1] - 220];
+fetch.position = [previous.position[0] - 380, previous.position[1] - 220];
 const edge = target => ({ main:[[{node:target,type:'main',index:0}]] });
 w.connections[previous.name] = edge(name);
 w.connections[name] = edge(node('Phễu và hợp đồng chuẩn') ? 'Phễu và hợp đồng chuẩn' : 'Tính phễu và cảnh báo');

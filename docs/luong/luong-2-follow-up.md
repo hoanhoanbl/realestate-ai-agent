@@ -12,8 +12,8 @@ L2 quét các việc đến hạn của khách, sale và quản lý. Lịch mớ
 
 | Loại việc | Mốc xử lý | Người nhận |
 |---|---|---|
-| `REMINDER` | Trong 24 giờ tới, đã chốt, chưa nhắc, không có yêu cầu đổi giờ mở và căn chưa bán. FE-54 bỏ nhắc nếu thư xác nhận đúng buổi và giờ đã gửi khi còn dưới 24 giờ | Khách |
-| `FEEDBACK` | Khách đã đến và quá 2 giờ từ giờ hẹn, chưa hỏi, chưa có phản hồi | Khách |
+| `REMINDER` | Trong 24 giờ tới, đã chốt hơn 15 phút, có email, chưa nhắc, không có yêu cầu đổi giờ mở và căn chưa bán. FE-54 bỏ nhắc nếu thư xác nhận đúng buổi và giờ đã gửi khi còn dưới 24 giờ. Thư xác nhận gửi lỗi thì vẫn nhắc. Vừa chốt dưới 15 phút thì đợi lượt sau, để khách không nhận hai thư liền nhau | Khách |
+| `FEEDBACK` | Buổi **đã đến gần nhất** quá 2 giờ từ giờ hẹn, có email, chưa hỏi, chưa có phản hồi. Buổi đặt sau rồi huỷ không chặn | Khách |
 | `REBOOK_INVITE` | Điểm danh vắng, không đổi giờ ngay, còn trong 2 giờ từ lúc điểm danh | Khách |
 | `STAFF_NUDGE` | Quá hạn phản hồi đầu tiên của phiên giao | Quản lý |
 | `ATTENDANCE_CHECK` | Hơn 2 giờ sau giờ hẹn đã chốt mà chưa điểm danh | Sale phụ trách |
@@ -24,7 +24,7 @@ L2 quét các việc đến hạn của khách, sale và quản lý. Lịch mớ
 
 1. `Cấu hình` tách hai nhánh. Một nhánh gọi [L5b](luong-5-theo-doi-sau-phan-hoi.md) ngay cả khi không có việc L2. Nhánh còn lại chạy [SQL chỉ đọc](../../backend/sql/preview-follow-up.sql), chọn mọi thư mời còn đủ điều kiện và tối đa 50 tác vụ khác. `NO_TASKS` là lượt quét trống hợp lệ.
 2. `Loop Over Items` xử lý từng dòng. `Giữ tác vụ` gọi backend dưới khóa lead. Nếu đã hoàn tất hoặc không thể nhận, đi `Gom bỏ qua`. Nếu `resume=true` thì chỉ hoàn tất dữ liệu.
-3. Khi cần gửi, đọc thông tin căn. `Mời hẹn lại?` đưa FE-46 tới `Thư mời hẹn lại`, dùng mẫu cố định và đường dẫn `PUBLIC_WEB_URL/nha/{propertyId}`. Hai loại REMINDER và FEEDBACK qua Gemini với nội dung dự phòng. Các việc nội bộ đi [Thông báo nhân viên](thong-bao-nhan-vien.md).
+3. Khi cần gửi, đọc thông tin căn. `Mời hẹn lại?` đưa FE-46 tới `Thư mời hẹn lại`, dùng mẫu cố định và đường dẫn `PUBLIC_WEB_URL/nha/{propertyId}`. Hai loại REMINDER và FEEDBACK qua Gemini với nội dung dự phòng. Các việc nội bộ đi [Thông báo nhân viên](thong-bao-nhan-vien.md) và luôn kèm `assigneeId`: nhắc điểm danh gửi sale phụ trách, việc báo quản lý dùng `0` (email quản lý). Tin có dữ liệu khách không vào nhóm Telegram chung.
 4. `Bắt đầu gửi` kiểm lại điều kiện ngay trước tác động bên ngoài. FE-46 lấy địa chỉ email mới nhất từ phản hồi thành công của bước này. Nếu có `skipped=true` thì kết thúc qua nhánh bỏ qua, không ghi lỗi SMTP.
 5. Gửi thành công mới gọi `action-done` rồi `complete`. Ghi sự kiện lịch sử theo loại việc. Node `Tổng hợp` đếm riêng `rebook`. Số tác vụ hoàn tất có thể gồm lượt chỉ bù dữ liệu.
 

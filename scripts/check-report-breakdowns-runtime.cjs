@@ -14,6 +14,7 @@ const ReportsService=load('reports/reports.service','ReportsService');
 const ReportsController=load('reports/reports.controller','ReportsController');
 const UsersService=load('users/users.service','UsersService');
 const Breakdowns=load('reports/report-breakdowns.service','ReportBreakdownsService');
+const FunnelMetrics=load('reports/funnel-metrics.service','FunnelMetricsService');
 const schema='l4_runtime_test';
 const db=new DataSource({type:'postgres',url:'postgresql://postgres@127.0.0.1:55433/fe33_test',schema,entities:[WeeklyReport],extra:{options:'-c search_path='+schema}});
 let app,folder;let schemaCreated=false;
@@ -30,7 +31,7 @@ async function docker(args){return new Promise((resolve,reject)=>{const p=spawn(
     CREATE TABLE lead_events(id int,lead_id int,type text,note text,created_at timestamptz);
     CREATE TABLE viewings(id int,lead_id int,property_id int,viewing_time timestamptz,status text);
     CREATE TABLE feedbacks(id int,lead_id int,token text,submitted_at timestamptz,rating int,interest text,comment text);
-    CREATE TABLE contracts(id int,lead_id int,property_id int,status text,deposit_amount bigint,created_at timestamptz,signed_at timestamptz);
+    CREATE TABLE contracts(id int,lead_id int,property_id int,status text,deposit_amount bigint,created_at timestamptz,signed_at timestamptz,deposit_received_at timestamptz,cancelled_at timestamptz,settlement text,refund_amount bigint);
     INSERT INTO users VALUES(1,'Quản lý demo','MANAGER'),(2,'Sale Minh','SALE'),(3,'Sale An','SALE');
     INSERT INTO properties VALUES(10,'Nhà Sơn Trà','AVAILABLE'),(20,'Căn hộ Hải Châu','SOLD'),(30,'Nhà chưa có lượt xem','AVAILABLE');
     INSERT INTO leads VALUES(100,'Khách demo','SIGNED','HOT',now()-interval '6 days','COMPLETED','hotline',3,now()-interval '3 days',now()-interval '3 days'+interval '2 hours',now()-interval '3 days'+interval '1 hour');
@@ -42,7 +43,7 @@ async function docker(args){return new Promise((resolve,reject)=>{const p=spawn(
   class LoginController { login(){return {accessToken:jwt.sign({sub:user.id,...user}),user};} }
   Controller('auth')(LoginController);Post('login')(LoginController.prototype,'login',Object.getOwnPropertyDescriptor(LoginController.prototype,'login'));
   class TestModule{}
-  Module({imports:[JwtModule.register({secret:'l4-local-jwt-secret'})],controllers:[ReportsController,LoginController],providers:[{provide:UsersService,useValue:{findForAuth:async()=>({...user,active:true,tokenVersion:0})}},{provide:ReportsService,useValue:new ReportsService(db.getRepository(WeeklyReport),{callWebhook:async()=>({})})},{provide:Breakdowns,useValue:new Breakdowns(db)}]})(TestModule);
+  Module({imports:[JwtModule.register({secret:'l4-local-jwt-secret'})],controllers:[ReportsController,LoginController],providers:[{provide:UsersService,useValue:{findForAuth:async()=>({...user,active:true,tokenVersion:0})}},{provide:ReportsService,useValue:new ReportsService(db.getRepository(WeeklyReport),{callWebhook:async()=>({})})},{provide:Breakdowns,useValue:new Breakdowns(db)},{provide:FunnelMetrics,useValue:new FunnelMetrics(db)}]})(TestModule);
   app=await NestFactory.create(TestModule,{logger:false});app.setGlobalPrefix('api');app.enableCors();app.useGlobalPipes(new ValidationPipe({transform:true,whitelist:true}));await app.listen(18092,'0.0.0.0');
   const root=path.resolve(__dirname,'..');fs.mkdirSync(path.join(root,'tmp'),{recursive:true});folder=fs.mkdtempSync(path.join(root,'tmp','l4-engine-'));
   const w=JSON.parse(fs.readFileSync(path.join(root,'n8n-workflows/luong-4-bao-cao.json'),'utf8'));w.id='l4DisposableTest';w.active=false;

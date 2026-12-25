@@ -1,4 +1,5 @@
 import { IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
+import { MANUAL_LOST_REASONS } from '../leads/lead.constants';
 
 export const WORK_OUTCOMES = ['CONTACTED', 'NEXT_VIEWING', 'NEEDS_TIME', 'UNREACHABLE', 'NOT_BUYING'] as const;
 export class RecordFeedbackWorkDto {
@@ -9,6 +10,8 @@ export class RecordFeedbackWorkDto {
   @IsOptional() @IsISO8601() @Matches(/(?:Z|[+-]\d{2}:\d{2})$/) nextDueAt?: string;
   @IsOptional() @IsInt() @Min(1) propertyId?: number;
   @IsOptional() @IsISO8601() @Matches(/(?:Z|[+-]\d{2}:\d{2})$/) viewingTime?: string;
+  // Chỉ khi outcome = NOT_BUYING: một trong sáu lý do FE-44. Bỏ trống thì ghi NOT_INTERESTED.
+  @IsOptional() @IsIn(MANUAL_LOST_REASONS) lostReason?: string;
 }
 export class StartFeedbackAlertDto {
   @IsInt() @Min(1) workId: number;

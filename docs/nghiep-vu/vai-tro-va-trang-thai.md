@@ -163,7 +163,7 @@ Vì sao không làm đăng nhập cho khách:
 | `SIGNED` | Đã ký hợp đồng cọc | Khách đã ký. Trạng thái cuối |
 | `LOST` | Không mua | Khách không mua nữa, luôn kèm lý do. Mở lại được khi khách đặt lịch lại |
 
-"Đã liên hệ được" **không** phải trạng thái: là một mốc thời gian trên lead (`contacted_at`) dùng cho bậc nhắc và báo cáo *(FE-43)*.
+"Đã liên hệ được" **không** phải trạng thái: là một mốc thời gian trên lead (`contacted_at`) giữ lần đầu tiên làm lịch sử. Bậc nhắc, báo cáo và màn hình dùng mốc của **phiên phụ trách hiện tại** (sự kiện `CONTACTED` từ lúc giao, chuyển sale hoặc mở lại).
 
 ```mermaid
 stateDiagram-v2
@@ -203,7 +203,7 @@ stateDiagram-v2
 | `DEPOSIT` → `VIEWED` | Hợp đồng bị quản lý từ chối, hết hạn, hoặc bị huỷ khi còn đang soạn |
 | `DEPOSIT` → `SIGNED` | Khách ký hợp đồng |
 | `CONSULTING`, `NEW`, `CONFIRMED`, `VIEWED` → `LOST` | Nhân viên bấm "Không mua" kèm lý do. Buổi xem còn chờ thì chuyển "Đã huỷ" |
-| `CONSULTING`, `VIEWED` → `LOST` (`STALE`) | *(FE-45)* Tự động: 14 ngày không có hoạt động, không có buổi xem mở, không có hợp đồng còn hiệu lực. Báo quản lý |
+| `CONSULTING`, `VIEWED` → `LOST` (`STALE`) | *(FE-45)* Tự động: 14 ngày không có hoạt động, đã có lời nhắc L9 từ ít nhất 7 ngày trước, không có buổi xem mở, không có hợp đồng còn hiệu lực. Báo quản lý |
 
 Khách đang `DEPOSIT` **không** bấm "Không mua" được: quản lý phải từ chối hợp đồng trước, lead tự về `VIEWED`, căn tự về "Đang bán", rồi mới đóng lead nếu khách thật sự không mua. Trên trang chi tiết lead, nút "Không mua" ẩn đi và thay bằng dòng hướng dẫn. Nếu vẫn gọi API, backend trả `400`: "Khách đang đặt cọc, chưa chuyển sang "Không mua" được. Quản lý từ chối hợp đồng trước, khách sẽ về "Đã xem nhà"." `SIGNED` không đổi được nữa.
 

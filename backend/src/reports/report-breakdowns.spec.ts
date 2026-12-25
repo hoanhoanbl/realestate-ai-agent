@@ -378,4 +378,55 @@ describe('FE-47: careMetrics theo phiên giao, bậc 7, STALE và lý do mất k
       meanContactMinutes: 20,
     });
   });
+
+  const care = (patch: Partial<BreakdownInput>) =>
+    buildReportBreakdowns(
+      { users: [{ id: 1, name: 'A', role: 'SALE' }, { id: 2, name: 'B', role: 'SALE' }], properties: [], leads: [],
+        assignments: [], viewings: [], feedbacks: [], contracts: [], ...patch },
+      from, to, now,
+    ).careMetrics;
+  const lead = (assignedAt: Date, assignedUserId: number | null = 1) => ({
+    id: 10, status: 'CONSULTING', assignedUserId, assignedAt, responseDueAt: null, firstResponseAt: null });
+  const later = (d: Date, ms: number) => new Date(d.getTime() + ms);
+
+  it('counts one session when assigned_at and its event differ by 30 ms, in either direction', () => {
+    const t = at('07T08:00:00');
+    for (const gap of [30, -30]) {
+      expect(care({
+        leads: [lead(later(t, gap))],
+        assignments: [{ id: 1, leadId: 10, type: 'LEAD_ASSIGNED', note: '1 (A)', createdAt: t }],
+        careEvents: [{ id: 2, leadId: 10, type: 'CONTACTED', note: null, createdAt: at('07T08:30:00') }],
+      })).toMatchObject({ assignmentSessions: 1, contactedSessions: 1, unreachedSessions: 0, meanContactMinutes: 30 });
+    }
+  });
+
+  it('an unreadable assignment note next to assigned_at is that same session, not an extra unknown one', () => {
+    const t = at('07T08:00:00');
+    expect(care({
+      leads: [lead(later(t, 30))],
+      assignments: [{ id: 1, leadId: 10, type: 'LEAD_ASSIGNED', note: 'không rõ', createdAt: t }],
+    })).toMatchObject({ assignmentSessions: 1, unknownSessions: 0, unreachedSessions: 1 });
+  });
+
+  it('reopening starts a session for the same owner, and only one when the owner changes at the same time', () => {
+    const first = { id: 1, leadId: 10, type: 'LEAD_ASSIGNED', note: '1 (A)', createdAt: at('03T08:00:00') };
+    const t = at('07T08:00:00');
+    expect(care({
+      leads: [lead(at('08T08:00:00'))],
+      assignments: [first, { id: 2, leadId: 10, type: 'LEAD_REOPENED', note: null, createdAt: t }],
+      careEvents: [{ id: 5, leadId: 10, type: 'CONTACTED', note: null, createdAt: at('07T09:00:00') }],
+    })).toMatchObject({ assignmentSessions: 3, contactedSessions: 1 });
+    expect(care({
+      leads: [lead(later(t, 30), 2)],
+      assignments: [first, { id: 2, leadId: 10, type: 'LEAD_REASSIGNED', note: '1 -> 2 (B)', createdAt: t },
+        { id: 3, leadId: 10, type: 'LEAD_REOPENED', note: null, createdAt: t }],
+    }).assignmentSessions).toBe(2);
+  });
+
+  it('an attended viewing counts as contact when old data has no CONTACTED event', () => {
+    expect(care({
+      leads: [lead(at('07T08:00:00'))],
+      viewings: [{ id: 1, leadId: 10, propertyId: 1, status: 'ATTENDED', viewingTime: at('07T10:00:00') }],
+    })).toMatchObject({ assignmentSessions: 1, contactedSessions: 1, unreachedSessions: 0 });
+  });
 });

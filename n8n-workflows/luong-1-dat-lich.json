@@ -37,13 +37,13 @@
             {
               "id": "85cc3a9d-b778-7078-f48b-371d0ecf32c4",
               "name": "staffEmail",
-              "value": "nhadn2457+nhanvien@gmail.com",
+              "value": "={{ $env.STAFF_EMAIL || 'nhadn2457+nhanvien@gmail.com' }}",
               "type": "string"
             },
             {
               "id": "46b48419-66cc-f6f1-d06f-6d16d8fdd0f4",
               "name": "managerEmail",
-              "value": "nhadn2457+quanly@gmail.com",
+              "value": "={{ $env.MANAGER_EMAIL || 'nhadn2457+quanly@gmail.com' }}",
               "type": "string"
             },
             {

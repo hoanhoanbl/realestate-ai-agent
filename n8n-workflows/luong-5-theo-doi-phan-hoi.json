@@ -46,7 +46,7 @@
             {
               "id": "c7",
               "name": "managerEmail",
-              "value": "",
+              "value": "={{ $env.MANAGER_EMAIL || 'nhadn2457+quanly@gmail.com' }}",
               "type": "string"
             }
           ]
@@ -508,7 +508,8 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "saveManualExecutions": true
+    "saveManualExecutions": true,
+    "errorWorkflow": "errorWfRealestat"
   },
   "pinData": {}
 }

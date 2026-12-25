@@ -74,7 +74,7 @@
             {
               "id": "r3",
               "name": "managerEmail",
-              "value": "nhadn2457+quanly@gmail.com",
+              "value": "={{ $env.MANAGER_EMAIL || 'nhadn2457+quanly@gmail.com' }}",
               "type": "string"
             }
           ]

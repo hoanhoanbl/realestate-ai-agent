@@ -56,7 +56,7 @@
     {
       "parameters": {
         "fromEmail": "nhadn2457@gmail.com",
-        "toEmail": "nhadn2457+quanly@gmail.com",
+        "toEmail": "={{ $env.MANAGER_EMAIL || 'nhadn2457+quanly@gmail.com' }}",
         "subject": "=[LỖI] {{ $json.workflow }}",
         "html": "=<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\">\n  <div style=\"background:#dc2626;color:#ffffff;padding:20px;font-size:20px;font-weight:bold\">Luồng n8n bị lỗi</div>\n  <div style=\"padding:24px;color:#111827;line-height:1.7;font-size:15px\">\n    <table style=\"width:100%;border-collapse:collapse;background:#fef2f2\">\n      <tr><td style=\"padding:10px;color:#6b7280;width:25%\">Workflow</td><td style=\"padding:10px\"><b>{{ $json.workflow }}</b></td></tr>\n      <tr><td style=\"padding:10px;color:#6b7280\">Node lỗi</td><td style=\"padding:10px\">{{ $json.node }}</td></tr>\n      <tr><td style=\"padding:10px;color:#6b7280\">Thông báo</td><td style=\"padding:10px\">{{ $json.message }}</td></tr>\n    </table>\n    <p style=\"margin-top:20px\"><a href=\"{{ $json.url }}\" style=\"background:#1d4ed8;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none\">Mở lần chạy bị lỗi</a></p>\n  </div>\n  <div style=\"background:#f9fafb;padding:12px 24px;color:#9ca3af;font-size:12px\">Email tự động từ Error workflow.</div>\n</div>",
         "options": {

@@ -68,6 +68,12 @@ export const LEAD_EVENT_TYPES = [
   'CARE_EMAIL_CONSENT_REVOKED',
   'LADDER_BLOCKED',
   'RESCHEDULE_TASK_RESOLVED',
+  // Rà soát trước v0.5.0: sửa thông tin khách, thư chốt lịch không gửi được, huỷ hợp đồng sau ký, sale bỏ qua thư L9
+  'LEAD_UPDATED',
+  'VIEWING_CONFIRMATION_FAILED',
+  'CONTRACT_CANCELLED',
+  'PROPERTY_REOPENED',
+  'LADDER_SKIPPED',
 ];
 
 // Sự kiện tính là "có hoạt động" cho bộ đếm im lặng của luồng 9 (design D3). Là danh sách cho phép:

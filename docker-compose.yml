@@ -33,6 +33,9 @@ services:
       BACKEND_URL: http://backend:8081
       WEBHOOK_SECRET: ${WEBHOOK_SECRET}
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:3000}
+      # Hop thu nhan canh bao. De trong thi dung dia chi mac dinh trong workflow
+      MANAGER_EMAIL: ${MANAGER_EMAIL:-}
+      STAFF_EMAIL: ${STAFF_EMAIL:-}
       # Bot Telegram bao nhan vien (sub-workflow thong-bao-nhan-vien). De trong thi chi gui email
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_SALE_CHAT_ID: ${TELEGRAM_SALE_CHAT_ID:-}

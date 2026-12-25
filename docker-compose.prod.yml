@@ -40,6 +40,9 @@ services:
       PUBLIC_WEB_URL: https://${PUBLIC_HOST}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_SALE_CHAT_ID: ${TELEGRAM_SALE_CHAT_ID:-}
+      # Hop thu nhan canh bao. De trong thi dung dia chi mac dinh trong workflow
+      MANAGER_EMAIL: ${MANAGER_EMAIL:-}
+      STAFF_EMAIL: ${STAFF_EMAIL:-}
       # Bot Telegram cho khach (luong 6), tach rieng bot sale. Secret de Telegram ky webhook
       TELEGRAM_KHACH_BOT_TOKEN: ${TELEGRAM_KHACH_BOT_TOKEN:-}
       TELEGRAM_KHACH_WEBHOOK_SECRET: ${TELEGRAM_KHACH_WEBHOOK_SECRET:-}

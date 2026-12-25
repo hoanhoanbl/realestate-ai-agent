@@ -34,4 +34,9 @@ END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_contracts_active_lead ON contracts (lead_id)
   WHERE status IN ('DRAFTING', 'PENDING_APPROVAL', 'SENT', 'SIGNED');
 
+-- Hạn duyệt 48 giờ của hợp đồng đang chờ duyệt (hợp đồng cũ tính từ lần cập nhật cuối, tức lúc lưu bản nháp)
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS approval_due_at timestamptz;
+UPDATE contracts SET approval_due_at = updated_at + interval '48 hours'
+  WHERE status = 'PENDING_APPROVAL' AND approval_due_at IS NULL;
+
 COMMIT;

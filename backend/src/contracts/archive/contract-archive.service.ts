@@ -4,7 +4,7 @@ import { Repository } from 'typeorm';
 import * as crypto from 'crypto';
 import { promises as fs } from 'fs';
 import * as path from 'path';
-import { Contract } from '../entities/contract.entity';
+import { Contract, SIGNED_CONTRACT_STATUSES } from '../entities/contract.entity';
 import { LeadEvent } from '../../leads/entities/lead-event.entity';
 
 // 'auto': luồng 3 (webhook). 'restore': quản lý bấm "Lưu lại bản đã ký", được phục hồi có dấu vết.
@@ -100,7 +100,7 @@ export class ContractArchiveService {
     }
   }
 
-  // Lưu bản đã ký. Chỉ hợp đồng SIGNED. Khoá dòng hợp đồng nên hai lần gọi cùng lúc được xếp hàng.
+  // Lưu bản đã ký. Chỉ hợp đồng SIGNED, hoặc CANCELLED (đã ký rồi huỷ, bản ký vẫn phải giữ). Khoá dòng hợp đồng nên hai lần gọi cùng lúc được xếp hàng.
   //  - Chưa có mã băm: ghi file, cập nhật ba cột, ghi sự kiện CONTRACT_ARCHIVED.
   //  - Đã có mã băm, file còn và khớp: trả bản hiện có, không ghi gì (gọi lại an toàn).
   //  - Đã có mã băm, file mất hoặc lệch: 'auto' bị 409 và không đổi gì; 'restore' giữ file lệch
@@ -124,7 +124,7 @@ export class ContractArchiveService {
           );
         if (rows.length === 0) throw new NotFoundException(`Contract with id ${contractId} not found`);
         const c = rows[0];
-        if (c.status !== 'SIGNED') throw new ConflictException('Hợp đồng chưa ký, không lưu trữ được');
+        if (!SIGNED_CONTRACT_STATUSES.includes(c.status)) throw new ConflictException('Hợp đồng chưa ký, không lưu trữ được');
 
         const fileName = ContractArchiveService.fileNameFor(contractId);
         let problem: ArchiveProblem | null = null;

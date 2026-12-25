@@ -286,7 +286,7 @@ function LeadsContent() {
         }
         actions={
           <>
-            {updatedAt && <p className="text-xs text-slate-500">Cập nhật lúc {updatedAt.toLocaleTimeString("vi-VN")}</p>}
+            {updatedAt && <p className="text-xs text-slate-600">Cập nhật lúc {updatedAt.toLocaleTimeString("vi-VN")}</p>}
             <Button onClick={() => setAdding(true)}>
               <Icon name="plus" className="h-4 w-4" />
               Thêm khách

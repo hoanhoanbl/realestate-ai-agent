@@ -146,7 +146,7 @@ function LeadDetailContent() {
     <section className="ld-root pb-20 lg:pb-0">
       <div className="flex flex-wrap items-center justify-between gap-x-4">
         <BackToList />
-        {updatedAt && <p className="text-xs text-slate-500">Cập nhật lúc {updatedAt.toLocaleTimeString("vi-VN")} (tự tải lại mỗi 5 giây)</p>}
+        {updatedAt && <p className="text-xs text-slate-600">Cập nhật lúc {updatedAt.toLocaleTimeString("vi-VN")} (tự tải lại mỗi 5 giây)</p>}
       </div>
 
       {error && (

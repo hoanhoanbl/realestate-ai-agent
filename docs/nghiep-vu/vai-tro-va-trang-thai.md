@@ -109,8 +109,8 @@ Mỗi khách có một sale phụ trách: hệ thống chia lần lượt cho c�
 | Duyệt và sửa thư AI soạn trước khi gửi khách *(FE-45)* | | ✅ | ✅ | AI gợi ý việc nên làm và soạn nháp |
 | Đánh dấu "Không mua" kèm lý do | | ✅ | ✅ | Đóng lead quá hạn chưa duyệt (`EXPIRED`), lead nguội 14 ngày (`STALE`, *FE-45*) |
 | Lập hợp đồng đặt cọc, chọn căn, soạn lại hoặc huỷ hợp đồng kẹt | | ✅ | ✅ | AI soạn và rà nội dung |
-| Duyệt hoặc từ chối hợp đồng | | | ✅ | |
-| Xác nhận "Đã nhận tiền cọc", đánh dấu căn "Đã bán" | | | ✅ | |
+| Duyệt, từ chối, rút hợp đồng đã gửi | | | ✅ | Đóng hợp đồng quá hạn |
+| Xác nhận "Đã nhận tiền cọc", đánh dấu căn "Đã bán", huỷ hợp đồng đã ký | | | ✅ | Huỷ lịch xem của khách khác khi căn đã bán |
 | Chuyển khách sang sale khác | | | ✅ | |
 | Thêm, sửa, ẩn, xoá căn nhà | | | ✅ | |
 | Xem báo cáo tuần, bấm tạo báo cáo ngay | | | ✅ | Lập báo cáo mỗi thứ Hai |
@@ -156,7 +156,7 @@ Vì sao không làm đăng nhập cho khách:
 | `CONFIRMED` | Đã chốt lịch | Nhân viên đã duyệt, chờ đến giờ xem |
 | `VIEWED` | Đã xem nhà | Khách đã đến xem (đã điểm danh) |
 | `DEPOSIT` | Đang làm hợp đồng cọc | Đã lập hợp đồng, chờ duyệt hoặc chờ khách ký |
-| `SIGNED` | Đã ký hợp đồng cọc | Khách đã ký. Trạng thái cuối |
+| `SIGNED` | Đã ký hợp đồng cọc | Khách đã ký. Chỉ quay về "Đã xem nhà" khi quản lý huỷ hợp đồng |
 | `LOST` | Không mua | Khách không mua nữa, luôn kèm lý do. Mở lại được khi khách đặt lịch lại |
 
 "Đã liên hệ được" **không** phải trạng thái: là một mốc thời gian trên lead (`contacted_at`) dùng cho bậc nhắc và báo cáo *(FE-43)*.
@@ -175,7 +175,8 @@ stateDiagram-v2
     LOST --> NEW: Khách quay lại đặt lịch
     CONSULTING --> LOST: Nhân viên đóng / im 14 ngày (STALE)
     VIEWED --> DEPOSIT: Lập hợp đồng
-    DEPOSIT --> VIEWED: Hợp đồng bị từ chối / hết hạn / huỷ khi đang soạn
+    DEPOSIT --> VIEWED: Hợp đồng bị từ chối / rút / hết hạn / huỷ khi đang soạn
+    SIGNED --> VIEWED: Quản lý huỷ hợp đồng đã ký
     DEPOSIT --> SIGNED: Khách ký
     NEW --> LOST: Nhân viên đóng / quá giờ hẹn chưa duyệt (EXPIRED)
     CONFIRMED --> LOST: Nhân viên đóng
@@ -191,17 +192,19 @@ stateDiagram-v2
 | `CONSULTING`, `VIEWED`, `LOST` → `NEW` | Khách (cùng số điện thoại) đặt lịch xem: buổi xem mới gắn vào lead cũ. Lead `LOST` được mở lại và xoá lý do đóng. Không đặt được khi đang có buổi xem mở, hoặc khi đang `DEPOSIT` / `SIGNED` |
 | `NEW` → `CONFIRMED` | Nhân viên duyệt bằng nút trong thông báo hoặc trên web admin. Không duyệt được khi AI chưa chấm điểm xong |
 | `NEW`, `CONFIRMED` → `VIEWED` hoặc `CONSULTING` | Khách tự huỷ bằng link quản lý lịch. Chỉ buổi xem chuyển "Đã huỷ"; lead về `VIEWED` nếu khách từng đến một buổi khác, không thì về `CONSULTING`. Lead **không** bị đóng |
+| `NEW`, `CONFIRMED` → `VIEWED` hoặc `CONSULTING` | Tự động: căn khách định xem đã bán cho người khác nên buổi xem bị huỷ (như khi khách huỷ) |
 | `NEW` → `LOST` (`EXPIRED`) | Tự động: giờ hẹn đã qua mà chưa ai duyệt |
 | `CONFIRMED` → `VIEWED` | Nhân viên điểm danh "có đến" |
 | `CONFIRMED` → `VIEWED` hoặc `CONSULTING` | Nhân viên điểm danh "không đến" và không hẹn lại (như khi khách huỷ). Lead không bị đóng |
 | `CONFIRMED` → `CONFIRMED` (giờ mới) | Nhân viên đổi giờ, hoặc điểm danh "không đến" và chọn hẹn lại |
 | `VIEWED` → `DEPOSIT` | Nhân viên lập hợp đồng đặt cọc |
-| `DEPOSIT` → `VIEWED` | Hợp đồng bị quản lý từ chối, hết hạn, hoặc bị huỷ khi còn đang soạn |
+| `DEPOSIT` → `VIEWED` | Hợp đồng bị quản lý từ chối hoặc rút lại, hết hạn, hoặc bị huỷ khi còn đang soạn |
+| `SIGNED` → `VIEWED` | Quản lý huỷ hợp đồng đã ký ([02-document-signing.md](02-document-signing.md) mục 6.2) |
 | `DEPOSIT` → `SIGNED` | Khách ký hợp đồng |
 | `CONSULTING`, `NEW`, `CONFIRMED`, `VIEWED` → `LOST` | Nhân viên bấm "Không mua" kèm lý do. Buổi xem còn chờ thì chuyển "Đã huỷ" |
 | `CONSULTING`, `VIEWED` → `LOST` (`STALE`) | *(FE-45)* Tự động: 14 ngày không có hoạt động, không có buổi xem mở, không có hợp đồng còn hiệu lực. Báo quản lý |
 
-Khách đang `DEPOSIT` **không** bấm "Không mua" được: quản lý phải từ chối hợp đồng trước, lead tự về `VIEWED`, căn tự về "Đang bán", rồi mới đóng lead nếu khách thật sự không mua. Trên trang chi tiết lead, nút "Không mua" ẩn đi và thay bằng dòng hướng dẫn. Nếu vẫn gọi API, backend trả `400`: "Khách đang đặt cọc, chưa chuyển sang "Không mua" được. Quản lý từ chối hợp đồng trước, khách sẽ về "Đã xem nhà"." `SIGNED` không đổi được nữa.
+Khách đang `DEPOSIT` **không** bấm "Không mua" được: quản lý phải từ chối hợp đồng trước, lead tự về `VIEWED`, căn tự về "Đang bán", rồi mới đóng lead nếu khách thật sự không mua. Trên trang chi tiết lead, nút "Không mua" ẩn đi và thay bằng dòng hướng dẫn. Nếu vẫn gọi API, backend trả `400`: "Khách đang đặt cọc, chưa chuyển sang "Không mua" được. Quản lý từ chối hợp đồng trước, khách sẽ về "Đã xem nhà"." `SIGNED` không đổi tay được; chỉ huỷ hợp đồng mới đưa lead về `VIEWED`.
 
 **Lý do "Không mua"**
 
@@ -244,18 +247,19 @@ Dữ liệu trước FE-19 có buổi xem để `NEW` dù khách đã xem, vì l
 |---|---|---|---|
 | `AVAILABLE` | Đang bán | Có | Có |
 | `RESERVED` | Đang giữ cọc | Có | Không |
-| `SOLD` | Đã bán | Không | Không |
-| `HIDDEN` | Đã ẩn | Không | Không |
+| `SOLD` | Đã bán | Không có trong danh sách; mở link cũ vẫn xem được, có nhãn "Đã bán" | Không |
+| `HIDDEN` | Đã ẩn | Không, kể cả mở link cũ | Không |
 
 | Từ → Đến | Ai, khi nào |
 |---|---|
 | (chưa có) → `AVAILABLE` hoặc `HIDDEN` | Quản lý thêm căn |
 | `AVAILABLE` ↔ `HIDDEN` | Quản lý ẩn hoặc hiện lại |
 | `AVAILABLE` → `RESERVED` | Tự động khi nhân viên lập hợp đồng cho căn |
-| `RESERVED` → `AVAILABLE` | Tự động khi hợp đồng bị từ chối, hết hạn hoặc bị huỷ khi đang soạn, và căn không còn hợp đồng nào khác |
-| `RESERVED` → `SOLD` | Quản lý, chỉ khi hợp đồng của căn đã ký |
+| `RESERVED` → `AVAILABLE` | Tự động khi hợp đồng bị từ chối, rút, hết hạn hoặc bị huỷ khi đang soạn, và căn không còn hợp đồng nào khác |
+| `RESERVED` → `SOLD` | Quản lý, chỉ khi hợp đồng của căn đã ký và đã nhận tiền cọc. Lịch xem đang chờ của khách khác bị huỷ |
+| `RESERVED`, `SOLD` → `AVAILABLE` | Tự động khi quản lý huỷ hợp đồng đã ký |
 
-Căn đang có hợp đồng còn hiệu lực thì quản lý không đổi trạng thái được (trừ chuyển sang "Đã bán" như trên).
+Căn đang có hợp đồng còn hiệu lực thì quản lý không đổi trạng thái được (trừ chuyển sang "Đã bán" như trên), và không đổi được tên, địa chỉ, diện tích từ lúc hợp đồng chờ duyệt.
 
 #### Thông tin căn nhà cho khách xem (FE-31)
 
@@ -287,8 +291,9 @@ Mỗi căn và mỗi khách chỉ có tối đa **một hợp đồng còn hiệ
 | `PENDING_APPROVAL` | Chờ duyệt | Soạn xong, chờ quản lý duyệt |
 | `SENT` | Đã gửi khách ký | Quản lý đã duyệt, khách nhận link ký |
 | `SIGNED` | Đã ký | Khách đã ký. Sau đó quản lý xác nhận "Đã nhận tiền cọc" |
-| `REJECTED` | Bị từ chối | Quản lý từ chối kèm lý do, hoặc nhân viên huỷ khi còn đang soạn |
-| `EXPIRED` | Hết hạn | Quản lý không duyệt kịp, hoặc khách không ký kịp |
+| `REJECTED` | Bị từ chối | Quản lý từ chối hoặc rút lại kèm lý do, hoặc nhân viên huỷ khi còn đang soạn |
+| `EXPIRED` | Hết hạn | Quản lý không duyệt kịp, khách không ký kịp, hoặc soạn quá 24 giờ không xong |
+| `CANCELLED` | Đã huỷ | Quản lý huỷ sau khi khách đã ký, kèm lý do và cách xử lý tiền cọc. Bản đã ký vẫn giữ |
 
 Thời hạn duyệt, ký, nhắc ký và lưu trữ bản ký: [02-document-signing.md](02-document-signing.md).
 
@@ -313,7 +318,7 @@ Mỗi lần trạng thái đổi hoặc hệ thống làm một việc trên m�
 | Buổi xem | Đã nhắc lịch · Đã nhắc xác nhận buổi xem · Báo quản lý: buổi xem chưa xác nhận · Khách không đến xem · Đã gửi thư mời hẹn lại *(FE-46)* |
 | Liên hệ *(FE-43)* | Đã liên hệ được · Gọi không được (kèm kết quả) · Đã nhắc sale theo bậc · Sale duyệt thư · Lead nguội bị đóng |
 | Sau buổi xem | Đã hỏi cảm nhận · Khách gửi cảm nhận · AI phân tích cảm nhận · Tạo việc chăm sóc · Cập nhật việc chăm sóc · Đã nhắc sale gọi khách HOT · Đã nhắc khách WARM · Bắt đầu nuôi khách WARM |
-| Hợp đồng, căn | Tạo hợp đồng · Yêu cầu soạn lại · Hợp đồng soạn xong · Hợp đồng gửi khách ký · Khách ký hợp đồng · Hợp đồng bị từ chối · Hợp đồng hết hạn · Đã nhận tiền cọc · Căn chuyển sang giữ cọc · Căn đã bán · Ghi giá thoả thuận *(FE-48)* · Đã lưu trữ bản ký *(FE-49)* |
+| Hợp đồng, căn | Tạo hợp đồng · Yêu cầu soạn lại · Hợp đồng soạn xong · Hợp đồng gửi khách ký · Khách ký hợp đồng · Hợp đồng bị từ chối · Hợp đồng hết hạn · Huỷ hợp đồng đã ký · Căn mở bán lại · Đã nhận tiền cọc · Căn chuyển sang giữ cọc · Căn đã bán · Ghi giá thoả thuận *(FE-48)* · Đã lưu trữ bản ký *(FE-49)* |
 | Chung | Đổi trạng thái · Follow-up bị lỗi |
 
 Danh sách mã đầy đủ: `LEAD_EVENT_TYPES` trong `backend/src/leads/lead.constants.ts`; mã sắp thêm: design D10 của change `journey-followup-ladder`.

@@ -130,7 +130,7 @@ export default function ContractDocument({ data }: { data: ContractDocumentData 
                 Đã duyệt điện tử
               </span>
             ) : (
-              <span className="text-sm text-slate-400">Chưa duyệt</span>
+              <span className="text-sm text-slate-500">Chưa duyệt</span>
             )}
           </div>
           <p className="font-semibold">{data.approvedBy ?? "................................"}</p>
@@ -144,7 +144,7 @@ export default function ContractDocument({ data }: { data: ContractDocumentData 
               // eslint-disable-next-line @next/next/no-img-element
               <img src={data.signature} alt={`Chữ ký của ${data.signerName ?? "khách"}`} className="max-h-24 max-w-full object-contain" />
             ) : (
-              <span className="text-sm text-slate-400">Chưa ký</span>
+              <span className="text-sm text-slate-500">Chưa ký</span>
             )}
           </div>
           <p className="font-semibold">{data.signerName ?? "................................"}</p>

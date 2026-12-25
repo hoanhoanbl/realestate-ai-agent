@@ -13,7 +13,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "RealEstate AI - Đặt lịch xem nhà và quản lý khách",
+  title: { default: "RealEstate AI - Đặt lịch xem nhà và quản lý khách", template: "%s | RealEstate AI" },
   description: "Đăng ký xem nhà, AI chấm điểm khách hàng tiềm năng tự động",
 };
 

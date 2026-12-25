@@ -126,7 +126,7 @@ function ManageBookingContent() {
               ? "Cảm ơn anh/chị đã báo trước. Khi cần xem lại, anh/chị có thể chọn khung giờ mới ngay trên trang căn nhà."
               : "Nhân viên sẽ liên hệ để hẹn giờ mới. Lịch cũ vẫn giữ cho tới khi nhân viên đổi."}
           </p>
-          <Link href="/" className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-700">
+          <Link href="/" className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800">
             Xem các căn khác
           </Link>
         </div>

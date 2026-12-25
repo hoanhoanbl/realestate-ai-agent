@@ -97,7 +97,7 @@ function ContactPanel({ sessionContactedAt, firstContactedAt, canEdit, onMarkCon
           <>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {!reachedAt && (
-                <button type="button" title="Chỉ ghi nhận khi đã nói chuyện được với khách" disabled={busy} onClick={() => void markContacted()} className={`${BUTTON} bg-emerald-600 text-white hover:bg-emerald-700`}>
+                <button type="button" title="Chỉ ghi nhận khi đã nói chuyện được với khách" disabled={busy} onClick={() => void markContacted()} className={`${BUTTON} bg-emerald-700 text-white hover:bg-emerald-800`}>
                   {busy ? "Đang lưu…" : "Đã liên hệ được"}
                 </button>
               )}

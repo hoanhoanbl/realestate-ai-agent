@@ -83,7 +83,7 @@ Workflow chia thành bốn nhóm bằng ghi chú: **1. Kích hoạt và lấy s�
 | 7 | AI Agent phân tích | Gemini + công cụ tra cứu + bộ phân tích đầu ra có cấu trúc. Tối đa 6 vòng suy luận |
 | 8 | Kiểm tra AI (Code) | **Guardrail**: AI thiếu hoặc lỗi thì dựng báo cáo tối thiểu từ số liệu, báo cáo vẫn được gửi |
 | 9 | Lưu báo cáo | Backend lưu vào bảng `weekly_reports` |
-| 10 | Soạn email báo cáo → Email báo cáo tuần | Bảng số liệu so sánh, phễu, cơ cấu nguồn khách & chiến dịch Mautic, nhận định, đề xuất |
+| 10 | Soạn email báo cáo → Email báo cáo tuần | Bảng số liệu so sánh, phễu, cơ cấu nguồn khách, nhận định, đề xuất |
 | 11 | Có cảnh báo? → Email cảnh báo quản lý | Chỉ khi có điểm bất thường |
 
 ## 4. Nối với hệ thống

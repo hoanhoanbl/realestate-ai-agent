@@ -383,7 +383,7 @@ export class LeadsService {
       ...(user.role === 'MANAGER' ? {} : { assignedUserId: user.id }) }, { firstResponseAt: new Date() });
   }
 
-  // Tích hợp Mautic/L7 đã gỡ bỏ (harden-core-n8n-workflows 4.1); giữ hàm no-op cho caller cũ không phát sinh gọi Mautic.
+  // Điểm móc khi trạng thái hồ sơ đổi; hiện không gọi webhook nào.
   async notifyFollowupStatusChanged(_id: number): Promise<void> {
     return undefined;
   }

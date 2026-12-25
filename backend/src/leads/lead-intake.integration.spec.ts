@@ -167,10 +167,6 @@ integration(
           .expect(201);
         expect(received.body.lead.assignedUserId).toBe(sales[0].id);
         expect(received.body.lead.careEmailConsent).toBe(false);
-        // Các route Mautic đã gỡ bỏ hoàn toàn (harden-core-n8n-workflows 4.1)
-        await request(http).get(`/api/leads/${received.body.lead.id}/mautic-context`).set('X-Webhook-Secret', process.env.WEBHOOK_SECRET).expect(404);
-        await request(http).get('/api/leads/by-mautic/1').set('X-Webhook-Secret', process.env.WEBHOOK_SECRET).expect(404);
-        await request(http).put(`/api/leads/${received.body.lead.id}/mautic`).set('X-Webhook-Secret', process.env.WEBHOOK_SECRET).send({ mauticPoints: 10 }).expect(404);
         await request(http)
           .put(`/api/leads/${received.body.lead.id}/assignee`)
           .auth(saleToken, { type: 'bearer' })

@@ -25,7 +25,6 @@ export interface DeliveryEvidence {
   resolvedAt?: string | null;
 }
 export interface FollowupResult {
-  mauticContactId?: number;
   suggestion?: LadderSuggestion;
   delivery?: DeliveryEvidence;
 }

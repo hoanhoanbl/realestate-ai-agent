@@ -8,7 +8,6 @@ Các tài liệu khác:
 - [luong/README.md](luong/README.md): tài liệu từng luồng n8n (làm gì, ai tham gia, nối với hệ thống, triển khai lên server).
 - [nghiep-vu/](nghiep-vu/vai-tro-va-trang-thai.md): quy tắc nghiệp vụ theo 4 vế đề tài, bắt đầu từ bản đồ hành trình khách.
 - [danh-sach-lo-hong.md](danh-sach-lo-hong.md): lỗ hổng còn lại, xếp theo vòng đời khách.
-- [mautic-setup.md](mautic-setup.md): hướng dẫn hạ tầng và cấu hình Mautic 5 (phần mở rộng, phát triển sau).
 
 ## 1. Yêu cầu của môn
 
@@ -36,7 +35,7 @@ Theo tài liệu thầy giao:
 | Lead follow-up | 2, 5, 5b, 9 | [03-lead-follow-up.md](nghiep-vu/03-lead-follow-up.md) |
 | Sales analytics | 4 | [04-sales-analytics.md](nghiep-vu/04-sales-analytics.md) |
 
-**Phạm vi hiện tại.** PR #102 đã gỡ luồng 7, 8 và các nhánh Mautic trong L2. [L9](luong/luong-9-follow-up-bac.md) phụ trách khách im lặng. [L2](luong/luong-2-follow-up.md) xử lý lịch xem và các nhắc việc liên quan.
+**Phạm vi hiện tại.** [L9](luong/luong-9-follow-up-bac.md) phụ trách khách im lặng. [L2](luong/luong-2-follow-up.md) xử lý lịch xem và các nhắc việc liên quan.
 
 ## 3. Bài toán thực tế
 
@@ -91,8 +90,6 @@ Cột "Vế đề tài" cho biết luồng thuộc vế nào của đề tài. L
 | **5. Phân tích cảm nhận** | Lead follow-up | Webhook | Nhận đánh giá của khách qua `/cam-nhan/[token]` → AI phân tích sentiment, tóm tắt và gợi ý | AI Chain, cập nhật feedback, ghi event | **Hậu** |
 | **6. Telegram Agent cho khách** | Visits & Q&A | Webhook (`telegram-khach`) | Khách chat Telegram: tìm nhà, hỏi đáp FAQ, đặt lịch, để lại số; muốn gặp người hoặc bot không trả lời được thì báo sale | AI Agent + Postgres Memory, Tool calling (6 tool, có Think), RAG, Guardrails, phân loại ý định, log hội thoại | **Hoàng** |
 | **6b. Nạp tri thức cho bot** | Visits & Q&A | Schedule (2 giờ sáng) | Đọc nhà và tài liệu FAQ → cắt đoạn, tạo embedding → lưu pgvector cho công cụ "Hỏi đáp tri thức" của luồng 6 | RAG, embedding Gemini, pgvector | **Hoàng** |
-| **7. Đồng bộ sang Mautic** | **Mở rộng**: Marketing Auto | Webhook (`lead-changed`) | Nhận thay đổi từ lead → tạo/cập nhật Contact kèm Tag (thành phố, level, source, status) | Mautic REST API, data mapping | **Hậu** |
-| **8. Mautic báo về n8n** | **Mở rộng**: Marketing Auto | Webhook (Mautic) | Khách mở email, bấm link, tăng điểm → n8n ghi nhận và báo sale khi vượt ngưỡng | Webhook receiver, scoring sync | **Hậu** |
 | **Thông báo nhân viên (dùng chung)** | Dùng chung | Execute Workflow | Báo đúng sale phụ trách qua email, Telegram cá nhân; không có kênh thì báo quản lý | Sub-workflow, định tuyến người nhận | **Hoàng** |
 | **Error workflow (dùng chung)** | Monitoring | Error Trigger | Luồng nào lỗi thì gửi email cảnh báo quản lý | Giám sát | **Hoàng** |
 
@@ -123,10 +120,10 @@ Thêm node mới thì đặt trong khung đúng nhóm; khung không đủ chỗ 
 ```
  KÊNH        Web khách · Web admin · Email · Telegram (bot khách, bot sale)
                                      │
- n8n         14 workflow: L1 L1b L2 L3 L4 L5 L6 L6b L7 L8 L9 (L9 mới ở local)
+ n8n         12 workflow: L1 L1b L2 L3 L4 L5 L6 L6b L9 (L9 mới ở local)
                           + "Thông báo nhân viên" + "Theo dõi phản hồi" + Error workflow
                                      │
- DỊCH VỤ     Backend NestJS · Postgres (+ pgvector) · Gemini · Mautic + MySQL
+ DỊCH VỤ     Backend NestJS · Postgres (+ pgvector) · Gemini
              Langfuse Cloud (dự kiến, FE-25)
              Tất cả chạy trên realestate-vm (Langfuse là dịch vụ cloud)
 ```
@@ -135,22 +132,20 @@ Thêm node mới thì đặt trong khung đúng nhóm; khung không đủ chỗ 
 - n8n được **đọc** PostgreSQL trực tiếp (node Postgres) để lấy dữ liệu hàng loạt. Mọi thao tác **ghi** đều đi qua API backend (riêng luồng 6b ghi kho vector `rag_chunks` và bộ nhớ hội thoại của luồng 6 trực tiếp).
 - **Hai bot Telegram riêng:** bot khách (luồng 6, nhận và gửi, đăng ký webhook `telegram-khach`) và bot sale (chỉ gửi, qua sub-workflow Thông báo nhân viên). Biến môi trường và cách đăng ký: [luong/luong-6-telegram-agent.md](luong/luong-6-telegram-agent.md) mục 6.
 - Kênh thông báo cho sale: email, Telegram cá nhân (chat id nhập ở trang Tài khoản).
-- Mautic (phần mở rộng) chạy file compose riêng (`docker-compose.mautic.yml`) trên cùng network nội bộ.
 - Cách đưa lên server và id từng workflow: [trien-khai.md](trien-khai.md).
 
 ## 8. Đối chiếu với "Technology Challenge Matrix" của thầy
 
 | Công nghệ | Trạng thái | Ở đâu |
 |---|---|---|
-| Webhook | ✅ Có | Luồng 1, 3, 5, 7, 8 |
-| REST API | ✅ Có | Backend NestJS (9 modules), n8n HTTP Request, Mautic API |
-| Database | ✅ Có | PostgreSQL (chính), MySQL (Mautic) |
+| Webhook | ✅ Có | Luồng 1, 1b, 3, 5, 6 |
+| REST API | ✅ Có | Backend NestJS (9 modules), n8n HTTP Request |
+| Database | ✅ Có | PostgreSQL |
 | LLM | ✅ Có | Gemini: chấm điểm, soạn email, phân tích cảm nhận, phân tích kinh doanh |
-| Docker / Self-hosting | ✅ Có | Docker Compose đa dịch vụ, n8n tự host, Mautic tự host |
+| Docker / Self-hosting | ✅ Có | Docker Compose đa dịch vụ, n8n tự host |
 | Human-in-the-loop | ✅ Có | Luồng 1 (duyệt lịch qua link), Luồng 3 (duyệt hợp đồng, ký), Luồng 6 (chuyển nhân viên) |
-| Queue / Event-driven | ✅ Có | Webhook bất đồng bộ, retry, Wait chờ sự kiện, Mautic worker queue |
+| Queue / Event-driven | ✅ Có | Webhook bất đồng bộ, retry, Wait chờ sự kiện |
 | AI Agent / Tool calling | ✅ Có | Luồng 4 (Agent phân tích kèm tool DB), Luồng 6 (Telegram Agent), RAG ở luồng 6b |
-| Marketing Automation | Mở rộng, phát triển sau | Mautic 5 (chiến dịch nuôi khách, tính điểm hành vi). Đã dựng bản đầu, ngoài bốn vế đề tài |
 | Logging / Monitoring | ✅ Có | `lead_events`, `chat_logs`, Error workflow, tab Executions (Langfuse: dự kiến, FE-25) |
 
 ## 9. Sản phẩm hoàn thiện
@@ -160,7 +155,6 @@ Thêm node mới thì đặt trong khung đúng nhóm; khung không đủ chỗ 
 | 8 luồng n8n + Sub-workflow + Error | Như mục 6 |
 | Web khu khách | Trang chủ (danh sách nhà, lọc), chi tiết nhà (bộ ảnh, xem 360° từng phòng, thông tin cơ bản, tiện ích, nội thất, bản đồ và dịch vụ xung quanh) + form đặt lịch (nhận `?utm_source=`), cảm nhận `/cam-nhan/[token]`, ký hợp đồng `/ky/[token]` |
 | Web admin | Đăng nhập JWT, tổng quan (phễu theo trạng thái, tỉ lệ chốt, việc tồn), danh sách lead (hiện nguồn), chi tiết lead (dòng thời gian, duyệt, đổi giờ), lịch xem, quản lý nhà, hợp đồng, báo cáo AI hằng tuần, phân quyền tài khoản (RBAC) |
-| Mautic 5 (mở rộng, phát triển sau) | Quản lý contact, phân khúc khách hàng, chiến dịch nuôi WARM |
 | Báo cáo | Mô tả bài toán, kiến trúc, từng luồng, kết quả đo lường |
 
 ## 10. Mốc thời gian chốt

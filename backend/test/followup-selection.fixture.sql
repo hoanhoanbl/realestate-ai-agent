@@ -1,7 +1,7 @@
 BEGIN;
 SET LOCAL jit = off;
 CREATE TEMP TABLE properties(id int,status text DEFAULT 'AVAILABLE') ON COMMIT DROP;
-CREATE TEMP TABLE leads(id int,name text,email text,phone text,needs text,level text,status text,created_at timestamptz,consent_marketing boolean,mautic_contact_id int,lost_reason text,assigned_user_id int,assigned_at timestamptz,response_due_at timestamptz,first_response_at timestamptz) ON COMMIT DROP;
+CREATE TEMP TABLE leads(id int,name text,email text,phone text,needs text,level text,status text,created_at timestamptz,consent_marketing boolean,lost_reason text,assigned_user_id int,assigned_at timestamptz,response_due_at timestamptz,first_response_at timestamptz) ON COMMIT DROP;
 CREATE TEMP TABLE viewings(id int,lead_id int,property_id int,viewing_time timestamptz,status text DEFAULT 'NEW',no_show_at timestamptz) ON COMMIT DROP;
 CREATE TEMP TABLE viewing_reschedule_tasks(id int,viewing_id int,status text) ON COMMIT DROP;
 CREATE TEMP TABLE lead_events(lead_id int,type text,note text,created_at timestamptz) ON COMMIT DROP;

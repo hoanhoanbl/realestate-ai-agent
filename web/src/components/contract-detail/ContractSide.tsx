@@ -69,6 +69,11 @@ export function MoneyPanel({ contract: c }: { contract: ContractDetail }) {
           {off > 0 ? "Cao" : "Thấp"} hơn niêm yết {Math.abs(off)}%, nên kiểm lại.
         </p>
       )}
+      {c.holdUntil && (
+        <p className="flex justify-between gap-3 border-t border-slate-200 pt-2 text-[13px] text-slate-600">
+          Giữ căn đến <span className="font-semibold text-slate-900">{formatDateTime(c.holdUntil)}</span>
+        </p>
+      )}
     </Panel>
   );
 }
@@ -180,7 +185,7 @@ export function SignaturePanel({ contract: c }: { contract: ContractDetail }) {
     ["Duyệt bởi", c.approvedBy ?? "–"],
   ];
   return (
-    <Panel icon="sign" title="Chữ ký khách" badge={<Badge tone="green">Đã ký</Badge>}>
+    <Panel icon="sign" title="Chữ ký khách" badge={c.status === "CANCELLED" ? <Badge tone="red">Đã huỷ</Badge> : <Badge tone="green">Đã ký</Badge>}>
       {c.signature && (
         // Chữ ký là ảnh base64 do khách vẽ, không qua next/image
         // eslint-disable-next-line @next/next/no-img-element

@@ -102,7 +102,8 @@ function ContractDetailContent() {
   }
 
   const isManager = session?.user.role === "MANAGER";
-  const signed = contract?.status === "SIGNED";
+  // Huỷ sau khi ký vẫn giữ chữ ký và bản lưu
+  const signed = contract?.status === "SIGNED" || contract?.status === "CANCELLED";
   const drafting = contract?.status === "DRAFTING";
 
   return (
@@ -146,6 +147,7 @@ function ContractDetailContent() {
                       signature: contract.signature,
                       signedAt: contract.signedAt,
                       signedIp: contract.signedIp,
+                      cancelledAt: contract.cancelledAt,
                     }}
                   />
                 ) : drafting ? (

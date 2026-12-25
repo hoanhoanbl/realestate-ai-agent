@@ -34,10 +34,11 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "DRAFTING", label: "Đang soạn" },
   { value: "REJECTED", label: "Từ chối" },
   { value: "EXPIRED", label: "Hết hạn" },
+  { value: "CANCELLED", label: "Đã huỷ" },
 ];
 
 // Thứ tự khi xếp theo cột Trạng thái
-const STATUS_ORDER: ContractStatus[] = ["DRAFTING", "PENDING_APPROVAL", "SENT", "SIGNED", "REJECTED", "EXPIRED"];
+const STATUS_ORDER: ContractStatus[] = ["DRAFTING", "PENDING_APPROVAL", "SENT", "SIGNED", "REJECTED", "EXPIRED", "CANCELLED"];
 
 function Summary({ label, value, hint, tone }: { label: string; value: string | number; hint?: string; tone: string }) {
   return (
@@ -156,7 +157,7 @@ export default function ContractsPage() {
       align: "right",
       cell: (r) => (
         <span className="inline-flex gap-1.5">
-          {r.status === "SIGNED" && (
+          {(r.status === "SIGNED" || r.status === "CANCELLED") && (
             <Link href={`/admin/hop-dong/${r.id}/in`} target="_blank" title="In / Lưu PDF" aria-label={`In hoặc lưu PDF ${contractCode(r.id)}`} className={rowActionClass()}>
               <Icon name="printer" className="h-4 w-4" /> In
             </Link>

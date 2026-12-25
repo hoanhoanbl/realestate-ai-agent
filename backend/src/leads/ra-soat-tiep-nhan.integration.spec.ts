@@ -1,3 +1,4 @@
+import { UsersService } from '../users/users.service';
 import { ConflictException, ForbiddenException, Module, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
@@ -100,6 +101,7 @@ const slotIso = (n: number) => bookableSlots(new Date())[n].toISOString();
         { provide: ViewingsService, useValue: viewings },
         { provide: ChatLogsService, useValue: new ChatLogsService(repo(ChatLog)) },
         { provide: JwtService, useValue: jwt },
+        { provide: UsersService, useValue: new UsersService(repo(User)) },
         { provide: DataSource, useValue: db },
       ],
     })

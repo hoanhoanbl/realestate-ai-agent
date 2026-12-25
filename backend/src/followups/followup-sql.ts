@@ -26,7 +26,7 @@ export const FOLLOWUP_BASE_SQL = `SELECT l.id AS lead_id,l.name,l.email,l.phone,
  AND e.note='viewing='||v.id::text||';time='||to_char(date_trunc('milliseconds',v.viewing_time) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
  AND e.created_at>v.viewing_time-interval '24 hours' AND e.created_at<=statement_timestamp())
  -- Lịch vừa chốt: thư xác nhận đang trên đường gửi. Chờ lượt quét sau để khách không nhận hai thư liền nhau.
- OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='STATUS_CHANGED' AND e.note LIKE 'NEW -> CONFIRMED%'
+ OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='STATUS_CHANGED' AND e.note LIKE '%-> CONFIRMED%'
  AND e.created_at>statement_timestamp()-interval '15 minutes')) AS confirmation_covers_reminder,
  EXISTS(SELECT 1 FROM viewing_reschedule_tasks rt WHERE rt.viewing_id=v.id AND rt.status='OPEN') AS has_open_reschedule_request,
  (${completed('FEEDBACK')} OR ${legacy('FEEDBACK_ASKED')}) AS feedback_asked,

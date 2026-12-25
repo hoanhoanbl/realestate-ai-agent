@@ -35,7 +35,7 @@ assert(workflow.connections['Cấu hình'].main[0].some(e => e.node === 'Nhắc 
 assert(query.includes("COALESCE(s.property_status,'AVAILABLE')<>'SOLD'"), 'L2 selector phải chặn căn SOLD');
 assert(query.includes('NOT s.confirmation_covers_reminder'), 'L2 selector phải tích hợp FE-54');
 assert(query.includes("latest_v.status='ATTENDED'"), 'L2 hỏi cảm nhận theo buổi đã xem gần nhất, kể cả khi buổi sau bị huỷ');
-assert(query.includes("NEW -> CONFIRMED%"), 'L2 không nhắc khi thư chốt lịch còn đang gửi');
+assert(query.includes("%-> CONFIRMED%"), 'L2 không nhắc khi thư chốt lịch còn đang gửi');
 assert(query.includes('NOT s.has_open_reschedule_request'), 'L2 selector phải tạm hoãn nhắc khi đang có yêu cầu đổi giờ mở');
 
 const code = name => workflow.nodes.find(n => n.name === name).parameters.jsCode;

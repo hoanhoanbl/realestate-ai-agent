@@ -82,7 +82,7 @@ Chế độ `update` (sửa tin Telegram bằng `telegramMessageId`) vẫn còn 
 | Luồng gọi | Khi nào | Cách gọi |
 |---|---|---|
 | [Luồng 1](luong-1-dat-lich.md) | Lead mới đặt lịch, kèm điểm AI và nút Duyệt, Đổi giờ | Mới (`assigneeId`) |
-| [Luồng 6](luong-6-telegram-agent.md), `Báo nhân viên` | Khách muốn gặp người, hoặc bot chưa trả lời được | Cũ (nhóm sale chung) |
+| [Luồng 6](luong-6-telegram-agent.md), `Báo nhân viên` | Khách muốn gặp người, hoặc bot chưa trả lời được | Mới (`assigneeId` của người phụ trách, `0` khi chat chưa gắn lead) |
 | [Luồng 6](luong-6-telegram-agent.md), `Báo sale khách mới` | Khách để lại số trong bot | Mới (`assigneeId` của lead) |
 | [Luồng 2](luong-2-follow-up.md) | Nhắc và cảnh báo của follow-up | Cũ, `emailTo` là quản lý |
 

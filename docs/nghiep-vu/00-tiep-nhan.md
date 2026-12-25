@@ -4,7 +4,7 @@ Phần nền cho cả 4 vế của đề tài: khách vào hệ thống từ đ�
 
 Thuộc hành trình: **giai đoạn 1 (thu lead)**, **2 (chạm đầu tiên)** và phần máy của **4 (sàng lọc)**. Bản đồ hành trình và cách đọc nhãn: [vai-tro-va-trang-thai.md](vai-tro-va-trang-thai.md) mục 1. Giai đoạn tiếp theo: [01-visits.md](01-visits.md) (hẹn xem) hoặc [03-lead-follow-up.md](03-lead-follow-up.md) (khách chưa liên hệ được).
 
-Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
+Cập nhật lần cuối: 25/12/2026 (rà soát trước `v0.5.0`).
 
 ## Tóm tắt các giai đoạn
 
@@ -79,12 +79,25 @@ Dành cho khách đến thẳng tay sale, không qua web hay bot. Trước đây
 
 ## 2. Nhận ra khách cũ **[Đang chạy]**
 
-- Khoá nhận ra khách là **số điện thoại đã chuẩn hoá**: bỏ dấu cách, dấu chấm, gạch ngang, đổi `+84` thành `0`. Email chỉ là thông tin phụ.
+- Khoá nhận ra khách là **số điện thoại đã chuẩn hoá**: bỏ dấu cách, dấu chấm, gạch ngang, ngoặc, đổi mã nước `+84`, `0084`, `84` ở đầu (kể cả khi viết thừa số 0) thành `0`. `84905123456`, `+840905123456` và `0905 123 456` là một số. Email chỉ là thông tin phụ.
 - Kênh nào cũng kiểm tra trùng trước khi tạo lead. Trùng thì không tạo lead mới:
-  - Web và bot: gắn yêu cầu mới (buổi xem, tin nhắn) vào lead cũ, giữ sale cũ.
+  - Web và bot: gắn yêu cầu mới (buổi xem, tin nhắn) vào lead cũ. Ai phụ trách: mục 4.
+  - Khách đang mở nhắn lại bot: điều khách cần được ghi vào lịch sử lead và báo người phụ trách. Lead tính là có hoạt động, nhưng **không** tính là sale đã phản hồi và không đổi hạn.
+  - Đường công khai không trả thông tin của lead cũ. Người gửi form chỉ nhận mã yêu cầu và giờ xem; số đang có lịch hoặc hợp đồng thì chỉ nhận một câu chung, không nêu giờ hay loại hồ sơ.
   - Nhập tay: form báo "Số này đã có: lead #… …, đang do … phụ trách" và mời mở lead cũ.
 - Lead cũ đã "Không mua" mà khách quay lại đặt lịch thì mở lại lead đó, xoá lý do đóng, vẫn giao sale cũ nếu sale đó còn nhận khách.
+- Người phụ trách hoặc quản lý cũng mở lại được lead "Không mua" bằng nút **"Mở lại khách"**: lead về "Đang tư vấn", xoá lý do đóng, tính lại hạn phản hồi. Người phụ trách tự mở thì giữ khách. Quản lý mở thì chọn được người phụ trách; không chọn thì theo quy tắc khách cũ quay lại ở mục 4.
 - Hồ sơ trùng có từ trước FE-33 không tự gộp; trang lead hiện mục "Các lần đặt khác" để nhân viên thấy.
+
+### 2.1. Sửa thông tin khách **[Đang chạy]**
+
+| Ô | Ai sửa | Bị chặn khi |
+|---|---|---|
+| Họ tên, email | Người phụ trách, quản lý | Hợp đồng đang chờ duyệt, đã gửi hoặc đã ký |
+| Số điện thoại | Chỉ quản lý | Như trên, hoặc số đang thuộc lead khác |
+| Ngân sách, nhu cầu | Người phụ trách, quản lý | Không |
+
+Đổi email thì khách phải đồng ý nhận email chăm sóc lại, vì lần đồng ý trước gắn với địa chỉ cũ. Mỗi lần sửa ghi vào lịch sử lead ô nào đổi từ gì sang gì (email, số điện thoại được che), và không tính là thao tác chăm khách.
 
 ## 3. Một lead là một khách **[Đang chạy]**
 
@@ -108,13 +121,16 @@ Nhiều buổi xem mở cùng lúc, mỗi buổi duyệt riêng: **[Làm sau]**,
 |---|---|
 | Web, bot | **Chia lần lượt** cho các sale đang nhận khách, không phân biệt HOT/WARM/COLD |
 | Nhân viên nhập tay | Người nhập (đổi được trong form) |
-| Khách cũ quay lại | Sale cũ nếu còn nhận khách; không thì chia lần lượt |
+| Khách cũ đặt lịch mới, hoặc lead "Không mua" được mở lại | Sale cũ nếu còn nhận khách; đang tắt "Đang nhận khách" hoặc tài khoản đã khoá thì chia lần lượt |
+| Khách đang mở nhắn lại bot (không đặt lịch) | Vẫn sale cũ |
 | Không có sale nào đang nhận khách | Quản lý |
 
+- Tài khoản đã khoá không được chia, không được chuyển khách sang, kể cả quản lý.
+- Mỗi lần khách cũ đặt lịch mới, hạn phản hồi 2 giờ làm việc tính lại từ đầu, dù sale không đổi.
 - Mỗi sale có công tắc **"Đang nhận khách"** (trang Tài khoản). Nghỉ phép, ốm thì tắt; lượt chia bỏ qua người đang tắt.
 - Lead nhập tay cũng tính một lượt cho người nhập, để số khách giữa các sale cân bằng.
 - Khách mới đặt lịch: lượt chia bỏ qua sale đang có buổi xem ở căn khác cách giờ khách chọn dưới 90 phút; sale bị bỏ qua giữ nguyên lượt **[Đang chạy]**, quy tắc ở [01-visits.md](01-visits.md) mục 1.6.
-- Quản lý chuyển lead sang sale khác bất cứ lúc nào trên trang lead. Mỗi lần chia, chuyển ghi vào nhật ký lead. Ngoại lệ: lead đang có buổi xem "Chờ xem" mà sale mới bận trong vòng 90 phút quanh giờ đó thì **không chuyển được** **[Đang chạy]**, quy tắc ở [01-visits.md](01-visits.md) mục 1.6.
+- Quản lý chuyển lead sang sale khác bất cứ lúc nào trên trang lead. Mỗi lần chia, chuyển ghi vào nhật ký lead. Người mới nhận thông báo riêng: tên, số điện thoại của khách, lý do, hạn phản hồi, link hồ sơ. Ngoại lệ: lead đang có buổi xem "Chờ xem" mà sale mới bận trong vòng 90 phút quanh giờ đó thì **không chuyển được** **[Đang chạy]**, quy tắc ở [01-visits.md](01-visits.md) mục 1.6.
 - Quản lý kiểm tra việc chia có đều không ở trang **Đội sale** ([04-sales-analytics.md](04-sales-analytics.md) mục 3).
 
 Vì sao chia lần lượt:
@@ -145,13 +161,14 @@ Chiều  Bình tắt "Đang nhận khách"            -> khách mới chỉ chia
 - Lead thiếu ngân sách (nhập tay, bot) vẫn được chấm; AI không đủ căn cứ thì để WARM.
 - Sale bổ sung ngân sách hoặc nhu cầu thì chấm lại.
 - Mức khách quyết định nội dung thư "đã nhận yêu cầu". Mức **không** quyết định ai phụ trách, và từ FE-45 không còn quyết định khách có được chăm sau buổi xem hay không ([03-lead-follow-up.md](03-lead-follow-up.md) mục 4).
-- AI hoặc luồng 1 lỗi: lead có trạng thái xử lý AI `FAILED`, Error workflow báo quản lý. Nhân viên vẫn xử lý tay được trên web admin.
+- Điểm luôn là số nguyên 0–100; mức suy từ điểm, không lấy mức AI tự ghi.
+- AI hoặc thư cho khách lỗi: lead có trạng thái xử lý AI `FAILED`, sale phụ trách **vẫn** nhận thông báo có nút duyệt, đổi giờ, kèm câu "AI chưa chấm được" hoặc "Thư cho khách chưa gửi được".
 
 Phần sàng lọc của người (hỏi ngân sách, khả năng vay, thời gian cần mua) do sale làm khi gọi khách, ghi vào ghi chú hoặc sửa ngân sách, nhu cầu trên trang lead.
 
 ## 6. Bot Telegram ghi nhận khách **[Đang chạy]**
 
-Khi khách để lại số trong bot, chat Telegram đó được gắn vào lead (bảng `chat_logs`): log cũ của chat chưa thuộc lead nào chuyển sang lead, log sau tự theo lead. Một chat theo lead đầu tiên; để lại số thứ hai trong cùng chat không chuyển chat sang lead mới. Sale phụ trách nhận thông báo ngay ("Khách Telegram để lại số", hoặc "Khách cũ nhắn lại" nếu số đã có hồ sơ) và đọc lịch sử chat trong trang lead. Bot không hỏi email, ngân sách và không thu đồng ý nhận tin quảng cáo. Chi tiết: [FE-36](../fe-36-bot-ghi-nhan-khach.md).
+Khi khách để lại số trong bot, chat Telegram đó được gắn vào lead (bảng `chat_logs`): log cũ của chat chưa thuộc lead nào chuyển sang lead, log sau tự theo lead. Một chat theo lead đầu tiên; để lại số thứ hai trong cùng chat không chuyển chat sang lead mới. Sale phụ trách nhận thông báo ngay ("Khách Telegram để lại số", hoặc "Khách cũ nhắn lại" nếu số đã có hồ sơ) và đọc lịch sử chat trong trang lead. Khách chỉ viết "gọi lại cho tôi số 09…" thì số đó cũng được lưu ngay. Khách muốn gặp nhân viên thì báo người phụ trách lead gắn với chat; chat chưa gắn lead thì báo quản lý, không gửi vào nhóm Telegram chung. Bot chỉ tra lịch đã đặt của lead gắn với chính chat đó. Bot không hỏi email, ngân sách và không thu đồng ý nhận tin quảng cáo. Chi tiết: [FE-36](../fe-36-bot-ghi-nhan-khach.md).
 
 Bot còn trả lời câu hỏi về căn nhà bằng RAG (luồng 6b nạp tri thức) và đặt lịch hộ khách theo quy tắc khung giờ ở [01-visits.md](01-visits.md) mục 1.
 
@@ -180,6 +197,7 @@ Hệ thống **chỉ đo những gì xảy ra trong hệ thống**. Gọi điệ
 | Hạn thao tác đầu tiên | **2 giờ**, chỉ tính giờ làm việc **08:00–21:00** mỗi ngày, kể cả cuối tuần, giờ Việt Nam | `backend/src/leads/intake-rules.ts`, cột `response_due_at` |
 | Quá hạn | Luồng 2 (chạy mỗi giờ) báo quản lý một lần. Quản lý duyệt thay hoặc chuyển sale | Tác vụ `STAFF_NUDGE` |
 | Lead được chuyển sale | Sale mới có 2 giờ làm việc tính từ lúc nhận | |
+| Khách cũ đặt lịch mới, lead được mở lại | Tính lại 2 giờ làm việc | |
 | Lỗi khi báo quản lý | Thử lại sau 6 giờ | `followup-sql.ts` |
 
 ```

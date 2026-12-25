@@ -121,7 +121,7 @@ Chung cho mọi callback:
 - `score`: số nguyên 0-100
 - `staffNotified`: `true` nếu ít nhất một kênh (email hoặc Telegram) báo được cho nhân viên; `false` nếu không kênh nào gửi được. Luồng 1 báo sale phụ trách ở **mọi** mức, nên thường là `true`.
 - `approvalUrl` (tùy chọn, **bỏ từ FE-35**): luồng 1 không còn chờ duyệt nên không gửi nữa; backend vẫn nhận trường này cho các lần chạy cũ đang chờ lúc deploy.
-- Backend lưu các trường trên và đặt `automationStatus = COMPLETED`.
+- Backend lưu các trường trên và đặt `automationStatus = COMPLETED`. Riêng `emailSent: false` (thư cho khách không gửi được) thì lưu điểm nhưng đặt `FAILED`, giữ `automationError` đã báo trước đó.
 
 ### 2.2. Báo lỗi (n8n hỏng giữa chừng)
 
@@ -176,7 +176,7 @@ Bảng tóm tắt các API chính; chi tiết từng nhóm ở các mục 3.1 đ
 
 | Method | Đường dẫn | Mô tả |
 |---|---|---|
-| POST | `/api/viewings` | Khách đăng ký xem nhà; tạo lead + viewing, gọi webhook n8n (nhận kèm `source`) |
+| POST | `/api/viewings` | Khách đăng ký xem nhà; tạo lead + viewing, gọi webhook n8n (nhận kèm `source`). Trả đúng `{viewing: {id, viewingTime}, lead: {id}}`, không trả thông tin khách |
 | GET | `/api` | Công khai. Kiểm tra backend đang chạy |
 | GET | `/api/leads` | Danh sách khách (lọc theo `?level=HOT`), mới nhất trước; sale chỉ nhận khách của mình (mục 3.11) |
 | GET | `/api/leads/{id}` | Chi tiết một khách (trả thêm viewing, property, source) |
@@ -234,8 +234,7 @@ Chặn đặt trùng và lạm dụng cho `POST /api/viewings` (khách, bot):
 | Ô ẩn `website` (honeypot) có chữ. Form web luôn gửi rỗng; không lưu gì | `400` | `Yêu cầu không hợp lệ` |
 | Căn không còn `AVAILABLE` (đã giữ cọc, đã bán, ẩn), kể cả khi vừa đổi trạng thái lúc đặt | `400` | `Căn nhà này hiện không nhận đặt lịch xem` |
 | Căn đã có lịch cách dưới 60 phút (kiểm tra có khoá theo căn nên hai yêu cầu cùng lúc không cùng lọt) | `409` | `Khung giờ này đã có khách hẹn xem căn này (lúc …)` |
-| Cùng email đã có lịch chờ cho căn này | `409` | `Bạn đã có lịch xem căn này lúc …` |
-| Khách đang có hợp đồng cọc | `409` | `Bạn đang làm hợp đồng đặt cọc với chúng tôi…` |
+| Số điện thoại đang có buổi xem mở, đang làm hoặc đã ký hợp đồng cọc | `409` | `Số điện thoại này đang có lịch hoặc hồ sơ đang xử lý; nhân viên sẽ liên hệ với anh/chị.` Cùng một câu, không nêu giờ hay loại hồ sơ |
 | Quá giới hạn theo IP | `429` | Mặc định 5 lần mỗi 10 phút (`BOOKING_RATE_LIMIT`, `BOOKING_RATE_TTL_MS`) |
 
 - Request có header `X-Webhook-Secret` đúng (luồng 6) được miễn giới hạn `429`, vì mọi khách Telegram đi chung IP của n8n.
@@ -278,9 +277,11 @@ Quy tắc nghiệp vụ: [nghiep-vu/00-tiep-nhan.md](nghiep-vu/00-tiep-nhan.md).
 | Method | Đường dẫn | Quyền | Nội dung |
 |---|---|---|---|
 | POST | `/api/leads` | JWT | Nhân viên thêm khách ngoài hệ thống (FE-33, FE-37) |
-| POST | `/api/leads/intake` | Secret | Bot và n8n tạo khách; tra trùng theo số điện thoại; nhận thêm `chatId?` (mục 3.3) |
+| POST | `/api/leads/intake` | Secret | Bot và n8n tạo khách; tra trùng theo số điện thoại; nhận thêm `chatId?` (mục 3.3). Trả `{lead: {id, name, phone, needs, assignedUserId}, created, reopened}`; `name`, `phone`, `needs` là điều vừa gửi lên, không phải dữ liệu đã lưu |
 | GET | `/api/leads/lookup?phone=` | JWT | Tra khách theo số điện thoại; trả `{lead}` (`null` nếu chưa có). `lead` có `canOpen`; khách của người khác thì `name`, `status` là `null` |
-| PUT | `/api/leads/{id}/assignee` | Quản lý | `{assignedUserId, note?}`: chuyển khách sang sale khác |
+| PATCH | `/api/leads/{id}` | JWT, người phụ trách hoặc quản lý | `{name?, email?, budget?, needs?, phone?}`: chỉ sửa ô được gửi; `email`, `budget`, `needs` nhận `null` để xoá. Trả lead. `phone` chỉ quản lý (`403`), trùng khách khác `409`. Có hợp đồng `PENDING_APPROVAL`/`SENT`/`SIGNED` thì đổi tên, email, số trả `409`. Đổi email thì rút quyền nhận thư chăm sóc. Ghi `LEAD_UPDATED` |
+| POST | `/api/leads/{id}/reopen` | JWT, người phụ trách hoặc quản lý | `{note?, assignedUserId?}`: `LOST` → `CONSULTING`, xoá `lost_reason`, hạn phản hồi mới, ghi `LEAD_REOPENED`. `assignedUserId` chỉ quản lý (`403`). Không còn `LOST`: `409`. Trả lead (`201`) |
+| PUT | `/api/leads/{id}/assignee` | Quản lý | `{assignedUserId, note?}`: chuyển khách sang sale khác; người mới nhận thông báo (luồng `backend-gui-thong-bao`) |
 | POST | `/api/leads/{id}/notes` | JWT | `{note}`: ghi chú kết quả liên hệ vào dòng thời gian |
 | POST | `/api/leads/{id}/contacted` | JWT, người phụ trách hoặc quản lý | FE-44 local: body rỗng, trả lead có `contactedAt`; lặp lại giữ mốc và không thêm `CONTACTED` lần nữa |
 | POST | `/api/leads/{id}/contact-attempts` | JWT, người phụ trách hoặc quản lý | FE-44 local: `{result: NO_ANSWER \| BUSY \| CALL_BACK \| WRONG_NUMBER}`; trả lead, ghi `CONTACT_ATTEMPTED`, không đặt `contactedAt` |
@@ -450,7 +451,7 @@ Người phụ trách là `leads.assigned_user_id`. Backend kiểm tra ở từn
 |---|---|---|---|
 | Danh sách khách, buổi xem (`GET /viewings`), hợp đồng, số liệu `/stats`, `/stats/tasks`, `/stats/funnel` | Có | Không có trong kết quả | Tất cả |
 | Hồ sơ, dòng thời gian, lịch sử chat, cảm nhận, chi tiết hợp đồng, bản đã ký | Xem | `403` | Xem |
-| Duyệt, đổi giờ, điểm danh, đổi trạng thái, ghi chú, liên hệ, lập / soạn lại / huỷ hợp đồng, đóng việc đổi giờ | Làm | `403` | Làm |
+| Sửa thông tin (trừ số điện thoại), mở lại, duyệt, đổi giờ, điểm danh, đổi trạng thái, ghi chú, liên hệ, lập / soạn lại / huỷ hợp đồng, đóng việc đổi giờ | Làm | `403` | Làm |
 | Lịch chung `GET /viewings/schedule` | Đủ thông tin, `canOpen: true` | Chỉ giờ, căn, `assignedUserName`; `canOpen: false`, `leadId`, `leadName`, `leadPhone`, `leadLevel` là `null` | Đủ thông tin |
 
 Với dòng `canOpen: false`, `leadStatus` chỉ là `NEW` / `CONFIRMED` (để biết buổi đã chốt chưa) hoặc `null`; buổi đã huỷ và buổi chờ duyệt của khách đã `LOST` không được trả về. Báo lỗi trùng số điện thoại hoặc trùng căn cũng không nêu tên khách của người khác.
@@ -474,7 +475,7 @@ Giá trị `viewings.status`: `NEW` (chờ xử lý), `ATTENDED` (khách đã đ
 Giá trị `leads.status`: `CONSULTING`, `NEW`, `CONFIRMED`, `VIEWED`, `DEPOSIT`, `SIGNED`, `LOST`. Lý do mất khách (`LOST`): `NO_SHOW`, `NOT_INTERESTED`, `CUSTOMER_CANCELLED`, `EXPIRED`, `OTHER`.
 
 Giá trị `lead_events.type` (danh sách đầy đủ ở `backend/src/leads/lead.constants.ts`):
-- Tiếp nhận và phân công: `LEAD_CREATED`, `LEAD_ASSIGNED`, `LEAD_REASSIGNED`, `LEAD_REOPENED`, `NOTE_ADDED`, `RESPONSE_OVERDUE`
+- Tiếp nhận và phân công: `LEAD_CREATED`, `LEAD_ASSIGNED`, `LEAD_REASSIGNED`, `LEAD_REOPENED`, `LEAD_UPDATED`, `NOTE_ADDED`, `RESPONSE_OVERDUE`
 - Luồng 1: `AI_SCORED`, `APPROVED`, `RESCHEDULE_REQUESTED`, `APPROVAL_TIMEOUT`
 - Luồng 2: `REMINDER_SENT`, `FEEDBACK_ASKED`, `WARM_NUDGE_SENT`, `WARM_NURTURE_STARTED`, `HOT_NUDGE_SENT`, `COLD_NURTURE_STARTED`, `LEAD_EXPIRED`, `LEAD_EXPIRED_NOTIFIED`, `STAFF_NUDGE_SENT`, `FOLLOWUP_FAILED`, `ATTENDANCE_CHECK_SENT`, `ATTENDANCE_ESCALATED`
 - Lịch xem: `VIEWING_RESCHEDULED`, `VIEWING_NO_SHOW`, `VIEWING_CANCELLED`, `CUSTOMER_RESCHEDULE_REQUESTED`
@@ -511,6 +512,7 @@ Cần `X-Webhook-Secret`. Bảng `chat_logs` tự tạo khi backend khởi độ
 | Method | Đường dẫn | Nội dung |
 |---|---|---|
 | POST | `/api/chat-logs` | `{chatId, route, question, reply, channel?, usedFallback?, escalated?, staffNotified?, executionId?}`; trả `{id}` |
+| GET | `/api/chat-logs/owner?chatId=` | `{leadId, assignedUserId}` của lead gắn với chat Telegram này gần nhất. Chat chưa gắn lead: cả hai `null`; lead chưa có người phụ trách hoặc người đó đã khoá: `assignedUserId` là `null` (n8n báo quản lý) |
 
 `route`: `COMMAND` (lệnh /start, tin không phải chữ), `BLOCKED` (Guardrails chặn), `AGENT` (AI Agent trả lời), `STAFF` (khách muốn gặp nhân viên), `OUT_OF_SCOPE` (ngoài phạm vi). Backend che email và dãy số bắt đầu bằng 0 hoặc +84 dài 9-12 chữ số (số điện thoại, CCCD) trong `question`, `reply` trước khi lưu. Cách luồng 6 chạy: [luong/luong-6-telegram-agent.md](luong/luong-6-telegram-agent.md).
 
@@ -587,3 +589,4 @@ Các event mới trên `lead_events`: `CARE_EMAIL_CONSENT_GRANTED`, `CARE_EMAIL_
 | 20/11/2026 | Hoàng | FE-48: `POST /api/contracts` nhận `agreedPrice?`; `GET /api/contracts/{id}` thêm `agreedPrice`, khối `archive` và bỏ đường dẫn file; `GET /api/sign/{token}` thêm `agreedPrice`; thêm `GET /api/contracts/{id}/signed-file`; `Content-Disposition` và `X-Archive-Verified` được expose cho CORS |
 | 21/12/2026 | Nhóm phát triển | `harden-core-n8n-workflows`: thêm mục 9 (quyền nhận thư L9, `viewing_reschedule_tasks`, `delivery_actions`, `feedback_outbox_events`, `l1b-prepare/finalize`, `contracts/:id/l3-state`, `reports/funnel-metrics`) và gỡ toàn bộ endpoint/webhook Mautic |
 | 25/12/2026 | Hoàng | Quyền theo người phụ trách (mục 3.11): sale chỉ xem và xử lý khách của mình; `GET /viewings/schedule` thêm `canOpen`, `assignedUserId`, `assignedUserName` và che khách của người khác; `GET /leads/lookup` thêm `canOpen` |
+| 25/12/2026 | Hoàng | Rà soát tiếp nhận: `POST /api/viewings` và `POST /api/leads/intake` không trả dữ liệu đã lưu của khách, `409` theo số điện thoại chỉ còn một câu trung tính; thêm `PATCH /api/leads/{id}`, `POST /api/leads/{id}/reopen`, `GET /api/chat-logs/owner`; số điện thoại nhận thêm `84…`, `0084…`, `+840…`; `ai-result` với `emailSent: false` giữ `FAILED` |

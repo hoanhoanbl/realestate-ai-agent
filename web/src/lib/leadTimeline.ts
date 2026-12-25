@@ -41,6 +41,7 @@ const STAFF = new Set([
   "CONTACTED",
   "CONTACT_ATTEMPTED",
   "LEAD_REASSIGNED",
+  "LEAD_UPDATED",
   "CONTRACT_CREATED",
   "CONTRACT_PRICE_AGREED",
   "CONTRACT_SENT",
@@ -60,6 +61,8 @@ const LOOK: Record<string, [IconName, TimelineTone]> = {
   LEAD_CREATED: ["users", "blue"],
   LEAD_ASSIGNED: ["users", "slate"],
   LEAD_REASSIGNED: ["users", "slate"],
+  LEAD_REOPENED: ["history", "blue"],
+  LEAD_UPDATED: ["pencil", "slate"],
   AI_SCORED: ["sparkles", "violet"],
   APPROVED: ["calendar", "green"],
   VIEWING_RESCHEDULED: ["clock", "amber"],
@@ -141,7 +144,7 @@ export function toTimeline(events: LeadEvent[]): TimelineItem[] {
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id)
     .map((ev) => {
       const byName = /bởi ([^)]+)\)/.test(ev.note ?? "");
-      const group: TimelineGroup = CUSTOMER.has(ev.type) ? "CUSTOMER" : STAFF.has(ev.type) || ev.actorUserId || byName ? "STAFF" : "AUTO";
+      const group: TimelineGroup = CUSTOMER.has(ev.type) && !(ev.type === "LEAD_REOPENED" && ev.actorUserId) ? "CUSTOMER" : STAFF.has(ev.type) || ev.actorUserId || byName ? "STAFF" : "AUTO";
       const [icon, tone] = LOOK[ev.type] ?? ["clock", "slate"];
       return { id: ev.id, at: ev.createdAt, group, icon, tone, title: eventLabel(ev.type), detail: cleanNote(ev.type, ev.note ?? "") };
     });

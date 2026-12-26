@@ -62,6 +62,8 @@ if (require.main === module) {
   assert.equal(created.captured, true); assert.equal(created.returning, false);
   assert.equal(created.assigneeId, 5); assert.equal(created.leadId, 30);
   assert.equal(created.reply, 'Đã ghi nhận', 'giữ nguyên dữ liệu câu trả lời');
+  // Dạng thật n8n ghi: tên công cụ bị đổi thành chữ không dấu, kết quả là mảng một phần tử
+  assert.equal(extract([step(JSON.stringify([{ lead, created: true, reopened: false }]), 'L_u_li_n_h_kh_ch')]).captured, true, 'tên công cụ n8n đã đổi');
   const reopened = extract([step({ lead, created: false, reopened: true })]);
   assert.equal(reopened.captured, true); assert.equal(reopened.returning, false);
   const existing = extract([step(JSON.stringify({ lead, created: false, reopened: false }))]);

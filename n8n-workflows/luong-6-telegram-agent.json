@@ -180,12 +180,37 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1980,
+        1960,
         200
       ],
       "id": "6a6e0007-0000-4000-8000-000000000000",
       "name": "Đang soạn tin",
       "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Agent lưu cả bước gọi công cụ vào bộ nhớ, còn cửa sổ nhớ chỉ đếm dòng nên có thể cắt giữa một lượt.\n-- Gemini trả 400 nếu lịch sử mở đầu bằng lượt gọi công cụ, và chat đó lỗi mãi vì tin lỗi không được lưu.\n-- Đếm số dòng từ câu khách của lượt thứ 10 gần nhất, để cửa sổ luôn mở đầu bằng tin của khách.\nSELECT count(*)::int AS rows\nFROM n8n_chat_histories\nWHERE session_id = $1\n  AND id >= (SELECT min(id) FROM (\n    SELECT id FROM n8n_chat_histories\n    WHERE session_id = $1 AND message->>'type' = 'human'\n    ORDER BY id DESC LIMIT 10) luot);",
+        "options": {
+          "queryReplacement": "={{ $('Chuẩn hoá tin nhắn').first().json.sessionKey }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2110,
+        200
+      ],
+      "id": "6a6e0040-0000-4000-8000-000000000000",
+      "name": "Tính cửa sổ nhớ",
+      "credentials": {
+        "postgres": {
+          "id": "postgres_account_id",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
     },
     {
       "parameters": {
@@ -200,7 +225,7 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        2200,
+        2260,
         200
       ],
       "name": "AI Agent tư vấn",
@@ -237,7 +262,7 @@
         "sessionIdType": "customKey",
         "sessionKey": "={{ $('Chuẩn hoá tin nhắn').first().json.sessionKey }}",
         "tableName": "n8n_chat_histories",
-        "contextWindowLength": 10
+        "contextWindowLength": "={{ ($('Tính cửa sổ nhớ').first().json.rows || 20) / 2 }}"
       },
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
       "typeVersion": 1.4,
@@ -532,7 +557,7 @@
           "conditions": [
             {
               "id": "c-gr-err",
-              "leftValue": "={{ !!$json.error }}",
+              "leftValue": "={{ !!$json.error || ($json.checks ?? []).some((c) => c.executionFailed) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -920,7 +945,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// FE-36: tìm kết quả công cụ \"Lưu liên hệ khách\" trong các bước của Agent\nconst base = $json;\nconst ctx = $('Chuẩn hoá tin nhắn').first().json;\nconst steps = $('AI Agent tư vấn').first().json.intermediateSteps;\nlet saved = null;\nfor (const step of Array.isArray(steps) ? steps : []) {\n  if (step?.action?.tool !== 'Lưu liên hệ khách') continue;\n  let obs = step.observation;\n  try {\n    if (typeof obs === 'string') obs = JSON.parse(obs);\n    if (Array.isArray(obs)) obs = obs[0];\n  } catch (e) { obs = null; }\n  const lead = obs && typeof obs === 'object' ? obs.lead : null;\n  // Chỉ coi là đã lưu khi backend trả lead có id; lỗi hoặc văn bản thường thì bỏ qua\n  if (lead && Number(lead.id) > 0) saved = { lead, created: obs.created === true, reopened: obs.reopened === true };\n}\nconst captured = saved !== null;\nreturn [{ json: {\n  ...base,\n  captured,\n  leadId: captured ? Number(saved.lead.id) : null,\n  leadName: captured ? String(saved.lead.name ?? '').slice(0, 100) : '',\n  leadPhone: captured ? String(saved.lead.phone ?? '').slice(0, 40) : '',\n  leadNeeds: captured ? String(saved.lead.needs ?? '').slice(0, 500) : '',\n  assigneeId: captured ? Number(saved.lead.assignedUserId) || 0 : 0,\n  returning: captured ? !(saved.created || saved.reopened) : false,\n  username: ctx.username,\n} }];"
+        "jsCode": "// FE-36: tìm kết quả công cụ \"Lưu liên hệ khách\" trong các bước của Agent\nconst base = $json;\nconst ctx = $('Chuẩn hoá tin nhắn').first().json;\nconst steps = $('AI Agent tư vấn').first().json.intermediateSteps;\n// n8n đổi tên công cụ thành chữ không dấu (\"L_u_li_n_h_kh_ch\") trong các bước, nên so tên sau khi đổi cùng cách\nconst toolName = (s) => String(s ?? '').replace(/[^a-zA-Z0-9]+/g, '_');\nlet saved = null;\nfor (const step of Array.isArray(steps) ? steps : []) {\n  if (toolName(step?.action?.tool) !== toolName('Lưu liên hệ khách')) continue;\n  let obs = step.observation;\n  try {\n    if (typeof obs === 'string') obs = JSON.parse(obs);\n    if (Array.isArray(obs)) obs = obs[0];\n  } catch (e) { obs = null; }\n  const lead = obs && typeof obs === 'object' ? obs.lead : null;\n  // Chỉ coi là đã lưu khi backend trả lead có id; lỗi hoặc văn bản thường thì bỏ qua\n  if (lead && Number(lead.id) > 0) saved = { lead, created: obs.created === true, reopened: obs.reopened === true };\n}\nconst captured = saved !== null;\nreturn [{ json: {\n  ...base,\n  captured,\n  leadId: captured ? Number(saved.lead.id) : null,\n  leadName: captured ? String(saved.lead.name ?? '').slice(0, 100) : '',\n  leadPhone: captured ? String(saved.lead.phone ?? '').slice(0, 40) : '',\n  leadNeeds: captured ? String(saved.lead.needs ?? '').slice(0, 500) : '',\n  assigneeId: captured ? Number(saved.lead.assignedUserId) || 0 : 0,\n  returning: captured ? !(saved.created || saved.reopened) : false,\n  username: ctx.username,\n} }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1228,6 +1253,17 @@
       ]
     },
     "Đang soạn tin": {
+      "main": [
+        [
+          {
+            "node": "Tính cửa sổ nhớ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tính cửa sổ nhớ": {
       "main": [
         [
           {

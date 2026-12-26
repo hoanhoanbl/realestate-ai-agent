@@ -46,7 +46,7 @@
             {
               "id": "c7",
               "name": "managerEmail",
-              "value": "",
+              "value": "={{ $env.MANAGER_EMAIL || 'nhadn2457+quanly@gmail.com' }}",
               "type": "string"
             }
           ]
@@ -178,7 +178,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const input=$json;\nconst cfg=$('Cấu hình').first().json;\nif(input.kind==='ESCALATE' && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(cfg.managerEmail||''))) throw new Error('Thiếu email quản lý');\nreturn {json:{...input,...(input.kind==='ESCALATE'?{emailTo:cfg.managerEmail}:{})}};"
+        "jsCode": "const input=$json;\nconst cfg=$('Cấu hình').first().json;\nif(input.kind==='ESCALATE' && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(cfg.managerEmail||''))) throw new Error('Thiếu email quản lý');\n// Luôn có khoá assigneeId để tin đi riêng: sale phụ trách, 0 = email quản lý. Không vào nhóm Telegram chung.\nreturn {json:{...input,assigneeId:input.kind==='ESCALATE'?0:(Number(input.assigneeId)||0)}};"
       },
       "onError": "continueErrorOutput"
     },
@@ -223,7 +223,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const s=$('Bắt đầu thông báo').item.json;\nif(s.kind==='ESCALATE' && $json.emailSent!==true) throw new Error('Chưa xác nhận email quản lý');\nif($json.emailSent!==true && $json.telegramSent!==true && $json.pushSent!==true) throw new Error('Chưa có kênh nào xác nhận thành công');\nreturn {json:$json};"
+        "jsCode": "const s=$('Bắt đầu thông báo').item.json;\nif(s.kind==='ESCALATE' && $json.emailSent!==true) throw new Error('Chưa xác nhận email quản lý');\nif($json.emailSent!==true && $json.telegramSent!==true) throw new Error('Chưa có kênh nào xác nhận thành công');\nreturn {json:$json};"
       },
       "onError": "continueErrorOutput"
     },
@@ -508,7 +508,8 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "saveManualExecutions": true
+    "saveManualExecutions": true,
+    "errorWorkflow": "errorWfRealestat"
   },
   "pinData": {}
 }

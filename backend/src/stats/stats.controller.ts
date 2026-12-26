@@ -1,7 +1,8 @@
-import { BadRequestException, Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import type { AuthUser } from '../auth/auth.types';
 import { StatsService, TEAM_PERIODS, TeamPeriod } from './stats.service';
 
 @Controller('stats')
@@ -10,20 +11,20 @@ export class StatsController {
 
   @Get()
   @UseGuards(JwtAuthGuard)
-  getStats() {
-    return this.statsService.getStats();
+  getStats(@Req() req: { user: AuthUser }) {
+    return this.statsService.getStats(req.user);
   }
 
   @Get('tasks')
   @UseGuards(JwtAuthGuard)
-  getTasks() {
-    return this.statsService.getTasks();
+  getTasks(@Req() req: { user: AuthUser }) {
+    return this.statsService.getTasks(req.user);
   }
 
   @Get('funnel')
   @UseGuards(JwtAuthGuard)
-  getFunnel() {
-    return this.statsService.getFunnel();
+  getFunnel(@Req() req: { user: AuthUser }) {
+    return this.statsService.getFunnel(req.user);
   }
 
   // Trang Đội sale: khách đang giữ và kết quả theo kỳ của từng người phụ trách (chỉ quản lý)

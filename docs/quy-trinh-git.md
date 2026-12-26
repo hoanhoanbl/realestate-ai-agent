@@ -144,11 +144,11 @@ Người giữ một phần là người sửa phần đó và review mọi PR �
 | Phần | Hoàng | Hậu |
 |---|---|---|
 | Backend | `viewings` (đặt lịch, khung giờ, buổi xem), `contracts`, `properties`, `chat-logs` | `leads`, `users`, `auth`, `followups`, `feedback`, `stats`, `reports`, `n8n` |
-| n8n | Luồng 1, 1b, 3, 6, 6b, Error, sub-workflow "Thông báo nhân viên" | Luồng 2, 4, 5, 7, 8 |
-| Web khách | Mọi trang trong `web/src/app/(khach)` | Script theo dõi Mautic (`MauticTracking.tsx`) |
-| Web admin | Lịch xem, nhà, hợp đồng, khung giao diện (`AdminShell.tsx`, `components/ui`) | Danh sách và chi tiết lead, tài khoản, báo cáo, điểm Mautic |
-| Hạ tầng | `docker-compose.yml`, `docker-compose.prod.yml`, `Caddyfile`, CI, server | `docker-compose.mautic.yml`, cấu hình Mautic |
-| Tài liệu | `docs/nghiep-vu/`, `trien-khai.md`, `quy-trinh-git.md`, `danh-sach-task.md`, `danh-sach-lo-hong.md`, tài liệu luồng của mình | `api-contract.md`, `mautic-setup.md`, tài liệu luồng của mình |
+| n8n | Luồng 1, 1b, 3, 6, 6b, Error, sub-workflow "Thông báo nhân viên" | Luồng 2, 4, 5, 5b |
+| Web khách | Mọi trang trong `web/src/app/(khach)` | - |
+| Web admin | Lịch xem, nhà, hợp đồng, khung giao diện (`AdminShell.tsx`, `components/ui`) | Danh sách và chi tiết lead, tài khoản, báo cáo |
+| Hạ tầng | `docker-compose.yml`, `docker-compose.prod.yml`, `Caddyfile`, CI, server | - |
+| Tài liệu | `docs/nghiep-vu/`, `trien-khai.md`, `quy-trinh-git.md`, `danh-sach-task.md`, `danh-sach-lo-hong.md`, tài liệu luồng của mình | `api-contract.md`, tài liệu luồng của mình |
 
 ### Quy định khi làm
 
@@ -160,7 +160,7 @@ Người giữ một phần là người sửa phần đó và review mọi PR �
    - `web/src/lib/api.ts` (kiểu dữ liệu và hàm gọi API)
 3. **Đầu vào của sub-workflow là hợp đồng.** Muốn đổi đầu vào sub-workflow "Thông báo nhân viên" thì người giữ sub-workflow sửa trước, giữ đầu vào cũ chạy được, người gọi đổi sau.
 4. **Mỗi file JSON n8n chỉ người giữ luồng sửa.** Export lại cả file sau khi sửa trên n8n, không sửa tay hai nơi cùng lúc.
-5. **Trang dùng chung chia component.** Trang chi tiết lead có phần của cả hai: mỗi người viết component riêng trong `web/src/components/` (như `MauticScoreCard.tsx`, `ContactButtons.tsx`), trang chỉ thêm một dòng gọi component.
+5. **Trang dùng chung chia component.** Trang chi tiết lead có phần của cả hai: mỗi người viết component riêng trong `web/src/components/` (như `ContactButtons.tsx`), trang chỉ thêm một dòng gọi component.
 6. **Kéo `dev` về mỗi ngày** trước khi làm (`git fetch` rồi `git merge origin/dev` vào nhánh của mình). Nhánh sống quá 3 ngày thì kéo `dev` trước khi mở PR.
 7. **Quy tắc nghiệp vụ đổi thì sửa tài liệu trong cùng PR** (`docs/nghiep-vu/`). Không để code và tài liệu lệch nhau.
 - Không push thẳng vào `dev` hay `main`, không `push --force` lên hai nhánh này.
@@ -194,8 +194,6 @@ git push origin v0.1.0 v0.2.0
 ```
 
 Máy nào đang ở nhánh `dev` cũ (cả Hoàng và Hậu): `git switch dev`, `git pull` (fast-forward).
-
-App Expo cũ vẫn nằm trong lịch sử `dev` (commit `6a64517`). Tới giai đoạn làm app: tạo `feature/app-expo` từ `dev` rồi `git checkout 6a64517 -- app`.
 
 **Bước B. Đưa mọi việc đang làm vào luồng mới**
 

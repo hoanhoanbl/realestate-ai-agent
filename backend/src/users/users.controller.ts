@@ -1,24 +1,45 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
-import { IsString, Matches } from 'class-validator';
+import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { UsersService } from './users.service';
+import { JwtService } from '@nestjs/jwt';
+import { issueSession } from '../auth/access-token';
+import { ChangePasswordDto, ResetPasswordDto, SetActiveDto } from './dto/account.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import type { AuthUser } from '../auth/auth.types';
+import { LoginThrottlerGuard } from '../auth/login-throttler.guard';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateRoutingDto } from './dto/update-routing.dto';
-
-class PushTokenDto {
-  // Token Expo Push có dạng ExponentPushToken[xxxx]
-  @IsString()
-  @Matches(/^Expo(nent)?PushToken\[[A-Za-z0-9_-]+\]$/, { message: 'token không đúng định dạng Expo Push' })
-  token: string;
-}
 
 @Controller('users')
 @UseGuards(JwtAuthGuard)
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly jwtService: JwtService,
+  ) {}
+
+  // Đặt trước :id/password. Trả token mới để tab đang dùng không bị đăng xuất.
+  @Put('me/password')
+  @UseGuards(LoginThrottlerGuard)
+  async changeMyPassword(@Body() dto: ChangePasswordDto, @Req() req: { user: AuthUser }) {
+    const user = await this.usersService.changePassword(req.user.id, dto.currentPassword, dto.newPassword);
+    return issueSession(this.jwtService, user);
+  }
+
+  @Put(':id/active')
+  @UseGuards(RolesGuard)
+  @Roles('MANAGER')
+  setActive(@Param('id', ParseIntPipe) id: number, @Body() dto: SetActiveDto, @Req() req: { user: AuthUser }) {
+    return this.usersService.setActive(id, dto.active, req.user);
+  }
+
+  @Put(':id/password')
+  @UseGuards(RolesGuard)
+  @Roles('MANAGER')
+  resetPassword(@Param('id', ParseIntPipe) id: number, @Body() dto: ResetPasswordDto, @Req() req: { user: AuthUser }) {
+    return this.usersService.resetPassword(id, dto.password, req.user);
+  }
 
   @Get('me/routing')
   myRouting(@Req() req: { user: AuthUser }) {
@@ -49,21 +70,5 @@ export class UsersController {
   @Roles('MANAGER')
   create(@Body() dto: CreateUserDto) {
     return this.usersService.create(dto);
-  }
-
-  // App nhân viên đăng ký để nhận thông báo đẩy khi có khách mới
-  @Post('me/push-token')
-  @HttpCode(200)
-  async setPushToken(@Body() dto: PushTokenDto, @Req() req: { user: AuthUser }) {
-    await this.usersService.setPushToken(req.user.id, dto.token);
-    return { ok: true };
-  }
-
-  // Đăng xuất khỏi app thì gỡ token để không nhận thông báo nữa
-  @Delete('me/push-token')
-  @HttpCode(200)
-  async clearPushToken(@Req() req: { user: AuthUser }) {
-    await this.usersService.setPushToken(req.user.id, null);
-    return { ok: true };
   }
 }

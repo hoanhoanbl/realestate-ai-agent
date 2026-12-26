@@ -1,6 +1,6 @@
 # FE-33 — Nền tiếp nhận khách và phân công sale
 
-Trạng thái: triển khai local trên `feature/FE-33-nen-tiep-nhan`, chưa PR, chưa triển khai server. Phạm vi nghiệp vụ: [quy trình 1](nghiep-vu/01-tiep-nhan-va-phan-cong.md). Không sửa workflow n8n trong task này.
+Trạng thái: triển khai local trên `feature/FE-33-nen-tiep-nhan`, chưa PR, chưa triển khai server. Phạm vi nghiệp vụ: [tiếp nhận](nghiep-vu/00-tiep-nhan.md). Không sửa workflow n8n trong task này.
 
 ## Dữ liệu và quy tắc đã có
 
@@ -8,9 +8,9 @@ Trạng thái: triển khai local trên `feature/FE-33-nen-tiep-nhan`, chưa PR,
 - Có trạng thái `CONSULTING` (Đang tư vấn). API intake tạo trạng thái này; đặt lịch qua endpoint cũ vẫn tạo `NEW` để luồng 1 hiện tại tiếp tục chạy.
 - Nhân viên có `telegramChatId`, `acceptingLeads` (mặc định bật), `lastAssignedAt`. Lead mới từ kênh hệ thống chia cho sale bật nhận khách, người lâu chưa được giao nhất nhận trước; lượt ban đầu theo id. Nhập tay mặc định người nhập và cũng cập nhật lượt chia. Không có sale nhận thì giao quản lý id nhỏ nhất; thiếu cả quản lý trả 503 và không lưu khách.
 - Tạo/nhận khách, đổi chủ và đổi công tắc nhận khách dùng chung khoá PostgreSQL trong transaction. Đặt lịch lưu lead và buổi xem trong cùng transaction, nên thất bại không để lại khách/nhật ký/lượt chia dở dang.
-- Số điện thoại bỏ dấu cách, chấm, gạch, ngoặc, đổi `+84` thành `0`; sau đó phải có 8–15 chữ số. Mọi API tiếp nhận và tra trùng dùng cùng hàm chuẩn hoá.
-- Webhook intake trùng số trả lead cũ (`created: false`), không ghi đè tên, email, consent, nguồn, điểm hoặc sale; nếu có `note` thì ghi thêm `NOTE_ADDED` cho lead cũ. Tin nhắn khách không được tính là sale đã phản hồi. Lead `LOST` quay lại mở `CONSULTING`, xoá lý do đóng và link duyệt cũ, đặt lại hạn; giữ sale cũ nếu còn nhận khách, ngược lại chia lại. Khách chưa đóng vẫn giữ sale cũ kể cả sale đang tắt nhận khách mới.
-- Nhập tay trùng số trả 409 kèm `leadId` và `assignedUserId`, không sửa hay mở lại lead cũ. `lookup` trả tên và chủ để giao diện mời mở hồ sơ cũ.
+- Số điện thoại bỏ dấu cách, chấm, gạch, ngoặc, đổi `+84`, `0084`, `84` ở đầu (kể cả thừa số 0) thành `0`; sau đó phải có 8–15 chữ số. `84` không có dấu cộng chỉ được coi là mã nước khi phần còn lại dài như số Việt Nam (9–10 chữ số). Mọi API tiếp nhận và tra trùng dùng cùng hàm chuẩn hoá.
+- Webhook intake trùng số trả lead cũ (`created: false`), không ghi đè tên, email, consent, nguồn, điểm hoặc sale; nếu có `note` thì ghi thêm `NOTE_ADDED` cho lead cũ. Tin nhắn khách không được tính là sale đã phản hồi. Lead `LOST` quay lại mở `CONSULTING`, xoá lý do đóng và link duyệt cũ, đặt lại hạn; giữ sale cũ nếu còn nhận khách, ngược lại chia lại. Khách chưa đóng nhắn lại bot vẫn giữ sale cũ; `needs` gửi kèm được ghi thành `NOTE_ADDED`. Khách cũ **đặt lịch mới** thì hạn phản hồi luôn đặt lại, và sale đang tắt nhận khách hoặc đã khoá (`users.active = false`) thì chia lại.
+- Nhập tay trùng số trả 409 kèm `leadId` và `assignedUserId`, không sửa hay mở lại lead cũ. `lookup` trả tên và chủ để giao diện mời mở hồ sơ cũ; khách của người khác thì sale chỉ thấy tên người phụ trách.
 - Chỉ quản lý chuyển chủ; chọn lại cùng người không gia hạn. Chuyển chủ đặt lại hạn phản hồi và `firstResponseAt`. Sale phụ trách hoặc quản lý được ghi chú; ghi chú đầu tiên, duyệt/đổi lịch/đóng lead thành công ghi nhận phản hồi đầu tiên. Callback `NEW -> CONFIRMED` và các sự kiện nhân viên `APPROVED`, `RESCHEDULE_REQUESTED`, `VIEWING_RESCHEDULED` từ n8n cũng ghi nhận thời điểm này trong cùng transaction. Ghi chú/sự kiện sau không đè thời điểm cũ; AI, nhắc lịch và timeout không được tính là phản hồi.
 - Hạn phản hồi cộng hai giờ trong 08:00–21:00 hằng ngày, theo UTC+7: 09:00 → 11:00; 20:00 → 09:00 hôm sau; 23:00 → 10:00 hôm sau. Task FE-38 sẽ dùng dữ liệu này để gửi cảnh báo, FE-33 chưa đổi lịch nhắc của luồng 2.
 - Nhật ký mới: `LEAD_CREATED`, `LEAD_ASSIGNED`, `LEAD_REASSIGNED`, `LEAD_REOPENED`, `NOTE_ADDED`, `RESPONSE_OVERDUE`; có `actorUserId` khi thao tác từ tài khoản. `chat_logs.lead_id` đã có cột nullable cho FE-36 gắn hội thoại.
@@ -22,11 +22,11 @@ Các đường dẫn dưới đây có tiền tố `/api`. Ngày giờ trả ISO
 | API | Xác thực | Nội dung/kết quả |
 |---|---|---|
 | `POST /leads` | JWT | Nhập tay. Trả `{ lead, created: true, reopened: false }`; trùng trả 409 |
-| `POST /leads/intake` | `X-Webhook-Secret` | Cửa nhận cho bot/kênh hệ thống; chia sale tự động, bỏ qua `assignedUserId` do kênh gửi. Trả `{ lead, created, reopened }` |
-| `GET /leads/lookup?phone=...` | JWT | `{ lead: { id, name, status, assignedUserId, assignedUserName } }` hoặc `{ lead: null }` |
+| `POST /leads/intake` | `X-Webhook-Secret` | Cửa nhận cho bot/kênh hệ thống; chia sale tự động, bỏ qua `assignedUserId` do kênh gửi. Trả `{ lead: { id, name, phone, needs, assignedUserId }, created, reopened }`; `name`, `phone`, `needs` là điều vừa gửi lên, không phải dữ liệu đã lưu |
+| `GET /leads/lookup?phone=...` | JWT | `{ lead: { id, canOpen, name, status, assignedUserId, assignedUserName } }` (`name`, `status` là `null` khi `canOpen: false`) hoặc `{ lead: null }` |
 | `PUT /leads/:id/assignee` | JWT quản lý | `{ assignedUserId, note? }`, trả lead |
 | `POST /leads/:id/notes` | JWT chủ hoặc quản lý | `{ note }` tối đa 5000 ký tự, trả sự kiện `NOTE_ADDED` |
-| `GET /users/assignees` | JWT | Mảng `{ id, name, role, acceptingLeads }`, không trả password/push token |
+| `GET /users/assignees` | JWT | Mảng `{ id, name, role, acceptingLeads }`, không trả password |
 | `PUT /users/:id/routing` | JWT chính mình hoặc quản lý | `{ acceptingLeads?, telegramChatId? }`; `telegramChatId: null` để xoá |
 | `GET /leads/:id` | JWT | Thêm `assignedUser` (id, tên, email, vai trò, Telegram cá nhân, trạng thái nhận khách); `otherBookings` tra số điện thoại thay email |
 
@@ -53,7 +53,7 @@ Web đã có kiểu và hàm `createLead`, `lookupLeadByPhone`, `reassignLead`, 
 
 ## Ranh giới với FE-34/35/36/38
 
-- **Đặt lịch (cập nhật FE-34):** endpoint cũ `POST /viewings` dùng chung intake với tuỳ chọn `booking`. Khách mới hoặc khách cũ (cùng số điện thoại) có buổi xem mới gắn vào lead hiện có, giữ sale, nguồn, consent và bổ sung email/ngân sách/nhu cầu còn thiếu; lead về `NEW` và chạy luồng đặt lịch hiện tại. Mỗi khách tối đa **một buổi xem đang mở**: đang có buổi mở thì 409 kèm giờ buổi đó; lead `DEPOSIT`/`SIGNED` thì 409 "Bạn đang làm hợp đồng đặt cọc…"; lead `LOST` được mở lại. Hai yêu cầu đồng thời chỉ lưu một buổi. Quy tắc đầy đủ: [02-dat-lich-den-dat-coc.md](nghiep-vu/02-dat-lich-den-dat-coc.md) mục 1.4. Nhiều buổi xem mở cùng lúc và callback theo buổi xem vẫn chờ FE-35 và FE-38.
+- **Đặt lịch (cập nhật FE-34):** endpoint cũ `POST /viewings` dùng chung intake với tuỳ chọn `booking`. Khách mới hoặc khách cũ (cùng số điện thoại) có buổi xem mới gắn vào lead hiện có, giữ sale nếu còn nhận khách, giữ nguồn, consent và bổ sung email/ngân sách/nhu cầu còn thiếu; lead về `NEW` và chạy luồng đặt lịch hiện tại. Mỗi khách tối đa **một buổi xem đang mở**: đang có buổi mở hoặc lead `DEPOSIT`/`SIGNED` thì 409 cùng một câu trung tính; lead `LOST` được mở lại. Hai yêu cầu đồng thời chỉ lưu một buổi. Quy tắc đầy đủ: [01-visits.md](nghiep-vu/01-visits.md) mục 1.4. Nhiều buổi xem mở cùng lúc và callback theo buổi xem vẫn chờ FE-35 và FE-38.
 - `POST /leads/intake` mới lưu khách và nhật ký, chưa tự gọi workflow chấm điểm/đồng bộ Mautic. Các task nối workflow cần kiểm tra `created` để không chấm lại khi khách quay lại; lead mới giữ `automationStatus=PENDING` tới khi có callback. Không tự bật đồng bộ khách không email trong FE-33 (FE-40 còn chờ chốt).
 - FE-36 gắn chat vào cột `leadId` mới; chưa có endpoint gắn/đọc chat theo lead trong FE-33.
 - FE-38 phát cảnh báo theo `responseDueAt` và `firstResponseAt`, thay mốc ba ngày. FE-33 chỉ cung cấp dữ liệu, hàm tính và loại sự kiện.

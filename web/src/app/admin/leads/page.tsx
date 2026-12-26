@@ -1,15 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import AddCustomerModal from "@/components/AddCustomerModal";
 import LeadStatusBadge from "@/components/LeadStatusBadge";
 import LevelBadge from "@/components/LevelBadge";
 import StatusBadge from "@/components/StatusBadge";
-import { Alert, buttonClass, CARD, EmptyState, Icon, INPUT, PageHeader, Skeleton, type IconName } from "@/components/ui";
+import { AiScore, AutomationIcons, LeadProgress } from "@/components/LeadCells";
+import {
+  Alert,
+  Avatar,
+  Button,
+  DataTable,
+  Icon,
+  Money,
+  PageHeader,
+  PersonCell,
+  rowActionClass,
+  Skeleton,
+  TABLE_FIELD,
+  TableSearch,
+  TableTabs,
+  type Column,
+} from "@/components/ui";
 import {
   formatDateTime,
-  formatVnd,
   getLeads,
   getAssignees,
   type AssigneeOption,
@@ -18,81 +34,49 @@ import {
   type LeadStatus,
   type Level,
 } from "@/lib/api";
+import { LEADS_QUERY_KEY } from "@/lib/customer";
 import { normalizeText } from "@/lib/property";
-import { isHotLead } from "@/lib/mautic";
 import { useSession } from "@/lib/auth";
+import { formatShort } from "@/lib/time";
 
-// Mức AI chấm + hai nhóm theo điểm tương tác Mautic (Hậu, trục thứ hai)
-type Filter = "ALL" | Level | "HIGH_ENGAGEMENT" | "VIP_HOT";
+type Filter = "ALL" | Level;
 
-// Ngưỡng điểm Mautic coi là tương tác cao
-const ENGAGED_POINTS = 20;
-
-const FILTERS: { value: Filter; label: string; dot?: string; icon?: IconName }[] = [
-  { value: "ALL", label: "Tất cả" },
-  { value: "HOT", label: "HOT", dot: "bg-red-500" },
-  { value: "WARM", label: "WARM", dot: "bg-amber-400" },
-  { value: "COLD", label: "COLD", dot: "bg-sky-400" },
-  { value: "HIGH_ENGAGEMENT", label: `Tương tác cao (Mautic ≥ ${ENGAGED_POINTS})`, icon: "flame" },
-  { value: "VIP_HOT", label: "Ưu tiên chốt cọc", icon: "rocket" },
+const LEVEL_CHIPS: { value: Level; dot: string }[] = [
+  { value: "HOT", dot: "bg-red-500" },
+  { value: "WARM", dot: "bg-amber-400" },
+  { value: "COLD", dot: "bg-sky-400" },
 ];
-
-function isEngaged(lead: Lead): boolean {
-  return (lead.mauticPoints ?? 0) >= ENGAGED_POINTS;
-}
 
 function matchesFilter(lead: Lead, filter: Filter): boolean {
   if (filter === "ALL") return true;
-  if (filter === "HIGH_ENGAGEMENT") return isEngaged(lead);
-  if (filter === "VIP_HOT") return isHotLead(lead) && isEngaged(lead);
   return lead.level === filter;
-}
-
-// Điểm tương tác Mautic: nổi bật khi vượt ngưỡng, kèm nhãn ưu tiên nếu khách cũng HOT
-function MauticPoints({ lead }: { lead: Lead }) {
-  const pts = lead.mauticPoints ?? 0;
-  const engaged = pts >= ENGAGED_POINTS;
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      <span
-        title="Điểm tương tác Mautic (mở mail, bấm link, xem trang)"
-        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
-          engaged ? "bg-indigo-100 text-indigo-800 ring-1 ring-indigo-300" : pts > 0 ? "bg-slate-100 text-slate-700" : "text-slate-400"
-        }`}
-      >
-        {engaged && <Icon name="flame" className="h-3.5 w-3.5" />}+{pts} pts
-      </span>
-      {isHotLead(lead) && engaged && (
-        <span className="inline-flex items-center gap-1 rounded bg-rose-100 px-1.5 py-0.5 text-xs font-bold text-rose-700">
-          <Icon name="rocket" className="h-3.5 w-3.5" />
-          Ưu tiên
-        </span>
-      )}
-    </div>
-  );
 }
 
 // Còn khách chờ chấm điểm thì tải lại nhanh, không thì thưa hơn
 const POLL_PENDING_MS = 5000;
 const POLL_IDLE_MS = 20000;
 
-const STATUS_OPTIONS: { value: "ALL" | LeadStatus; label: string }[] = [
-  { value: "ALL", label: "Mọi trạng thái" },
+const STATUS_TABS: { value: "ALL" | LeadStatus; label: string }[] = [
+  { value: "ALL", label: "Tất cả" },
   { value: "CONSULTING", label: "Đang tư vấn" },
-  { value: "NEW", label: "Mới, chờ duyệt" },
+  { value: "NEW", label: "Chờ duyệt" },
   { value: "CONFIRMED", label: "Đã chốt lịch" },
   { value: "VIEWED", label: "Đã xem nhà" },
-  { value: "DEPOSIT", label: "Đang làm hợp đồng cọc" },
-  { value: "SIGNED", label: "Đã ký hợp đồng cọc" },
+  { value: "DEPOSIT", label: "Làm hợp đồng" },
+  { value: "SIGNED", label: "Đã ký cọc" },
   { value: "LOST", label: "Không mua" },
 ];
+
+// Thứ tự khi xếp theo cột Tiến độ
+const STATUS_ORDER: Record<LeadStatus, number> = { LOST: 0, CONSULTING: 1, NEW: 2, CONFIRMED: 3, VIEWED: 4, DEPOSIT: 5, SIGNED: 6 };
+const PAGE_SIZE = 10;
 
 // Giá trị ô "Phụ trách": ALL = mọi người, NONE = chưa phân công, còn lại là id người phụ trách
 const OWNER_ALL = "";
 const OWNER_NONE = "none";
 
-const LEVELS: Filter[] = FILTERS.map((f) => f.value);
-const STATUSES = STATUS_OPTIONS.map((o) => o.value);
+const LEVELS: Filter[] = LEVEL_CHIPS.map((c) => c.value);
+const STATUSES = STATUS_TABS.map((t) => t.value);
 
 function matchesOwner(lead: Lead, owner: string): boolean {
   if (owner === OWNER_ALL) return true;
@@ -127,26 +111,6 @@ function OwnerLink({
   );
 }
 
-// Ba cờ tự động hoá gọn trong một ô: email đã gửi, đã báo nhân viên
-function Flags({ lead }: { lead: Lead }) {
-  const flag = (value: boolean | null, label: string) => (
-    <span
-      title={`${label}: ${value === null ? "chưa rõ" : value ? "có" : "chưa"}`}
-      className={`inline-flex h-6 items-center rounded-md px-1.5 text-xs font-medium ring-1 ${
-        value ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-slate-50 text-slate-400 ring-slate-200"
-      }`}
-    >
-      {label}
-    </span>
-  );
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      {flag(lead.emailSent, "Email")}
-      {flag(lead.staffNotified, "Báo NV")}
-    </div>
-  );
-}
-
 function matchesSearch(lead: Lead, query: string): boolean {
   const q = normalizeText(query);
   if (!q) return true;
@@ -168,27 +132,39 @@ function LeadsContent() {
   const levelParam = (searchParams.get("filter") ?? searchParams.get("level")) as Filter | null;
   const statusParam = searchParams.get("status") as "ALL" | LeadStatus | null;
 
-  const [filter, setFilter] = useState<Filter>(levelParam && LEVELS.includes(levelParam) ? levelParam : "ALL");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | LeadStatus>(
-    statusParam && STATUSES.includes(statusParam) ? statusParam : "ALL",
-  );
+  const filter: Filter = levelParam && LEVELS.includes(levelParam) ? levelParam : "ALL";
+  const statusFilter: "ALL" | LeadStatus = statusParam && STATUSES.includes(statusParam) ? statusParam : "ALL";
+  // Từ khoá thường là tên hoặc số điện thoại của khách nên không đưa lên địa chỉ
   const [query, setQuery] = useState("");
-  // Người phụ trách lấy từ địa chỉ (?assignee=<id>|none) để link từ trang Đội sale và khi tải lại vẫn giữ lọc
-  const router = useRouter();
+  // ?them=1: địa chỉ cũ /admin/leads/them chuyển về đây
+  const [adding, setAdding] = useState(searchParams.get("them") === "1");
+  // Bộ lọc nằm trên địa chỉ: tải lại, bấm Quay lại hoặc mở link từ trang khác vẫn đúng
   const pathname = usePathname();
   const session = useSession();
   const isManager = session?.user.role === "MANAGER";
   const assigneeParam = searchParams.get("assignee");
   const ownerFilter = isManager && assigneeParam && (assigneeParam === OWNER_NONE || /^\d+$/.test(assigneeParam)) ? assigneeParam : OWNER_ALL;
-  const setOwnerFilter = (value: string) => {
-    const next = new URLSearchParams(searchParams.toString());
-    if (value === OWNER_ALL) next.delete("assignee");
-    else next.set("assignee", value);
+  const setParam = (key: "assignee" | "status" | "level" | "them", value: string) => {
+    const next = new URLSearchParams(window.location.search);
+    if (key === "level") next.delete("filter");
+    if (value) next.set(key, value);
+    else next.delete(key);
     const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
   };
+  const setOwnerFilter = (value: string) => setParam("assignee", value);
+  const closeAdding = () => {
+    setAdding(false);
+    setParam("them", "");
+  };
+  // Link "Danh sách khách" ở trang chi tiết quay về đúng bộ lọc này
+  const listQuery = searchParams.toString();
+  useEffect(() => {
+    sessionStorage.setItem(LEADS_QUERY_KEY, listQuery);
+  }, [listQuery]);
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [assignees, setAssignees] = useState<AssigneeOption[]>([]);
   const owners = useMemo(() => Object.fromEntries(assignees.map((u) => [u.id, u.name])) as Record<number, string>, [assignees]);
@@ -230,27 +206,74 @@ function LeadsContent() {
     };
   }, [hasPending]);
 
-  // Đếm theo mức trên tập đã lọc trạng thái + tìm kiếm, để số trên chip khớp với danh sách
-  const base = useMemo(
-    () =>
-      (leads ?? []).filter(
-        (l) =>
-          (statusFilter === "ALL" || l.status === statusFilter) &&
-          matchesOwner(l, ownerFilter) &&
-          matchesSearch(l, query),
+  // Khách khớp ô tìm và người phụ trách. Số trên tab đếm theo mức đang chọn, số trên mức đếm theo tab đang chọn,
+  // nên bấm vào đâu cũng ra đúng số dòng đã ghi
+  const base = useMemo(() => (leads ?? []).filter((l) => matchesOwner(l, ownerFilter) && matchesSearch(l, query)), [leads, ownerFilter, query]);
+  const tabs = useMemo(() => {
+    const pool = base.filter((l) => matchesFilter(l, filter));
+    return STATUS_TABS.map((t) => ({ ...t, count: t.value === "ALL" ? pool.length : pool.filter((l) => l.status === t.value).length }));
+  }, [base, filter]);
+  const inStatus = useMemo(() => base.filter((l) => statusFilter === "ALL" || l.status === statusFilter), [base, statusFilter]);
+  const visible = useMemo(() => inStatus.filter((l) => matchesFilter(l, filter)), [inStatus, filter]);
+
+  const columns: Column<Lead>[] = [
+    {
+      key: "name",
+      header: "Khách",
+      sort: (l) => l.name,
+      className: "min-w-60",
+      cell: (l) => (
+        <PersonCell
+          name={l.name}
+          sub={
+            <>
+              <span className="whitespace-nowrap">{l.phone}</span> ·{" "}
+              <span className="whitespace-nowrap" title={formatDateTime(l.createdAt)}>
+                {formatShort(l.createdAt)}
+              </span>{" "}
+              · <span className="whitespace-nowrap">{sourceLabel(l.source)}</span>
+            </>
+          }
+        >
+          <Link href={`/admin/leads/${l.id}`} className="font-semibold text-slate-900 hover:text-brand-700">
+            {l.name}
+          </Link>
+        </PersonCell>
       ),
-    [leads, statusFilter, ownerFilter, query],
-  );
-
-  const counts = useMemo(() => {
-    const result = Object.fromEntries(FILTERS.map((f) => [f.value, 0])) as Record<Filter, number>;
-    for (const lead of base) {
-      for (const f of FILTERS) if (matchesFilter(lead, f.value)) result[f.value] += 1;
-    }
-    return result;
-  }, [base]);
-
-  const visible = useMemo(() => base.filter((l) => matchesFilter(l, filter)), [base, filter]);
+    },
+    {
+      key: "owner",
+      header: "Phụ trách",
+      sort: (l) => (l.assignedUserId ? ownerName(l) : null),
+      cell: (l) => (
+        <span className="flex items-center gap-2">
+          {/* Màn hình dưới 1536px nhường chỗ cho tên */}
+          {l.assignedUserId != null && (
+            <span className="hidden 2xl:block">
+              <Avatar name={ownerName(l)} size="sm" />
+            </span>
+          )}
+          <OwnerLink lead={l} name={ownerName(l)} enabled={isManager} onPick={setOwnerFilter} className="font-medium" />
+        </span>
+      ),
+    },
+    { key: "budget", header: "Ngân sách", align: "right", sort: (l) => (l.budget === null ? null : Number(l.budget)), cell: (l) => <Money value={l.budget} /> },
+    { key: "score", header: "AI chấm và lý do", sort: (l) => l.score, cell: (l) => <AiScore lead={l} /> },
+    { key: "auto", header: "Tự động", cell: (l) => <AutomationIcons lead={l} /> },
+    { key: "status", header: "Tiến độ", sort: (l) => STATUS_ORDER[l.status], cell: (l) => <LeadProgress status={l.status} /> },
+    {
+      key: "action",
+      header: "Thao tác",
+      hideHeader: true,
+      align: "right",
+      from: "2xl",
+      cell: (l) => (
+        <Link href={`/admin/leads/${l.id}`} aria-label={`${l.status === "NEW" ? "Xem và duyệt" : "Xem khách"} ${l.name}`} className={rowActionClass("main")}>
+          {l.status === "NEW" ? "Xem và duyệt" : "Xem khách"}
+        </Link>
+      ),
+    },
+  ];
 
   return (
     <section>
@@ -263,210 +286,113 @@ function LeadsContent() {
         }
         actions={
           <>
-            {updatedAt && <p className="text-xs text-slate-500">Cập nhật lúc {updatedAt.toLocaleTimeString("vi-VN")}</p>}
-            <Link href="/admin/leads/them" className={buttonClass("primary")}>
+            {updatedAt && <p className="text-xs text-slate-600">Cập nhật lúc {updatedAt.toLocaleTimeString("vi-VN")}</p>}
+            <Button onClick={() => setAdding(true)}>
               <Icon name="plus" className="h-4 w-4" />
               Thêm khách
-            </Link>
+            </Button>
           </>
         }
       />
 
-      <div className={`mt-5 flex flex-wrap items-center gap-3 p-3 ${CARD}`}>
-        <div className="relative min-w-[220px] flex-1">
-          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
-            <Icon name="search" className="h-4 w-4" />
-          </span>
-          <label htmlFor="lead-search" className="sr-only">
-            Tìm khách
-          </label>
-          <input
-            id="lead-search"
-            type="search"
-            placeholder="Tìm theo tên, email, số điện thoại"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className={`${INPUT} pl-9`}
-          />
-        </div>
-        {isManager && (
-          <select
-            aria-label="Lọc theo người phụ trách"
-            value={ownerFilter}
-            onChange={(e) => setOwnerFilter(e.target.value)}
-            className={INPUT.replace("w-full", "w-auto")}
-          >
-            <option value={OWNER_ALL}>Mọi người phụ trách</option>
-            <option value={OWNER_NONE}>Chưa phân công</option>
-            {[...assignees]
-              .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name, "vi") : a.role === "MANAGER" ? -1 : 1))
-              .map((u) => (
-                <option key={u.id} value={String(u.id)}>
-                  {u.name}
-                  {u.role === "MANAGER" ? " (quản lý)" : u.acceptingLeads ? "" : " (tạm ngừng nhận)"}
-                </option>
-              ))}
-          </select>
-        )}
-        <select
-          aria-label="Lọc theo trạng thái"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as "ALL" | LeadStatus)}
-          className={INPUT.replace("w-full", "w-auto")}
-        >
-          {STATUS_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <div className="flex flex-wrap gap-1.5">
-          {FILTERS.map((f) => {
-            const active = filter === f.value;
-            return (
-              <button
-                key={f.value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setFilter(f.value)}
-                className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium ring-1 transition sm:min-h-0 ${
-                  active ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-50"
-                }`}
-              >
-                {f.dot && <span className={`h-2 w-2 rounded-full ${f.dot}`} />}
-                {f.icon && <Icon name={f.icon} className="h-4 w-4" />}
-                {f.label}
-                <span className={active ? "text-blue-100" : "text-slate-400"}>{counts[f.value]}</span>
-              </button>
-            );
-          })}
+      {error && <Alert className="mt-4">{error}</Alert>}
+      {notice && <Alert tone="success" className="mt-4">{notice}</Alert>}
+      <AddCustomerModal
+        open={adding}
+        onClose={closeAdding}
+        onHandedOff={(message) => {
+          closeAdding();
+          setNotice(message);
+        }}
+      />
+
+      <DataTable
+        className="mt-5"
+        caption="Danh sách khách hàng"
+        columns={columns}
+        rows={leads === null ? null : visible}
+        failed={error !== null}
+        rowKey={(l) => l.id}
+        rowHref={(l) => `/admin/leads/${l.id}`}
+        cardsBelow="xl"
+        cardColumns={2}
+        card={(l) => <LeadCard lead={l} owner={<OwnerLink lead={l} name={ownerName(l)} enabled={isManager} onPick={setOwnerFilter} className="font-medium" />} />}
+        pageSize={PAGE_SIZE}
+        unit="khách"
+        resetKey={`${statusFilter}|${filter}|${ownerFilter}|${query}`}
+        empty={
+          leads?.length === 0
+            ? { icon: "users", title: "Chưa có khách nào", description: "Khách đặt lịch trên trang web sẽ hiện ở đây." }
+            : { title: "Không có khách khớp bộ lọc", description: "Thử xoá từ khoá hoặc chọn mục khác." }
+        }
+        tabs={<TableTabs label="Lọc theo tiến độ" tabs={tabs} value={statusFilter} onChange={(v) => setParam("status", v === "ALL" ? "" : v)} />}
+        toolbar={
+          <>
+            <TableSearch id="lead-search" label="Tìm theo tên, email, số điện thoại" value={query} onChange={setQuery} />
+            {isManager && (
+              <select aria-label="Lọc theo người phụ trách" value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)} className={`${TABLE_FIELD} max-sm:w-full`}>
+                <option value={OWNER_ALL}>Mọi người phụ trách</option>
+                <option value={OWNER_NONE}>Chưa phân công</option>
+                {[...assignees]
+                  .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name, "vi") : a.role === "MANAGER" ? -1 : 1))
+                  .map((u) => (
+                    <option key={u.id} value={String(u.id)}>
+                      {u.name}
+                      {!u.active ? " (đã khoá)" : u.role === "MANAGER" ? " (quản lý)" : u.acceptingLeads ? "" : " (tạm ngừng nhận)"}
+                    </option>
+                  ))}
+              </select>
+            )}
+            <div role="group" aria-label="Lọc theo mức AI chấm" className="flex flex-wrap gap-2">
+              {LEVEL_CHIPS.map((c) => {
+                const active = filter === c.value;
+                return (
+                  <button
+                    key={c.value}
+                    type="button"
+                    aria-pressed={active}
+                    // Bấm lại mức đang chọn thì bỏ lọc
+                    onClick={() => setParam("level", active ? "" : c.value)}
+                    className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 text-[13px] font-semibold transition sm:min-h-10 ${
+                      active ? "border-brand-600 bg-brand-600 text-white" : "border-slate-200 text-slate-700 hover:border-brand-500"
+                    }`}
+                  >
+                    <span className={`h-2 w-2 rounded-full ${c.dot}`} />
+                    {c.value}
+                    <span className={active ? "text-blue-100" : "text-slate-500"}>{inStatus.filter((l) => l.level === c.value).length}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        }
+      />
+    </section>
+  );
+}
+
+// Thẻ của một khách trên màn hình nhỏ hơn 1280px
+function LeadCard({ lead, owner }: { lead: Lead; owner: ReactNode }) {
+  return (
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <PersonCell name={lead.name} sub={<>{lead.phone} · <Money value={lead.budget} /></>}>
+          <Link href={`/admin/leads/${lead.id}`} className="-my-2.5 flex min-h-11 items-center font-semibold text-slate-900 hover:text-brand-700 sm:my-0 sm:min-h-0">
+            {lead.name}
+          </Link>
+        </PersonCell>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="font-bold text-slate-900">{lead.score ?? "–"}</span>
+          <LevelBadge level={lead.level} />
         </div>
       </div>
-
-      {error && <Alert className="mt-4">{error}</Alert>}
-
-      {leads === null && !error && (
-        <div className="mt-4 space-y-2">
-          {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className="h-16 rounded-xl" />
-          ))}
-        </div>
-      )}
-
-      {leads !== null && visible.length === 0 && (
-        <EmptyState
-          className="mt-4"
-          title={leads.length === 0 ? "Chưa có khách nào" : "Không có khách khớp bộ lọc"}
-          description={leads.length === 0 ? "Khách đặt lịch trên trang web sẽ hiện ở đây." : "Thử xoá từ khoá hoặc chọn trạng thái khác."}
-        />
-      )}
-
-      {leads !== null && visible.length > 0 && (
-        <>
-          {/* Màn hình rộng (từ 1280px): bảng */}
-          <div className={`mt-4 hidden overflow-hidden xl:block ${CARD}`}>
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Khách</th>
-                  <th className="px-4 py-3">Phụ trách</th>
-                  <th className="px-4 py-3">Ngân sách</th>
-                  <th className="px-4 py-3">AI chấm</th>
-                  <th className="px-4 py-3">Mautic</th>
-                  <th className="w-[28%] px-4 py-3">Lý do AI</th>
-                  <th className="px-4 py-3">Tự động</th>
-                  <th className="px-4 py-3">Trạng thái</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {visible.map((lead) => (
-                  <tr key={lead.id} className="align-top transition hover:bg-slate-50">
-                    <td className="px-4 py-3">
-                      <Link href={`/admin/leads/${lead.id}`} className="font-semibold text-slate-900 hover:text-brand-700">
-                        {lead.name}
-                      </Link>
-                      <div className="text-xs text-slate-500">{lead.phone}</div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
-                        <span>{formatDateTime(lead.createdAt)}</span>
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600">{sourceLabel(lead.source)}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-slate-700">
-                      <OwnerLink lead={lead} name={ownerName(lead)} enabled={isManager} onPick={setOwnerFilter} />
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-700">{formatVnd(lead.budget)}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <span className="w-7 text-right text-base font-bold text-slate-900">{lead.score ?? "–"}</span>
-                        <LevelBadge level={lead.level} />
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <MauticPoints lead={lead} />
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">
-                      <p className="line-clamp-2" title={lead.reason ?? undefined}>
-                        {lead.reason ?? "–"}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Flags lead={lead} />
-                      <div className="mt-1">
-                        <StatusBadge status={lead.automationStatus} />
-                      </div>
-                      {lead.automationStatus === "FAILED" && lead.automationError && (
-                        <p className="mt-1 line-clamp-2 max-w-[180px] text-xs text-rose-600" title={lead.automationError}>
-                          {lead.automationError}
-                        </p>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <LeadStatusBadge status={lead.status} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Màn hình nhỏ hơn: thẻ, 2 cột từ cỡ máy tính bảng */}
-          <ul className="mt-4 grid gap-3 md:grid-cols-2 xl:hidden">
-            {visible.map((lead) => (
-              <li key={lead.id}>
-                <div className={`relative block p-4 transition hover:bg-slate-50 ${CARD}`}>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <Link
-                        href={`/admin/leads/${lead.id}`}
-                        className="block truncate font-semibold text-slate-900 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-brand-500 after:rounded-xl"
-                      >
-                        {lead.name}
-                      </Link>
-                      <p className="text-xs text-slate-500">
-                        {lead.phone} · {formatVnd(lead.budget)}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <span className="font-bold text-slate-900">{lead.score ?? "–"}</span>
-                      <LevelBadge level={lead.level} />
-                    </div>
-                  </div>
-                  {lead.reason && <p className="mt-2 line-clamp-2 text-sm text-slate-600">{lead.reason}</p>}
-                  <p className="mt-2 text-sm text-slate-600">
-                    Phụ trách: <OwnerLink lead={lead} name={ownerName(lead)} enabled={isManager} onPick={setOwnerFilter} className="relative z-10 font-medium" />
-                  </p>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <LeadStatusBadge status={lead.status} />
-                    <StatusBadge status={lead.automationStatus} />
-                    <MauticPoints lead={lead} />
-                    <span className="ml-auto text-xs text-slate-400">{formatDateTime(lead.createdAt)}</span>
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </section>
+      {lead.reason && <p className="mt-2 line-clamp-2 text-sm text-slate-600">{lead.reason}</p>}
+      <p className="mt-2 text-sm text-slate-600">Phụ trách: {owner}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <LeadStatusBadge status={lead.status} />
+        <StatusBadge status={lead.automationStatus} />
+        <span className="ml-auto text-xs text-slate-500">{formatDateTime(lead.createdAt)}</span>
+      </div>
+    </>
   );
 }

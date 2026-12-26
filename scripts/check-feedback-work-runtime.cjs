@@ -17,6 +17,7 @@ const classes = [
 ];
 const entities = Object.fromEntries(classes.map(([p,k]) => [k,load(p,k)]));
 const { FeedbackWork, FeedbackWorkHistory, FeedbackWorkAlert, Feedback, Lead, User, Property, Viewing } = entities;
+const UsersService = load('users/users.service','UsersService');
 const FeedbackWorkService = load('feedback/feedback-work.service','FeedbackWorkService');
 const FeedbackWorkController = load('feedback/feedback-work.controller','FeedbackWorkController');
 const root = path.resolve(__dirname,'..'), schema = 'l5_runtime_test';
@@ -62,13 +63,13 @@ async function cleanup() {
       login() { return {accessToken:jwt.sign({...manager,sub:manager.id}),user:{id:manager.id,email:manager.email,name:manager.name,role:manager.role}}; }
       properties() { return db.getRepository(Property).find(); }
       stopPreview() { finishPreview?.(); return {ok:true}; }
-      notification(req) { const payload=req.body;calls.push(payload);if(payload.leadId===6)throw Error('Simulated provider timeout');return payload.leadId===5?{}:{emailSent:true,telegramSent:false,pushSent:false}; }
+      notification(req) { const payload=req.body;calls.push(payload);if(payload.leadId===6)throw Error('Simulated provider timeout');return payload.leadId===5?{}:{emailSent:true,telegramSent:false}; }
     }
     Controller()(TestController);
     for(const [method,decorator] of [['login',Post('auth/login')],['properties',Get('properties')],['stopPreview',Post('test-stop-preview')],['notification',Post('test-notifications')]])decorator(TestController.prototype,method,Object.getOwnPropertyDescriptor(TestController.prototype,method));
     Req()(TestController.prototype,'notification',0);
     class TestModule {}
-    Module({imports:[JwtModule.register({secret:'l5-preview-only'})],controllers:[FeedbackWorkController,TestController],providers:[{provide:FeedbackWorkService,useValue:service}]})(TestModule);
+    Module({imports:[JwtModule.register({secret:'l5-preview-only'})],controllers:[FeedbackWorkController,TestController],providers:[{provide:FeedbackWorkService,useValue:service},{provide:UsersService,useValue:new UsersService(db.getRepository(User))}]})(TestModule);
     app=await NestFactory.create(TestModule,{logger:false});app.setGlobalPrefix('api');app.enableCors();app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.listen(18095,'0.0.0.0');
     if(process.argv.includes('--preview-only')) {
       console.log('Preview API http://localhost:18095/api; demo manager@example.invalid / demo. POST /api/test-stop-preview to clean up.');
@@ -102,7 +103,7 @@ async function cleanup() {
     assert.equal(alerts.filter(a=>a.state==='SENT').length,3);
     assert.equal(alerts.filter(a=>a.state==='REVIEW').length,2);
     assert.equal(calls.length,5);
-    assert(calls.find(c=>c.kind==='ESCALATE').emailTo==='manager@example.invalid');
+    assert(calls.find(c=>c.kind==='ESCALATE').assigneeId===0);
     assert(calls.filter(c=>c.kind!=='ESCALATE').every(c=>c.assigneeId===user.id));
     assert(!calls.some(c=>c.leadId===4));
     await docker(['exec',engine,'n8n','execute','--id=feedbackWorkNotifications']);

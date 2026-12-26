@@ -1,35 +1,19 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState, type CSSProperties } from "react";
+import ContractActions from "@/components/contract-detail/ContractActions";
+import ContractHero from "@/components/contract-detail/ContractHero";
+import { ArchivePanel, ContractHouse, MoneyPanel, PartiesPanel, ReviewPanel, SignaturePanel, type ContractReview } from "@/components/contract-detail/ContractSide";
 import ContractDocument from "@/components/ContractDocument";
-import ContractStatusBadge from "@/components/ContractStatusBadge";
-import { BackLink, Icon, buttonClass } from "@/components/ui";
-import {
-  ApiError,
-  approveContract,
-  cancelContract,
-  formatDateTime,
-  formatVnd,
-  getContract,
-  markDepositReceived,
-  redraftContract,
-  rejectContract,
-  type ContractDetail,
-} from "@/lib/api";
+import { Alert, BackLink, Icon, Skeleton } from "@/components/ui";
+import { ApiError, getContract, getLeadEvents, type ContractDetail, type LeadEvent } from "@/lib/api";
 import { useSession } from "@/lib/auth";
-import { contractCode } from "@/lib/contract";
 
 const POLL_MS = 4000;
+const enter = (i: number) => ({ "--i": i }) as CSSProperties;
 
-const RISK_STYLE: Record<string, string> = {
-  LOW: "bg-emerald-50 text-emerald-800 ring-emerald-200",
-  MEDIUM: "bg-amber-50 text-amber-800 ring-amber-200",
-  HIGH: "bg-rose-50 text-rose-800 ring-rose-200",
-};
-
-function parseReview(raw: string | null): { riskLevel: string; notes: string[]; aiUsed: boolean } | null {
+function parseReview(raw: string | null): ContractReview | null {
   if (!raw) return null;
   try {
     return JSON.parse(raw);
@@ -41,7 +25,7 @@ function parseReview(raw: string | null): { riskLevel: string; notes: string[]; 
 // useParams() cần nằm trong Suspense vì `id` chỉ biết lúc người dùng mở trang
 export default function ContractDetailPage() {
   return (
-    <Suspense fallback={<p className="text-slate-500">Đang tải...</p>}>
+    <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
       <ContractDetailContent />
     </Suspense>
   );
@@ -54,16 +38,13 @@ function ContractDetailContent() {
   const session = useSession();
 
   const [contract, setContract] = useState<ContractDetail | null>(null);
-  const [notFound, setNotFound] = useState(false);
+  const [events, setEvents] = useState<LeadEvent[]>([]);
+  const [blocked, setBlocked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   // Giờ lúc tải dữ liệu gần nhất (trang tự tải lại mỗi 4 giây), để biết hợp đồng đã chờ soạn bao lâu
   const [loadedAt, setLoadedAt] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState("");
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
     if (invalidId) return;
@@ -78,277 +59,132 @@ function ContractDetailContent() {
         })
         .catch((e: unknown) => {
           if (cancelled) return;
-          if (e instanceof ApiError && e.status === 404) setNotFound(true);
+          if (e instanceof ApiError && (e.status === 404 || e.status === 403)) {
+            setBlocked(e.status === 404 ? "Không tìm thấy hợp đồng." : e.message);
+            clearInterval(timer);
+          }
           else setError(e instanceof Error ? e.message : "Lỗi không xác định.");
         });
     }
-    load();
     const timer = setInterval(load, POLL_MS);
+    load();
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
   }, [id, invalidId, version]);
 
-  const reload = useCallback(() => setVersion((v) => v + 1), []);
+  // Giờ soạn xong và giờ duyệt nằm trong lịch sử của khách; lỗi thì chỉ thiếu giờ, không hỏng trang
+  const leadId = contract?.leadId;
+  const status = contract?.status;
+  useEffect(() => {
+    if (leadId === undefined) return;
+    let cancelled = false;
+    getLeadEvents(leadId)
+      .then((data) => {
+        if (!cancelled) setEvents(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [leadId, status]);
 
-  async function act(run: () => Promise<unknown>, okMessage: string) {
-    setBusy(true);
-    setActionError(null);
-    setMessage(null);
-    try {
-      await run();
-      setMessage(okMessage);
-      setRejecting(false);
-      reload();
-    } catch (e: unknown) {
-      setActionError(e instanceof Error ? e.message : "Thao tác thất bại.");
-    } finally {
-      setBusy(false);
-    }
-  }
+  const back = <BackLink href="/admin/hop-dong">Danh sách hợp đồng</BackLink>;
 
-  const back = (
-    <BackLink href="/admin/hop-dong">Danh sách hợp đồng</BackLink>
-  );
-
-  if (invalidId || notFound) {
+  if (invalidId || blocked) {
     return (
       <section>
         {back}
-        <p className="mt-6 rounded-lg bg-slate-50 p-4 text-slate-700 ring-1 ring-slate-200">Không tìm thấy hợp đồng.</p>
+        <Alert tone="info" className="mt-4">{blocked ?? "Không tìm thấy hợp đồng."}</Alert>
       </section>
     );
   }
-  if (error) {
-    return (
-      <section>
-        {back}
-        <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 ring-1 ring-red-200">{error}</p>
-      </section>
-    );
-  }
-  if (!contract) return <p className="text-slate-500">Đang tải...</p>;
 
   const isManager = session?.user.role === "MANAGER";
-  const review = parseReview(contract.aiReview);
+  // Huỷ sau khi ký vẫn giữ chữ ký và bản lưu
+  const signed = contract?.status === "SIGNED" || contract?.status === "CANCELLED";
+  const drafting = contract?.status === "DRAFTING";
 
   return (
-    <section>
+    <section className="ld-root">
       {back}
-      <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">
-            {contractCode(contract.id)} · {contract.lead?.name}
-          </h1>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <ContractStatusBadge status={contract.status} />
-            <span className="text-sm text-slate-500">
-              Tiền cọc {formatVnd(contract.depositAmount)} / giá {formatVnd(contract.propertyPrice)}
-            </span>
+      {error && <Alert className="mt-2">{error}</Alert>}
+      {!contract && !error && <Skeleton className="mt-3 h-96 rounded-2xl" />}
+      {contract && (
+        <div className="ct-grid mt-2">
+          <div className="ld-hero-wrap adm-enter" style={enter(0)}>
+            <ContractHero contract={contract} events={events} />
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {contract.lead && (
-            <Link href={`/admin/leads/${contract.lead.id}`} className={buttonClass("ghost", "sm")}>
-              Hồ sơ khách <Icon name="arrowRight" className="h-4 w-4" />
-            </Link>
-          )}
-          {contract.content && (
-            <Link href={`/admin/hop-dong/${contract.id}/in`} target="_blank" className={buttonClass("secondary", "sm")}>
-              <Icon name="printer" className="h-4 w-4" />
-              {contract.status === "SIGNED" ? "In / Lưu PDF" : "Xem bản in"}
-            </Link>
-          )}
-        </div>
-      </div>
 
-      {contract.status === "DRAFTING" && (
-        <div className="mt-5 rounded-lg bg-slate-50 p-4 text-slate-600 ring-1 ring-slate-200">
-          <p>
-            n8n đang soạn hợp đồng và nhờ AI rà soát. Trang tự cập nhật, thường mất khoảng 30 giây.
-          </p>
-          {loadedAt - new Date(contract.createdAt).getTime() > 60_000 && (
-            <div className="mt-3 border-t border-slate-200 pt-3">
-              <p className="text-sm text-amber-800">
-                Đã hơn 1 phút mà chưa có bản nháp, có thể n8n đang tắt hoặc luồng 3 chưa Publish. Bạn có thể gọi n8n soạn lại,
-                hoặc huỷ để trả căn và đưa khách về &quot;Đã xem nhà&quot;.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => act(() => redraftContract(contract.id), "Đã gọi n8n soạn lại. Trang sẽ tự cập nhật.")}
-                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
-                >
-                  {busy ? "Đang xử lý..." : "Soạn lại"}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    if (!window.confirm("Huỷ hợp đồng này? Căn sẽ mở bán lại và khách quay về \"Đã xem nhà\".")) return;
-                    act(() => cancelContract(contract.id), "Đã huỷ hợp đồng. Khách về \"Đã xem nhà\", căn mở bán lại.");
-                  }}
-                  className="rounded-lg bg-white px-4 py-2 text-sm font-medium text-rose-700 ring-1 ring-rose-300 hover:bg-rose-50 disabled:opacity-60"
-                >
-                  Huỷ hợp đồng
-                </button>
-              </div>
+          <div className="ct-col">
+            <ContractActions key={contract.id} contract={contract} isManager={isManager} stuck={drafting && loadedAt - new Date(contract.createdAt).getTime() > 60_000} onChanged={reload} />
+            <div className="adm-enter" style={enter(2)}>
+              <MoneyPanel contract={contract} />
             </div>
-          )}
-          {message && <p className="mt-3 text-sm text-emerald-700">{message}</p>}
-          {actionError && (
-            <p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-700 ring-1 ring-red-200">{actionError}</p>
-          )}
-        </div>
-      )}
-
-      {contract.status === "PENDING_APPROVAL" && (
-        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50/60 p-5">
-          <h2 className="text-sm font-semibold uppercase text-slate-500">Cần quản lý duyệt</h2>
-          {isManager ? (
-            <>
-              <div className="mt-3 flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => act(() => approveContract(contract.id), "Đã duyệt. n8n đã gửi hợp đồng cho khách ký.")}
-                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-                >
-                  {busy ? "Đang xử lý..." : "Duyệt và gửi khách ký"}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setRejecting((v) => !v)}
-                  className="rounded-lg bg-white px-4 py-2 text-sm font-medium text-rose-700 ring-1 ring-rose-300 hover:bg-rose-50"
-                >
-                  Từ chối
-                </button>
-              </div>
-              {rejecting && (
-                <div className="mt-3 space-y-2">
-                  <textarea
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    rows={2}
-                    maxLength={300}
-                    placeholder="Lý do từ chối (bắt buộc)"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm"
-                  />
-                  <button
-                    type="button"
-                    disabled={busy || !reason.trim()}
-                    onClick={() => act(() => rejectContract(contract.id, reason.trim()), "Đã từ chối hợp đồng. Nhân viên đã được báo.")}
-                    className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-60"
-                  >
-                    Xác nhận từ chối
-                  </button>
-                </div>
-              )}
-            </>
-          ) : (
-            <p className="mt-2 text-sm text-slate-600">Chỉ quản lý được duyệt hợp đồng. Quản lý đã nhận email có nút duyệt.</p>
-          )}
-          {message && <p className="mt-3 text-sm text-emerald-700">{message}</p>}
-          {actionError && (
-            <p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-700 ring-1 ring-red-200">{actionError}</p>
-          )}
-        </div>
-      )}
-
-      {contract.status === "SENT" && contract.signUrl && (
-        <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/60 p-5 text-sm">
-          <p>
-            Đã gửi email cho khách{contract.expiresAt && <>, link có hiệu lực đến {formatDateTime(contract.expiresAt)}</>}. Duyệt bởi{" "}
-            <b>{contract.approvedBy}</b>.
-          </p>
-          <p className="mt-2 break-all text-xs text-slate-600">
-            Link ký (để hỗ trợ khách khi cần):{" "}
-            <a href={contract.signUrl} target="_blank" rel="noreferrer" className="inline-block py-2 text-blue-700 underline [overflow-wrap:anywhere]">
-              {contract.signUrl}
-            </a>
-          </p>
-        </div>
-      )}
-
-      {(contract.status === "REJECTED" || contract.status === "EXPIRED") && (
-        <p className="mt-5 rounded-lg bg-rose-50 p-4 text-sm text-rose-800 ring-1 ring-rose-200">
-          {contract.status === "REJECTED" ? "Bị từ chối" : "Hết hạn"}: {contract.rejectReason ?? "-"}. Khách đã được đưa về &quot;Đã xem nhà&quot;, bạn có thể tạo hợp đồng mới.
-        </p>
-      )}
-
-      {contract.status === "SIGNED" && (
-        <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-5 text-sm">
-          <h2 className="text-sm font-semibold uppercase text-slate-500">Đã ký</h2>
-          <p className="mt-2">
-            Người ký: <b>{contract.signerName}</b> · {contract.signedAt && formatDateTime(contract.signedAt)} · IP {contract.signedIp ?? "-"}
-          </p>
-          <p className="text-xs text-slate-500">Duyệt bởi {contract.approvedBy}</p>
-          {contract.signature && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={contract.signature} alt="Chữ ký của khách" className="mt-3 h-24 rounded border border-slate-200 bg-white p-1" />
-          )}
-          <div className="mt-4 border-t border-emerald-200 pt-3">
-            {contract.depositReceivedAt ? (
-              <p>
-                Đã nhận tiền cọc {formatVnd(contract.depositAmount)} lúc {formatDateTime(contract.depositReceivedAt)}
-                {contract.depositReceivedBy && <> (xác nhận bởi {contract.depositReceivedBy})</>}
-              </p>
-            ) : isManager ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  if (!window.confirm(`Xác nhận đã nhận tiền cọc ${formatVnd(contract.depositAmount)}?`)) return;
-                  act(() => markDepositReceived(contract.id), "Đã ghi nhận đã nhận tiền cọc.");
-                }}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-              >
-                Đã nhận tiền cọc
-              </button>
-            ) : (
-              <p className="text-slate-600">Chưa xác nhận nhận tiền cọc (quản lý xác nhận).</p>
-            )}
-            {message && <p className="mt-2 text-emerald-700">{message}</p>}
-            {actionError && (
-              <p role="alert" className="mt-2 rounded-lg bg-red-50 p-2 text-red-700 ring-1 ring-red-200">{actionError}</p>
-            )}
+            <div className="adm-enter ct-fill" style={enter(3)}>
+              {signed ? <ContractHouse contract={contract} /> : <PartiesPanel contract={contract} />}
+            </div>
           </div>
-        </div>
-      )}
 
-      {review && (
-        <div className={`mt-5 rounded-xl p-5 text-sm ring-1 ${RISK_STYLE[review.riskLevel] ?? RISK_STYLE.LOW}`}>
-          <h2 className="text-sm font-semibold uppercase">
-            Rà soát tự động: mức {review.riskLevel}
-            {!review.aiUsed && " (AI không khả dụng, chỉ kiểm tra bằng quy tắc)"}
-          </h2>
-          <ul className="mt-2 list-disc space-y-1 pl-5">
-            {review.notes.map((n, i) => (
-              <li key={i}>{n}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+          <div className="ct-paper adm-enter" style={enter(3)}>
+            <section aria-label="Toàn văn hợp đồng" className="adm-panel ld-side-in">
+              <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
+                <Icon name="contract" className="h-[19px] w-[19px] text-brand-700" />
+                <h2 className="text-[15px] font-bold text-slate-900">Toàn văn hợp đồng</h2>
+                <span className="ml-auto text-xs text-slate-500">Khổ A4</span>
+              </div>
+              {/* tabIndex: khung cuộn phải cuộn được bằng bàn phím */}
+              <div className="ct-desk" tabIndex={0} role="group" aria-label="Nội dung hợp đồng, cuộn để đọc">
+                {contract.content ? (
+                  <ContractDocument
+                    data={{
+                      id: contract.id,
+                      content: contract.content,
+                      status: contract.status,
+                      approvedBy: contract.approvedBy,
+                      signerName: contract.signerName,
+                      signature: contract.signature,
+                      signedAt: contract.signedAt,
+                      signedIp: contract.signedIp,
+                      cancelledAt: contract.cancelledAt,
+                    }}
+                  />
+                ) : drafting ? (
+                  <div role="status" className="mx-auto max-w-[210mm] space-y-3.5 rounded bg-white p-8 shadow-card sm:p-14">
+                    <p className="flex items-center justify-center gap-2 pb-4 text-center font-semibold text-slate-600">
+                      <Icon name="sparkles" className="h-5 w-5" /> AI đang soạn hợp đồng, thường khoảng 30 giây
+                    </p>
+                    {["w-3/5 mx-auto", "w-2/5 mx-auto", "w-11/12", "w-full", "w-10/12", "w-full", "w-3/4", "w-11/12", "w-full", "w-10/12", "w-3/5", "w-full"].map((w, i) => (
+                      <Skeleton key={i} className={`h-3 ${w}`} />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="p-8 text-center text-sm text-slate-500">Hợp đồng dừng trước khi soạn xong nên chưa có nội dung.</p>
+                )}
+              </div>
+            </section>
+          </div>
 
-      {contract.content && (
-        <div className="mt-6">
-          <h2 className="mb-3 text-sm font-semibold uppercase text-slate-500">Toàn văn hợp đồng</h2>
-          <div className="overflow-x-auto rounded-xl bg-slate-100 p-3 sm:p-6">
-            <ContractDocument
-              data={{
-                id: contract.id,
-                content: contract.content,
-                status: contract.status,
-                approvedBy: contract.approvedBy,
-                signerName: contract.signerName,
-                signature: contract.signature,
-                signedAt: contract.signedAt,
-                signedIp: contract.signedIp,
-              }}
-            />
+          <div className="ct-col">
+            {signed && (
+              <>
+                <div className="adm-enter" style={enter(3)}>
+                  <SignaturePanel contract={contract} />
+                </div>
+                <div className="adm-enter" style={enter(4)}>
+                  <ArchivePanel contract={contract} isManager={isManager} onChanged={reload} />
+                </div>
+              </>
+            )}
+            <div className={`adm-enter ${signed ? "ct-fill" : ""}`} style={enter(5)}>
+              <ReviewPanel review={parseReview(contract.aiReview)} drafting={drafting} />
+            </div>
+            {!signed && (
+              <div className="adm-enter ct-fill" style={enter(6)}>
+                <ContractHouse contract={contract} />
+              </div>
+            )}
           </div>
         </div>
       )}

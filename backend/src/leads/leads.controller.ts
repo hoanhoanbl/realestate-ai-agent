@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -14,6 +15,8 @@ import {
 import { LeadsService } from './leads.service';
 import { LeadIntakeService } from './lead-intake.service';
 import { AssignLeadDto, CreateLeadDto, IntakeLeadDto, LeadNoteDto } from './dto/create-lead.dto';
+import { ReopenLeadDto, UpdateLeadDto } from './dto/update-lead.dto';
+import { normalizePhone } from './intake-rules';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { Lead } from './entities/lead.entity';
@@ -23,7 +26,7 @@ import { UpdateAutomationStatusDto } from './dto/update-automation-status.dto';
 import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
 import { CreateLeadEventDto } from './dto/create-lead-event.dto';
 import { AdminStatusDto } from './dto/admin-status.dto';
-import { UpdateMauticDto } from './dto/update-mautic.dto';
+import { ContactAttemptDto } from './dto/contact-attempt.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthUser } from '../auth/auth.types';
 import { WebhookSecretGuard } from '../auth/webhook-secret.guard';
@@ -56,14 +59,26 @@ export class LeadsController {
         this.logger.error(`Không gắn được chat vào lead ${result.lead.id}: ${err.message}`),
       );
     }
-    return result;
+    // Khách chat gõ số nào cũng được, và AI đọc được kết quả này: chỉ trả lại điều khách vừa viết cùng mã hồ sơ và
+    // người phụ trách để báo sale. Không trả tên, email, điểm hay tiến độ của hồ sơ đã có.
+    return {
+      lead: {
+        id: result.lead.id,
+        name: dto.name,
+        phone: normalizePhone(dto.phone),
+        needs: dto.needs ?? null,
+        assignedUserId: result.lead.assignedUserId,
+      },
+      created: result.created,
+      reopened: result.reopened,
+    };
   }
 
   // Đặt trước :id để không bị ParseIntPipe coi "lookup" là id.
   @Get('lookup')
   @UseGuards(JwtAuthGuard)
-  async lookup(@Query('phone') phone: string) {
-    return { lead: await this.intake.lookup(phone) };
+  async lookup(@Query('phone') phone: string, @Req() req: { user: AuthUser }) {
+    return { lead: await this.intake.lookup(phone, req.user) };
   }
 
   @Put(':id/assignee')
@@ -71,6 +86,18 @@ export class LeadsController {
   @Roles('MANAGER')
   reassign(@Param('id', ParseIntPipe) id: number, @Body() dto: AssignLeadDto, @Req() req: { user: AuthUser }) {
     return this.intake.reassign(id, dto, req.user);
+  }
+
+  @Patch(':id')
+  @UseGuards(JwtAuthGuard)
+  updateInfo(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateLeadDto, @Req() req: { user: AuthUser }) {
+    return this.intake.updateInfo(id, dto, req.user);
+  }
+
+  @Post(':id/reopen')
+  @UseGuards(JwtAuthGuard)
+  reopen(@Param('id', ParseIntPipe) id: number, @Body() dto: ReopenLeadDto, @Req() req: { user: AuthUser }) {
+    return this.intake.reopen(id, dto, req.user);
   }
 
   @Post(':id/notes')
@@ -81,30 +108,42 @@ export class LeadsController {
 
   // --- Cho người dùng đăng nhập (web admin, app) ---
 
+  @Post(':id/contacted')
+  @UseGuards(JwtAuthGuard)
+  contacted(@Param('id', ParseIntPipe) id: number, @Req() req: { user: AuthUser }) {
+    return this.leadsService.markContacted(id, req.user);
+  }
+
+  @Post(':id/contact-attempts')
+  @UseGuards(JwtAuthGuard)
+  contactAttempt(@Param('id', ParseIntPipe) id: number, @Body() dto: ContactAttemptDto, @Req() req: { user: AuthUser }) {
+    return this.leadsService.recordContactAttempt(id, dto.result, req.user);
+  }
+
   @Get()
   @UseGuards(JwtAuthGuard)
-  findAll(@Query('level') level?: string): Promise<Lead[]> {
-    return this.leadsService.findAll(level);
+  findAll(@Req() req: { user: AuthUser }, @Query('level') level?: string): Promise<Lead[]> {
+    return this.leadsService.findAll(req.user, level);
   }
 
   @Get(':id')
   @UseGuards(JwtAuthGuard)
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.leadsService.findDetail(id);
+  findOne(@Param('id', ParseIntPipe) id: number, @Req() req: { user: AuthUser }) {
+    return this.leadsService.findDetail(id, req.user);
   }
 
   // Lịch sử chat Telegram của khách (đã che email/số dài), cũ trước
   @Get(':id/chat-logs')
   @UseGuards(JwtAuthGuard)
-  async findChatLogs(@Param('id', ParseIntPipe) id: number) {
-    await this.leadsService.findOne(id);
+  async findChatLogs(@Param('id', ParseIntPipe) id: number, @Req() req: { user: AuthUser }) {
+    await this.leadsService.findOneFor(id, req.user);
     return this.chatLogs.findByLead(id);
   }
 
   @Get(':id/events')
   @UseGuards(JwtAuthGuard)
-  findEvents(@Param('id', ParseIntPipe) id: number): Promise<LeadEvent[]> {
-    return this.leadsService.findEvents(id);
+  findEvents(@Param('id', ParseIntPipe) id: number, @Req() req: { user: AuthUser }): Promise<LeadEvent[]> {
+    return this.leadsService.findEvents(id, req.user);
   }
 
   @Post(':id/approve')
@@ -124,12 +163,6 @@ export class LeadsController {
   }
 
   // --- Cho n8n (header X-Webhook-Secret) ---
-
-  @Get(':id/mautic-context')
-  @UseGuards(WebhookSecretGuard)
-  mauticContext(@Param('id', ParseIntPipe) id: number) {
-    return this.leadsService.findMauticContext(id);
-  }
 
   @Put(':id/ai-result')
   @UseGuards(WebhookSecretGuard)
@@ -156,24 +189,6 @@ export class LeadsController {
     @Body() data: UpdateLeadStatusDto,
   ): Promise<Lead> {
     return this.leadsService.updateStatus(id, data);
-  }
-
-  @Get('by-mautic/:contactId')
-  @UseGuards(WebhookSecretGuard)
-  findByMautic(
-    @Param('contactId', ParseIntPipe) contactId: number,
-    @Query('email') email?: string,
-  ): Promise<Lead | null> {
-    return this.leadsService.findByMauticId(contactId, email);
-  }
-
-  @Put(':id/mautic')
-  @UseGuards(WebhookSecretGuard)
-  updateMautic(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() data: UpdateMauticDto,
-  ): Promise<Lead> {
-    return this.leadsService.updateMautic(id, data);
   }
 
   @Post(':id/events')

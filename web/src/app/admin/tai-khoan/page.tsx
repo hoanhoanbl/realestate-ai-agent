@@ -1,450 +1,280 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { createUser, formatDateTime, getUsers, type UserAccount, type UserRoutingInfo } from "@/lib/api";
-import UserRoutingSettings from "@/components/UserRoutingSettings";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadBar from "@/components/account/LoadBar";
+import MyAccount from "@/components/account/MyAccount";
+import PermissionCard from "@/components/account/PermissionCard";
+import { AddUserModal, RoutingModal } from "@/components/AccountModals";
+import { Alert, Badge, Button, DataTable, Icon, PersonCell, rowActionClass, StatTile, TableSearch, TableTabs, useConfirm, type Column } from "@/components/ui";
+import { getTeamStats, getUsers, setUserActive, updateUserRouting, type TeamOwner, type UserAccount, type UserRoutingInfo } from "@/lib/api";
 import { useSession, type Role } from "@/lib/auth";
-import { Button, Icon, PageHeader } from "@/components/ui";
+import { normalizeText } from "@/lib/property";
+import { formatDate } from "@/lib/time";
+import { ResetPasswordModal } from "./PasswordModals";
 
-const INPUT =
-  "w-full min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 sm:min-h-10 sm:text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
+// Người chưa giữ khách nào không có trong số liệu đội sale
+const NONE: TeamOwner["open"] = { CONSULTING: 0, NEW: 0, CONFIRMED: 0, VIEWED: 0, DEPOSIT: 0, total: 0 };
 
-interface FormState {
-  email: string;
-  name: string;
-  password: string;
-  role: Role;
-}
+type RoleFilter = "ALL" | Role;
 
-const EMPTY_FORM: FormState = {
-  email: "",
-  name: "",
-  password: "",
-  role: "SALE",
-};
-
-interface PermissionRow {
-  feature: string;
-  description: string;
-  sale: boolean;
-  manager: boolean;
-}
-
-// Khớp bảng "Vai trò và quyền" ở docs/nghiep-vu/vai-tro-va-trang-thai.md mục 3. Quyền thật do backend kiểm, bảng này để đối chiếu
-const PERMISSIONS_MATRIX: PermissionRow[] = [
-  { feature: "Ghi chú kết quả liên hệ", description: "Sale ghi chú cho khách mình phụ trách; quản lý ghi chú mọi khách", sale: true, manager: true },
-  { feature: "Chuyển người phụ trách", description: "Chuyển sale và đặt lại hạn phản hồi, có nhật ký", sale: false, manager: true },
-  { feature: "Cấu hình nhận khách", description: "Sale chỉnh công tắc và Telegram của mình; quản lý chỉnh mọi tài khoản", sale: true, manager: true },
-  {
-    feature: "Xem khách, lịch xem, hợp đồng, số liệu tổng quan",
-    description: "Danh sách và chi tiết khách, mức AI chấm, lịch xem nhà, hợp đồng, việc cần làm trên trang Tổng quan",
-    sale: true,
-    manager: true,
-  },
-  {
-    feature: "Duyệt lịch, đổi giờ xem",
-    description: "Duyệt lịch khách đặt hoặc đổi sang giờ khác; khách nhận email chốt lịch hoặc báo giờ mới",
-    sale: true,
-    manager: true,
-  },
-  {
-    feature: "Điểm danh buổi xem",
-    description: "Ghi nhận khách có đến hay không, từ 30 phút trước giờ hẹn trở đi",
-    sale: true,
-    manager: true,
-  },
-  {
-    feature: "Đánh dấu \"Không mua\"",
-    description: "Đóng khách kèm lý do",
-    sale: true,
-    manager: true,
-  },
-  {
-    feature: "Lập hợp đồng đặt cọc",
-    description: "Lập hợp đồng cho khách đã xem nhà; AI soạn và rà nội dung",
-    sale: true,
-    manager: true,
-  },
-  {
-    feature: "Duyệt hoặc từ chối hợp đồng",
-    description: "Duyệt để gửi link ký cho khách, hoặc từ chối kèm lý do",
-    sale: false,
-    manager: true,
-  },
-  {
-    feature: "Xác nhận tiền cọc, đánh dấu căn đã bán",
-    description: "\"Đã nhận tiền cọc\" sau khi khách ký; căn \"Đã bán\" khi hợp đồng của căn đã ký",
-    sale: false,
-    manager: true,
-  },
-  {
-    feature: "Quản lý nhà",
-    description: "Thêm, sửa, ẩn căn nhà; ảnh, 360°, thông tin chi tiết",
-    sale: false,
-    manager: true,
-  },
-  {
-    feature: "Báo cáo tuần",
-    description: "Xem báo cáo AI hằng tuần, bấm tạo báo cáo ngay",
-    sale: false,
-    manager: true,
-  },
-  {
-    feature: "Tạo tài khoản nhân viên",
-    description: "Thêm tài khoản và chọn vai trò",
-    sale: false,
-    manager: true,
-  },
-];
-
-export default function PermissionsPage() {
+export default function AccountsPage() {
   const session = useSession();
+  if (!session) return null;
+  return session.user.role === "MANAGER" ? <ManageAccounts selfId={session.user.id} /> : <MyAccount />;
+}
+
+function ManageAccounts({ selfId }: { selfId: number }) {
   const [users, setUsers] = useState<UserAccount[] | null>(null);
+  // Số khách đang giữ của từng người; lỗi tải thì cột này hiện dấu gạch, phần còn lại vẫn dùng được
+  const [load, setLoad] = useState<Map<number, TeamOwner["open"]> | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [showModal, setShowModal] = useState(false);
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [role, setRole] = useState<RoleFilter>("ALL");
+  const [query, setQuery] = useState("");
+  // Tài khoản đang mở popup cấu hình nhận khách
+  const [routing, setRouting] = useState<UserAccount | null>(null);
+  // Công tắc đang chờ máy chủ trả lời
+  const [switching, setSwitching] = useState<number | null>(null);
+
+  // Tài khoản đang đặt lại mật khẩu
+  const [resetting, setResetting] = useState<UserAccount | null>(null);
+  // Vừa khoá người còn khách đang mở: nhắc cho tới khi quản lý đóng
+  const [handover, setHandover] = useState<{ id: number; name: string; open: number } | null>(null);
+  const [locking, setLocking] = useState<number | null>(null);
+  const { ask, dialog } = useConfirm();
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
-    if (session?.user.role !== "MANAGER") return;
-    let cancelled = false;
+    let active = true;
     getUsers()
       .then((data) => {
-        if (!cancelled) {
-          setUsers(data);
-          setError(null);
-        }
+        if (!active) return;
+        setUsers(data);
+        setError(null);
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Lỗi khi tải danh sách người dùng.");
+        if (active) setError(e instanceof Error ? e.message : "Lỗi khi tải danh sách người dùng.");
       });
+    getTeamStats("now")
+      .then((team) => {
+        if (active) setLoad(new Map(team.owners.filter((o) => o.id !== null).map((o) => [o.id as number, o.open])));
+      })
+      .catch(() => {});
     return () => {
-      cancelled = true;
+      active = false;
     };
-  }, [version, session?.user.role]);
+  }, [version]);
 
-  function routingUpdated(value: UserRoutingInfo) {
-    setUsers(list => list?.map(user => user.id === value.id ? { ...user, ...value } : user) ?? null);
-    setSuccessMsg(`Đã lưu cấu hình nhận khách của ${value.name}.`);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const found = useMemo(() => {
+    const q = normalizeText(query);
+    return (users ?? []).filter((u) => !q || normalizeText(`${u.name} ${u.email}`).includes(q));
+  }, [users, query]);
+  const visible = useMemo(() => found.filter((u) => role === "ALL" || u.role === role), [found, role]);
+
+  const all = users ?? [];
+  const sales = all.filter((u) => u.role === "SALE" && u.active);
+  const managers = all.filter((u) => u.role === "MANAGER").length;
+  const max = Math.max(1, ...[...(load?.values() ?? [])].map((o) => o.total));
+  const openTotal = load ? [...load.values()].reduce((sum, o) => sum + o.total, 0) : null;
+
+  function apply(value: UserRoutingInfo) {
+    setUsers((list) => list?.map((u) => (u.id === value.id ? { ...u, ...value } : u)) ?? null);
   }
 
-  if (session && session.user.role !== "MANAGER") {
-    return (
-      <div className="space-y-5">
-        <PageHeader title="Nhận khách và liên hệ" description="Cấu hình nhận khách mới và Telegram cá nhân của bạn." />
-        <section className="max-w-xl rounded-xl border border-slate-200 bg-white p-5 shadow-card"><UserRoutingSettings /></section>
-      </div>
-    );
-  }
-
-  async function handleCreateUser(e: React.FormEvent) {
-    e.preventDefault();
-    if (!form.name.trim()) {
-      setFormError("Họ tên không được để trống.");
-      return;
-    }
-    if (!form.email.trim() || !form.email.includes("@")) {
-      setFormError("Email không hợp lệ.");
-      return;
-    }
-    if (form.password.length < 6) {
-      setFormError("Mật khẩu phải từ 6 ký tự trở lên.");
-      return;
-    }
-
-    setSaving(true);
-    setFormError(null);
+  async function toggle(u: UserAccount) {
+    const next = !u.acceptingLeads;
+    setSwitching(u.id);
+    setError(null);
     try {
-      await createUser(form);
-      setSuccessMsg(`Đã tạo thành công tài khoản cho ${form.name} (${form.email}).`);
-      setShowModal(false);
-      setForm(EMPTY_FORM);
-      reload();
-    } catch (err: unknown) {
-      setFormError(err instanceof Error ? err.message : "Không thể tạo tài khoản.");
+      apply(await updateUserRouting(u.id, { acceptingLeads: next }));
+      setNotice(next ? `${u.name} bắt đầu nhận khách mới.` : `${u.name} tạm ngừng nhận khách mới. Khách đang giữ không đổi.`);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Không đổi được công tắc nhận khách.");
     } finally {
-      setSaving(false);
+      setSwitching(null);
     }
   }
+
+  async function toggleLock(u: UserAccount) {
+    const lock = u.active;
+    const ok = await ask(
+      lock
+        ? { title: `Khoá tài khoản ${u.name}?`, description: "Người này bị đăng xuất ngay, không đăng nhập lại được và không được chia khách.", confirmLabel: "Khoá tài khoản", tone: "red", icon: "lock" }
+        : { title: `Mở khoá tài khoản ${u.name}?`, description: u.role === "SALE" ? "Người này đăng nhập lại được. Muốn được chia khách mới thì bật thêm công tắc Nhận khách." : "Người này đăng nhập lại được.", confirmLabel: "Mở khoá", icon: "lock" },
+    );
+    if (!ok) return;
+    setLocking(u.id);
+    setError(null);
+    setHandover(null);
+    try {
+      const result = await setUserActive(u.id, !lock);
+      setUsers((list) => list?.map((x) => (x.id === u.id ? { ...x, active: result.active, acceptingLeads: result.acceptingLeads } : x)) ?? null);
+      setNotice(lock ? `Đã khoá tài khoản ${u.name}.` : `Đã mở khoá tài khoản ${u.name}.`);
+      if (lock && result.openLeads > 0) setHandover({ id: u.id, name: u.name, open: result.openLeads });
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Không đổi được trạng thái tài khoản.");
+    } finally {
+      setLocking(null);
+    }
+  }
+
+  const accept = (u: UserAccount) =>
+    u.role !== "SALE" ? (
+      <span className="text-[13px] text-slate-600">Khi hết sale nhận</span>
+    ) : (
+      <button type="button" role="switch" aria-checked={u.acceptingLeads} aria-label={`Nhận khách, ${u.name}`} disabled={switching !== null || !u.active} onClick={() => void toggle(u)} className="ac-toggle">
+        <span aria-hidden className="ac-switch" />
+        <span className="text-[13px] font-medium text-slate-700">{u.acceptingLeads ? "Đang nhận" : "Tạm ngừng"}</span>
+      </button>
+    );
+  const telegram = (u: UserAccount) => (u.telegramChatId ? <Badge tone="green">Đã gắn</Badge> : <Badge tone="amber">Chưa gắn</Badge>);
+  const status = (u: UserAccount) => <Badge tone={u.active ? "green" : "amber"}>{u.active ? "Đang hoạt động" : "Đã khoá"}</Badge>;
+  const actions = (u: UserAccount) => (
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" className={rowActionClass("main")} aria-label={`Cấu hình nhận khách của ${u.name}`} onClick={() => setRouting(u)}>
+        Cấu hình
+      </button>
+      {/* Chính mình: đổi mật khẩu ở góc menu, và không tự khoá được */}
+      {u.id !== selfId && (
+        <>
+          <button type="button" className={rowActionClass()} aria-label={`Đặt lại mật khẩu của ${u.name}`} onClick={() => setResetting(u)}>
+            Đặt lại mật khẩu
+          </button>
+          <button type="button" className={rowActionClass()} aria-label={`${u.active ? "Khoá" : "Mở khoá"} tài khoản ${u.name}`} disabled={locking !== null} onClick={() => void toggleLock(u)}>
+            {u.active ? "Khoá" : "Mở khoá"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+  const holding = (u: UserAccount) => <LoadBar open={load ? (load.get(u.id) ?? NONE) : null} max={max} />;
+
+  const columns: Column<UserAccount>[] = [
+    { key: "name", header: "Họ và tên", sort: (u) => u.name, cell: (u) => <PersonCell name={u.name} sub={<span className="font-normal">{u.email}</span>} /> },
+    { key: "role", header: "Vai trò", sort: (u) => u.role, cell: (u) => <RoleBadge role={u.role} /> },
+    { key: "active", header: "Tài khoản", sort: (u) => Number(u.active), cell: status },
+    { key: "accept", header: "Nhận khách", sort: (u) => (u.role === "SALE" ? Number(u.acceptingLeads) : null), cell: accept },
+    { key: "load", header: "Khách đang giữ", sort: (u) => load?.get(u.id)?.total ?? null, cell: holding },
+    { key: "telegram", header: "Telegram", cell: telegram },
+    { key: "created", header: "Ngày tạo", className: "hidden min-[1720px]:table-cell", sort: (u) => u.createdAt, cell: (u) => <span className="whitespace-nowrap">{formatDate(u.createdAt)}</span> },
+    { key: "action", header: "Thao tác", hideHeader: true, align: "right", cell: actions },
+  ];
 
   return (
-    <div className="space-y-8">
-      <PageHeader
-        title="Tài khoản và phân quyền"
-        description="Tài khoản nhân viên, vai trò và bảng đối chiếu quyền của từng vai trò."
-        actions={
-          <Button
-            onClick={() => {
-              setShowModal(true);
-              setFormError(null);
-            }}
-          >
+    <section className="pg-root">
+      <div className="pg pg-min">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Tài khoản và phân quyền</h1>
+          <Button onClick={() => setAdding(true)}>
             <Icon name="plus" className="h-4 w-4" />
             Thêm nhân sự
           </Button>
-        }
-      />
-
-      {successMsg && (
-        <div role="status" className="rounded-lg bg-emerald-50 p-4 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200">
-          {successMsg}
         </div>
-      )}
-
-      {error && (
-        <div className="rounded-lg bg-red-50 p-4 text-sm font-medium text-red-800 ring-1 ring-red-200">{error}</div>
-      )}
-
-      {/* Danh sách tài khoản. Cột trạng thái app điện thoại ẩn đến khi làm app (FE-27) */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-card sm:p-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-bold text-slate-900">Tài khoản</h2>
-          <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-            {users ? users.length : "..."} tài khoản
-          </span>
+        <div className="pg-tiles">
+          <StatTile icon="users" tone="blue" value={users ? all.length : "–"} label={users ? `Tài khoản, ${managers} quản lý` : "Tài khoản"} />
+          <StatTile icon="checkCircle" tone="green" value={users ? `${sales.filter((u) => u.acceptingLeads).length}/${sales.length}` : "–"} label="Sale đang nhận khách" />
+          <StatTile icon="briefcase" tone="violet" value={openTotal ?? "–"} label="Khách đang được giữ" />
+          <StatTile icon="send" tone="amber" value={users ? `${all.filter((u) => u.telegramChatId).length}/${all.length}` : "–"} label="Đã gắn Telegram" />
         </div>
-
-        {!users ? (
-          <p className="py-6 text-center text-sm text-slate-500">Đang tải danh sách tài khoản...</p>
-        ) : users.length === 0 ? (
-          <p className="py-6 text-center text-sm text-slate-500">Chưa có tài khoản nào.</p>
-        ) : (
-          <>
-            {/* Điện thoại: dạng thẻ */}
-            <ul className="space-y-2 md:hidden">
-              {users.map((u) => (
-                <li key={u.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 p-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-50 text-sm font-bold text-brand-700">
-                    {u.name.trim().charAt(0).toUpperCase()}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium text-slate-900">{u.name}</span>
-                    <span className="block text-xs text-slate-600 [overflow-wrap:anywhere]">{u.email}</span>
-                  </span>
-                  <RoleBadge role={u.role} />
-                  <div className="w-full border-t border-slate-100 pt-3"><UserRoutingSettings key={`${u.id}:${u.acceptingLeads}:${u.telegramChatId}`} user={u} onUpdated={routingUpdated} /></div>
-                </li>
-              ))}
-            </ul>
-
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">Họ và tên</th>
-                    <th className="px-4 py-3">Email đăng nhập</th>
-                    <th className="px-4 py-3">Vai trò</th>
-                    <th className="px-4 py-3">Ngày tạo</th>
-                    <th className="min-w-64 px-4 py-3">Nhận khách và Telegram</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {users.map((u) => (
-                    <tr key={u.id} className="hover:bg-slate-50/80">
-                      <td className="px-4 py-3 font-medium text-slate-900">{u.name}</td>
-                      <td className="px-4 py-3 text-slate-600">{u.email}</td>
-                      <td className="px-4 py-3">
-                        <RoleBadge role={u.role} />
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-500">{formatDateTime(u.createdAt)}</td>
-                      <td className="max-w-xs px-4 py-3"><UserRoutingSettings key={`${u.id}:${u.acceptingLeads}:${u.telegramChatId}`} user={u} onUpdated={routingUpdated} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
+        {notice && <Alert tone="success">{notice}</Alert>}
+        {handover && (
+          <Alert tone="warning">
+            {handover.name} còn {handover.open} khách đang mở.{" "}
+            <Link href={`/admin/leads?assignee=${handover.id}`} className="font-semibold underline">
+              Xem danh sách để chuyển người phụ trách
+            </Link>
+          </Alert>
         )}
-      </section>
-
-      {/* Bảng đối chiếu quyền */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-card sm:p-6">
-        <div className="mb-4">
-          <h2 className="text-lg font-bold text-slate-900">Quyền của từng vai trò</h2>
-          <p className="mt-1 text-sm text-slate-500">Hệ thống kiểm quyền ở máy chủ; bảng này để đối chiếu.</p>
-        </div>
-
-        {/* Điện thoại: mỗi quyền một thẻ, hai nhãn vai trò bên dưới */}
-        <ul className="space-y-2 md:hidden">
-          {PERMISSIONS_MATRIX.map((row) => (
-            <li key={row.feature} className="rounded-lg border border-slate-200 p-3">
-              <p className="font-semibold text-slate-900">{row.feature}</p>
-              <p className="mt-0.5 text-sm text-slate-600">{row.description}</p>
-              <div className="mt-2 flex flex-wrap gap-2 text-xs font-medium">
-                <Allowed ok={row.sale} label="Nhân viên" />
-                <Allowed ok={row.manager} label="Quản lý" />
-              </div>
-            </li>
-          ))}
-        </ul>
-
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-600">
-              <tr>
-                <th className="px-4 py-3">Việc</th>
-                <th className="px-4 py-3">Mô tả</th>
-                <th className="px-4 py-3 text-center">Nhân viên</th>
-                <th className="px-4 py-3 text-center">Quản lý</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
-              {PERMISSIONS_MATRIX.map((row) => (
-                <tr key={row.feature} className="hover:bg-slate-50/60">
-                  <td className="px-4 py-3.5 font-semibold text-slate-900">{row.feature}</td>
-                  <td className="max-w-md px-4 py-3.5 text-slate-600">{row.description}</td>
-                  <td className="px-4 py-3.5 text-center">
-                    <Mark ok={row.sale} />
-                  </td>
-                  <td className="px-4 py-3.5 text-center">
-                    <Mark ok={row.manager} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Modal Thêm nhân sự mới */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-lg font-bold text-slate-900">Thêm tài khoản nhân sự</h3>
-              <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                aria-label="Đóng"
-                className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700 sm:h-9 sm:w-9"
-              >
-                <Icon name="close" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateUser} className="mt-4 space-y-4">
-              {formError && (
-                <div className="rounded-lg bg-red-50 p-3 text-xs font-medium text-red-700 ring-1 ring-red-200">
-                  {formError}
+        {error && <Alert>{error}</Alert>}
+        <div className="ac-grid">
+          <DataTable
+            className="ac-table"
+            caption="Danh sách tài khoản nhân viên"
+            columns={columns}
+            rows={users === null ? null : visible}
+            failed={error !== null}
+            rowKey={(u) => u.id}
+            card={(u) => (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <PersonCell name={u.name} sub={<span className="[overflow-wrap:anywhere]">{u.email}</span>} />
+                  <RoleBadge role={u.role} />
                 </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">Họ và tên</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ví dụ: Trần Văn Nam"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className={INPUT}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  {status(u)}
+                  {accept(u)}
+                  {telegram(u)}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-[13px] text-slate-600">
+                  <span className="flex items-center gap-2">Đang giữ {holding(u)}</span>
+                  {actions(u)}
+                </div>
+              </>
+            )}
+            cardsBelow="xl"
+            cardColumns={2}
+            pageSize={8}
+            unit="tài khoản"
+            resetKey={`${role}|${query}`}
+            empty={{ icon: "users", title: users?.length === 0 ? "Chưa có tài khoản nào" : "Không có tài khoản khớp bộ lọc" }}
+            tabs={
+              <div className="ac-bar">
+                <TableTabs
+                  label="Lọc theo vai trò"
+                  tabs={[
+                    { value: "ALL", label: "Tất cả", count: found.length },
+                    { value: "MANAGER", label: "Quản lý", count: found.filter((u) => u.role === "MANAGER").length },
+                    { value: "SALE", label: "Nhân viên", count: found.filter((u) => u.role === "SALE").length },
+                  ]}
+                  value={role}
+                  onChange={setRole}
                 />
+                <div className="ac-search">
+                  <TableSearch id="account-search" label="Tìm theo tên, email" value={query} onChange={setQuery} />
+                </div>
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">Email đăng nhập</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="namtran@example.com"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  className={INPUT}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
-                  Mật khẩu khởi tạo (tối thiểu 6 ký tự)
-                </label>
-                <input
-                  type="password"
-                  required
-                  placeholder="••••••••"
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  className={INPUT}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
-                  Vai trò phân quyền (Role)
-                </label>
-                <select
-                  value={form.role}
-                  onChange={(e) => setForm({ ...form, role: e.target.value as Role })}
-                  className={INPUT}
-                >
-                  <option value="SALE">Nhân viên sale (SALE) - Xử lý lead, xem lịch, tạo cọc</option>
-                  <option value="MANAGER">Quản lý (MANAGER) - Toàn quyền duyệt cọc, xem báo cáo, quản lý nhà</option>
-                </select>
-              </div>
-
-              <div className="mt-6 flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-brand-600 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
-                >
-                  {saving ? "Đang lưu..." : "Tạo tài khoản"}
-                </button>
-              </div>
-            </form>
-          </div>
+            }
+          />
+          <PermissionCard />
         </div>
-      )}
-    </div>
+      </div>
+
+      {dialog}
+      <ResetPasswordModal user={resetting} onClose={() => setResetting(null)} onDone={(u) => setNotice(`Đã đặt lại mật khẩu cho ${u.name}.`)} />
+      <AddUserModal
+        open={adding}
+        onClose={() => setAdding(false)}
+        onCreated={(u) => {
+          setNotice(`Đã tạo tài khoản cho ${u.name} (${u.email}).`);
+          reload();
+        }}
+      />
+      <RoutingModal
+        user={routing}
+        onClose={() => setRouting(null)}
+        onUpdated={(value) => {
+          apply(value);
+          setNotice(`Đã lưu cấu hình nhận khách của ${value.name}.`);
+        }}
+      />
+    </section>
   );
 }
 
 function RoleBadge({ role }: { role: Role }) {
   return (
-    <span
-      className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${
-        role === "MANAGER" ? "bg-purple-50 text-purple-700 ring-purple-200" : "bg-blue-50 text-blue-700 ring-blue-200"
-      }`}
-    >
+    <Badge tone={role === "MANAGER" ? "purple" : "brand"} className="shrink-0 !font-semibold">
       {role === "MANAGER" ? "Quản lý" : "Nhân viên"}
-    </span>
-  );
-}
-
-// Dấu có / không có quyền trong bảng (máy tính)
-function Mark({ ok }: { ok: boolean }) {
-  return ok ? (
-    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-700" aria-label="Có quyền">
-      <Icon name="check" className="h-4 w-4" />
-    </span>
-  ) : (
-    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-500" aria-label="Không có quyền">
-      <Icon name="close" className="h-3.5 w-3.5" />
-    </span>
-  );
-}
-
-// Nhãn vai trò có / không có quyền (thẻ trên điện thoại): có chữ, không chỉ dựa vào màu
-function Allowed({ ok, label }: { ok: boolean; label: string }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 ring-1 ${
-        ok ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-slate-50 text-slate-500 ring-slate-200 line-through"
-      }`}
-    >
-      <Icon name={ok ? "check" : "close"} className="h-3.5 w-3.5" />
-      {label}
-    </span>
+    </Badge>
   );
 }

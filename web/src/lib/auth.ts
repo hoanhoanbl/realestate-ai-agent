@@ -22,7 +22,7 @@ const CHANGE_EVENT = "re-session-change";
 export function getSessionRaw(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return window.localStorage.getItem(KEY);
+    return window.sessionStorage.getItem(KEY);
   } catch {
     return null;
   }
@@ -39,20 +39,18 @@ export function getToken(): string | null {
 }
 
 export function saveSession(session: Session): void {
-  window.localStorage.setItem(KEY, JSON.stringify(session));
+  window.sessionStorage.setItem(KEY, JSON.stringify(session));
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
 export function clearSession(): void {
-  window.localStorage.removeItem(KEY);
+  window.sessionStorage.removeItem(KEY);
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
 function subscribe(callback: () => void): () => void {
-  window.addEventListener("storage", callback);
   window.addEventListener(CHANGE_EVENT, callback);
   return () => {
-    window.removeEventListener("storage", callback);
     window.removeEventListener(CHANGE_EVENT, callback);
   };
 }
@@ -73,4 +71,21 @@ export function useSession(): Session | null | undefined {
       return null;
     }
   }, [raw]);
+}
+
+// Chỉ quay lại đường dẫn nội bộ dưới /admin sau khi đăng nhập; giá trị lạ (//evil, \, %2f, ..) về trang tổng quan
+export function safeNextPath(next: string | null): string {
+  if (!next || !next.startsWith("/admin") || /[\\\u0000-\u001f]/.test(next)) return "/admin";
+  const base = "http://noi-bo.invalid";
+  const url = new URL(next, base);
+  const path = url.pathname; // đã gộp các đoạn . và ..
+  const inside = path === "/admin" || path.startsWith("/admin/");
+  if (url.origin !== base || !inside || path.startsWith("/admin/login") || /%2f|%5c/i.test(path)) return "/admin";
+  return path + url.search + url.hash;
+}
+
+// Trang đăng nhập kèm trang đang xem dở
+export function loginPath(current: string): string {
+  const next = safeNextPath(current);
+  return next === "/admin" ? "/admin/login" : `/admin/login?next=${encodeURIComponent(next)}`;
 }

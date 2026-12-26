@@ -1,6 +1,4 @@
 import Link from "next/link";
-import MauticTracking from "@/components/MauticTracking";
-import { NEWSLETTER_FORM_URL } from "@/lib/newsletter";
 
 import { Icon } from "@/components/ui";
 import { TELEGRAM_BOT_URL } from "@/lib/site";
@@ -18,7 +16,9 @@ function TelegramIcon() {
 export default function KhachLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
-      <MauticTracking />
+      <a href="#noi-dung" className="sr-only z-[60] rounded-lg bg-white px-4 py-2 font-medium text-blue-800 shadow focus:not-sr-only focus:fixed focus:left-2 focus:top-2">
+        Bỏ qua tới nội dung
+      </a>
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/90 backdrop-blur">
         <nav className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link href="/" className="flex min-h-11 items-center gap-2 text-lg font-bold text-slate-900">
@@ -46,7 +46,7 @@ export default function KhachLayout({ children }: { children: React.ReactNode })
           </div>
         </nav>
       </header>
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">{children}</main>
+      <main id="noi-dung" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">{children}</main>
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 text-sm text-slate-600 sm:grid-cols-3 sm:px-6 lg:px-8">
           <div>
@@ -61,11 +61,6 @@ export default function KhachLayout({ children }: { children: React.ReactNode })
           </div>
           <div>
             <p className="font-semibold text-slate-900">Hỗ trợ</p>
-            {NEWSLETTER_FORM_URL && (
-              <Link href="/nhan-tin" className="mt-2 block text-blue-700 hover:underline">
-                Đăng ký nhận bản tin
-              </Link>
-            )}
             <a href={TELEGRAM_BOT_URL} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-11 items-center gap-2 text-sky-700 hover:underline sm:min-h-0">
               <TelegramIcon />
               Trợ lý AI trên Telegram

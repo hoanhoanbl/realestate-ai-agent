@@ -5,6 +5,7 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { of } from 'rxjs';
@@ -17,7 +18,8 @@ import { User } from '../users/entities/user.entity';
 import { Property } from '../properties/entities/property.entity';
 import { Viewing } from '../viewings/entities/viewing.entity';
 import { ChatLog } from '../chat-logs/chat-log.entity';
-import { LeadIntakeService } from './lead-intake.service';
+import { LeadIntakeService, PHONE_BUSY_MESSAGE } from './lead-intake.service';
+import { responseDeadline } from './intake-rules';
 import { UsersService } from '../users/users.service';
 import type { AuthUser } from '../auth/auth.types';
 import { ViewingsService } from '../viewings/viewings.service';
@@ -102,6 +104,7 @@ integration(
     it('HTTP: guard, lookup trước :id, validation và hợp đồng JSON hoạt động cùng nhau', async () => {
       const jwt = new JwtService({ secret: 'fe33-local-test-only' });
       @Module({
+        imports: [ThrottlerModule.forRoot({ throttlers: [{ name: 'login', ttl: 600000, limit: 1000 }] })],
         controllers: [LeadsController, UsersController],
         providers: [
           { provide: LeadIntakeService, useValue: service },
@@ -166,11 +169,7 @@ integration(
           .send(input(2))
           .expect(201);
         expect(received.body.lead.assignedUserId).toBe(sales[0].id);
-        await request(http).get(`/api/leads/${received.body.lead.id}/mautic-context`).expect(401);
-        const mauticContext = await request(http).get(`/api/leads/${received.body.lead.id}/mautic-context`)
-          .set('X-Webhook-Secret', process.env.WEBHOOK_SECRET).expect(200);
-        expect(mauticContext.body).toMatchObject({ leadId: received.body.lead.id, phoneNormalized: '0900000002', email: null, mauticContactId: null });
-        expect(mauticContext.body).not.toHaveProperty('approvalUrl');
+        expect((await db.getRepository(Lead).findOneByOrFail({ id: received.body.lead.id })).careEmailConsent).toBe(false);
         await request(http)
           .put(`/api/leads/${received.body.lead.id}/assignee`)
           .auth(saleToken, { type: 'bearer' })
@@ -189,7 +188,6 @@ integration(
           const mine = await request(http).get('/api/users/me/routing').auth(saleToken, { type: 'bearer' }).expect(200);
           expect(mine.body).toMatchObject({ id: sales[0].id, role: 'SALE', acceptingLeads: true });
           expect(mine.body).not.toHaveProperty('passwordHash');
-          expect(mine.body).not.toHaveProperty('pushToken');
           await request(http).get('/api/users').auth(saleToken, { type: 'bearer' }).expect(403);
           await request(http).put(`/api/users/${sales[1].id}/routing`).auth(saleToken, { type: 'bearer' })
             .send({ acceptingLeads: false }).expect(403);
@@ -261,13 +259,11 @@ integration(
     it('khách cũ giữ thông tin, consent và sale, nhập tay trùng trả 409', async () => {
       const old = await service.create({
         ...input(1),
-        consentMarketing: false,
       });
       const result = await service.create({
         ...input(1),
         name: 'Tên khác',
         email: 'other@example.test',
-        consentMarketing: true,
       });
       expect(result).toMatchObject({
         created: false,
@@ -276,13 +272,14 @@ integration(
           name: 'Khách 1',
           email: null,
           consentMarketing: false,
+          careEmailConsent: false,
           assignedUserId: sales[0].id,
         },
       });
       await expect(service.create(input(1), manager)).rejects.toThrow(
         ConflictException,
       );
-      expect(await service.lookup('+84 900 000 001')).toMatchObject({
+      expect(await service.lookup('+84 900 000 001', manager)).toMatchObject({
         id: old.lead.id,
         assignedUserName: sales[0].name,
       });
@@ -440,7 +437,6 @@ integration(
       expect((await users.findAssignees())[0]).not.toHaveProperty(
         'passwordHash',
       );
-      expect((await users.findAssignees())[0]).not.toHaveProperty('pushToken');
     });
     it('rollback xoá cả lead, nhật ký và lượt chia khi giao dịch tạo buổi xem thất bại', async () => {
       await expect(
@@ -501,6 +497,8 @@ integration(
       await leads.addEvent(lead.id, { type: 'REMINDER_SENT' });
       expect((await leads.findOne(lead.id)).firstResponseAt).toBeNull();
       await db.getRepository(Lead).update(lead.id, { status: 'NEW' });
+      await expect(leads.updateStatus(lead.id, { status: 'CONFIRMED' })).rejects.toThrow('chưa có lịch xem');
+      await db.getRepository(Viewing).save({ leadId: lead.id, propertyId: 1, viewingTime: new Date(Date.now() + 86400000), status: 'NEW' });
       const confirmed = await leads.updateStatus(lead.id, {
         status: 'CONFIRMED',
       });
@@ -548,7 +546,7 @@ integration(
         email: 'customer@example.test',
         budget: 3000000000,
         needs: 'Gần trường học',
-        consentMarketing: true,
+        careEmailConsent: false,
         propertyId: property.id,
         viewingTime: slotIso(0),
       };
@@ -561,11 +559,13 @@ integration(
         email: dto.email,
         needs: dto.needs,
         consentMarketing: false,
+        careEmailConsent: false,
         firstResponseAt: null,
       });
       expect(Number(first.lead.budget)).toBe(dto.budget);
-      expect(first.lead.assignedAt).toEqual(lead.assignedAt);
-      expect(first.lead.responseDueAt).toEqual(lead.responseDueAt);
+      // Đặt lịch là lượt chăm mới: hạn phản hồi 2 giờ làm việc tính lại từ lúc đặt
+      expect(first.lead.assignedAt!.getTime()).toBeGreaterThan(lead.assignedAt!.getTime());
+      expect(first.lead.responseDueAt).toEqual(responseDeadline(first.lead.assignedAt!));
       expect(first.lead.interestedPropertyIds).toContain(property.id);
       expect(await db.getRepository(Lead).count()).toBe(1);
       expect(first.viewing.leadId).toBe(lead.id);
@@ -830,19 +830,19 @@ integration(
           await db.getRepository(Lead).update(lead.id, { status });
           await expect(
             viewings.create({ ...dto, propertyId: propertyB.id, viewingTime: slotIso(0) }),
-          ).rejects.toThrow(/hợp đồng đặt cọc/);
+          ).rejects.toThrow(PHONE_BUSY_MESSAGE);
         }
         expect(await db.getRepository(Viewing).count()).toBe(1);
         expect(trigger).not.toHaveBeenCalled();
       });
 
-      it('khách đang có buổi xem mở: 409 kèm giờ của buổi đó, không lưu gì thêm', async () => {
+      it('khách đang có buổi xem mở: 409 câu trung tính, không nêu giờ của buổi đó, không lưu gì thêm', async () => {
         const { viewings, trigger, dto } = await setup();
         const propertyB = await otherProperty();
         const first = await viewings.create({ ...dto, viewingTime: slotIso(0) });
         await expect(
           viewings.create({ ...dto, propertyId: propertyB.id, viewingTime: slotIso(12) }),
-        ).rejects.toThrow(/Bạn đang có lịch xem lúc \d{2}:00 \d{2}\/\d{2}\/\d{4}/);
+        ).rejects.toThrow(PHONE_BUSY_MESSAGE);
         expect(await db.getRepository(Viewing).countBy({ leadId: first.lead.id })).toBe(1);
         expect(trigger).toHaveBeenCalledTimes(1);
       });
@@ -889,7 +889,7 @@ integration(
         );
         const viewings = new ViewingsService(
           db.getRepository(Viewing), db.getRepository(Lead), db.getRepository(Property),
-          {} as any, leadsService, { callWebhook: jest.fn().mockResolvedValue(undefined) } as any, service,
+          {} as any, leadsService, { callWebhook: jest.fn().mockResolvedValue(undefined), notifyStaff: jest.fn().mockResolvedValue(true) } as any, service,
         );
         jest.spyOn(viewings as any, 'triggerN8nWebhook').mockResolvedValue(undefined);
         return { viewings, leadsService };
@@ -953,7 +953,7 @@ integration(
         });
         await db.getRepository(Lead).update(lead.id, { status: 'NEW' });
         const { leadsService } = realServices();
-        const detail = await leadsService.findDetail(lead.id);
+        const detail = await leadsService.findDetail(lead.id, manager);
         expect(detail.viewing!.id).toBe(second.id);
         expect(detail.viewings.map((v) => [v.id, v.propertyName, v.status])).toEqual([
           [second.id, 'Nhà B', 'NEW'],

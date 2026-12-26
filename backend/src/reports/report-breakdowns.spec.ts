@@ -234,3 +234,231 @@ describe('L4: sale gọn và hiệu quả đúng căn', () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 });
+
+describe('FE-47: careMetrics theo phiên giao, bậc 7, STALE và lý do mất khách', () => {
+  it.each([-10, 2, 10, 2000])('counts a snapshot and its event once with %i ms of skew', skew => {
+    const data = fixture();
+    data.assignments[1].createdAt = new Date(+data.leads[0].assignedAt! + skew);
+    data.careEvents = [{ id: 9, leadId: 100, type: 'CONTACTED', note: null,
+      createdAt: at('06T09:03:00') }];
+    expect(buildReportBreakdowns(data, from, to, now).careMetrics).toMatchObject({
+      assignmentSessions: 2, contactedSessions: 1, unreachedSessions: 1, meanContactMinutes: 3,
+    });
+  });
+
+  it('preserves two actual assignment events only milliseconds apart', () => {
+    const data = fixture();
+    data.assignments[0].createdAt = new Date(+data.assignments[1].createdAt - 10);
+    expect(buildReportBreakdowns(data, from, to, now).careMetrics.assignmentSessions).toBe(2);
+  });
+
+  it('keeps a day-7 miss when only the next owner made contact', () => {
+    const data = fixture();
+    data.ladderDay7Tasks = [{ leadId: 100, completedAt: at('05T12:00:00'), taskKey: 'LADDER_REACH:100:7:test' }];
+    data.careEvents = [{ leadId: 100, id: 10, type: 'CONTACTED', note: null, createdAt: at('07T08:00:00') }];
+    expect(buildReportBreakdowns(data, from, to, now).careMetrics.unreachedAfterDay7).toBe(1);
+  });
+
+  it.each([
+    ['Chưa như mong muốn, tôi đánh giá cao', { OTHER: 1 }],
+    ['Tôi đánh giá căn này có giá quá cao', { PRICE: 1 }],
+    ['Nhà hư, tường ẩm', { CONDITION: 1 }],
+  ] as const)('matches whole words in feedback: %s', (comment, reasons) => {
+    const data = fixture();
+    data.feedbacks[0].comment = comment;
+    expect(buildReportBreakdowns(data, from, to, now).properties.find(p => p.propertyId === 10)?.reasons).toEqual(reasons);
+  });
+  it('returns zeroes and null mean for an empty period', () => {
+    const r = buildReportBreakdowns(
+      {
+        users: [],
+        properties: [],
+        leads: [],
+        assignments: [],
+        viewings: [],
+        feedbacks: [],
+        contracts: [],
+        careEvents: [],
+        ladderDay7Tasks: [],
+      },
+      from,
+      to,
+      now,
+    );
+    expect(r.careMetrics).toEqual({
+      version: 1,
+      assignmentSessions: 0,
+      contactedSessions: 0,
+      unreachedSessions: 0,
+      unknownSessions: 0,
+      meanContactMinutes: null,
+      unreachedAfterDay7: 0,
+      staleClosedLeads: 0,
+      lostByReason: {},
+    });
+  });
+
+  it('computes K10 contact time across reassignment and deduplicates repeated contacts', () => {
+    const data: BreakdownInput = {
+      users: [
+        { id: 1, name: 'A', role: 'SALE' },
+        { id: 2, name: 'B', role: 'SALE' },
+      ],
+      properties: [],
+      leads: [
+        {
+          id: 10,
+          status: 'CONSULTING',
+          assignedUserId: 2,
+          assignedAt: at('07T10:00:00'),
+          responseDueAt: null,
+          firstResponseAt: null,
+        },
+        {
+          id: 11,
+          status: 'CONSULTING',
+          assignedUserId: 1,
+          assignedAt: at('07T14:00:00'),
+          responseDueAt: null,
+          firstResponseAt: null,
+        },
+      ],
+      assignments: [
+        { id: 1, leadId: 10, type: 'LEAD_ASSIGNED', note: '1 (A)', createdAt: at('07T08:00:00') },
+        { id: 2, leadId: 10, type: 'LEAD_REASSIGNED', note: '1 -> 2 (B)', createdAt: at('07T10:00:00') },
+        { id: 3, leadId: 11, type: 'LEAD_ASSIGNED', note: '1 (A)', createdAt: at('07T14:00:00') },
+      ],
+      viewings: [],
+      feedbacks: [],
+      contracts: [],
+      careEvents: [
+        { id: 10, leadId: 10, type: 'CONTACTED', note: null, createdAt: at('07T08:30:00') },
+        { id: 11, leadId: 10, type: 'CONTACTED', note: null, createdAt: at('07T11:00:00') },
+        { id: 12, leadId: 10, type: 'CONTACTED', note: 'duplicate', createdAt: at('07T11:00:00') },
+      ],
+      ladderDay7Tasks: [],
+    };
+    const r = buildReportBreakdowns(data, from, to, now);
+    expect(r.careMetrics).toMatchObject({
+      assignmentSessions: 3,
+      contactedSessions: 2,
+      unreachedSessions: 1,
+      unknownSessions: 0,
+      meanContactMinutes: 45,
+    });
+  });
+
+  it('tracks unreachedAfterDay7, deduplicates stale closures and keeps latest lost reason per lead', () => {
+    const data = fixture();
+    data.careEvents = [
+      { id: 20, leadId: 100, type: 'LEAD_STALE_CLOSED', note: 'L9 k1', createdAt: at('05T10:00:00') },
+      { id: 21, leadId: 100, type: 'LEAD_STALE_CLOSED', note: 'L9 k1', createdAt: at('05T11:00:00') },
+      { id: 22, leadId: 100, type: 'STATUS_CHANGED', note: 'VIEWED -> LOST: PRICE_TOO_HIGH - Cao', createdAt: at('04T09:00:00') },
+      { id: 23, leadId: 100, type: 'STATUS_CHANGED', note: 'VIEWED -> LOST: STALE - Im lặng 14 ngày', createdAt: at('05T10:00:00') },
+      { id: 24, leadId: 200, type: 'STATUS_CHANGED', note: 'NEW -> LOST: EXPIRED - Quá hạn', createdAt: at('06T09:00:00') },
+      { id: 25, leadId: 201, type: 'STATUS_CHANGED', note: 'NEW -> LOST: NOT_DEFINED', createdAt: at('06T10:00:00') },
+      { id: 26, leadId: 301, type: 'CONTACTED', note: null, createdAt: at('08T12:00:00') },
+    ];
+    data.ladderDay7Tasks = [
+      { leadId: 300, taskKey: 'LADDER_REACH:300:7:2026-10-25', completedAt: at('04T09:00:00') },
+      { leadId: 301, taskKey: 'LADDER_REACH:301:7:2026-10-25', completedAt: at('04T09:00:00') },
+      { leadId: 302, taskKey: 'LADDER_REACH:302:7:2026-10-25', completedAt: to },
+    ];
+    const r = buildReportBreakdowns(data, from, to, now);
+    expect(r.careMetrics.staleClosedLeads).toBe(1);
+    expect(r.careMetrics.unreachedAfterDay7).toBe(1);
+    expect(r.careMetrics.lostByReason).toEqual({
+      STALE: 1,
+      EXPIRED: 1,
+      UNKNOWN: 1,
+    });
+  });
+
+  it('never yields negative minutes when first sale missed and second sale contacted', () => {
+    const data: BreakdownInput = {
+      users: [
+        { id: 1, name: 'A', role: 'SALE' },
+        { id: 2, name: 'B', role: 'SALE' },
+      ],
+      properties: [],
+      leads: [
+        {
+          id: 50,
+          status: 'CONSULTING',
+          assignedUserId: 2,
+          assignedAt: at('07T10:00:00'),
+          responseDueAt: null,
+          firstResponseAt: null,
+        },
+      ],
+      assignments: [
+        { id: 1, leadId: 50, type: 'LEAD_ASSIGNED', note: '1 (A)', createdAt: at('07T08:00:00') },
+        { id: 2, leadId: 50, type: 'LEAD_REASSIGNED', note: '1 -> 2 (B)', createdAt: at('07T10:00:00') },
+      ],
+      viewings: [],
+      feedbacks: [],
+      contracts: [],
+      careEvents: [
+        { id: 1, leadId: 50, type: 'CONTACTED', note: null, createdAt: at('07T10:20:00') },
+      ],
+    };
+    const r = buildReportBreakdowns(data, from, to, now);
+    expect(r.careMetrics).toMatchObject({
+      assignmentSessions: 2,
+      contactedSessions: 1,
+      unreachedSessions: 1,
+      meanContactMinutes: 20,
+    });
+  });
+
+  const care = (patch: Partial<BreakdownInput>) =>
+    buildReportBreakdowns(
+      { users: [{ id: 1, name: 'A', role: 'SALE' }, { id: 2, name: 'B', role: 'SALE' }], properties: [], leads: [],
+        assignments: [], viewings: [], feedbacks: [], contracts: [], ...patch },
+      from, to, now,
+    ).careMetrics;
+  const lead = (assignedAt: Date, assignedUserId: number | null = 1) => ({
+    id: 10, status: 'CONSULTING', assignedUserId, assignedAt, responseDueAt: null, firstResponseAt: null });
+  const later = (d: Date, ms: number) => new Date(d.getTime() + ms);
+
+  it('counts one session when assigned_at and its event differ by 30 ms, in either direction', () => {
+    const t = at('07T08:00:00');
+    for (const gap of [30, -30]) {
+      expect(care({
+        leads: [lead(later(t, gap))],
+        assignments: [{ id: 1, leadId: 10, type: 'LEAD_ASSIGNED', note: '1 (A)', createdAt: t }],
+        careEvents: [{ id: 2, leadId: 10, type: 'CONTACTED', note: null, createdAt: at('07T08:30:00') }],
+      })).toMatchObject({ assignmentSessions: 1, contactedSessions: 1, unreachedSessions: 0, meanContactMinutes: 30 });
+    }
+  });
+
+  it('an unreadable assignment note next to assigned_at is that same session, not an extra unknown one', () => {
+    const t = at('07T08:00:00');
+    expect(care({
+      leads: [lead(later(t, 30))],
+      assignments: [{ id: 1, leadId: 10, type: 'LEAD_ASSIGNED', note: 'không rõ', createdAt: t }],
+    })).toMatchObject({ assignmentSessions: 1, unknownSessions: 0, unreachedSessions: 1 });
+  });
+
+  it('reopening starts a session for the same owner, and only one when the owner changes at the same time', () => {
+    const first = { id: 1, leadId: 10, type: 'LEAD_ASSIGNED', note: '1 (A)', createdAt: at('03T08:00:00') };
+    const t = at('07T08:00:00');
+    expect(care({
+      leads: [lead(at('08T08:00:00'))],
+      assignments: [first, { id: 2, leadId: 10, type: 'LEAD_REOPENED', note: null, createdAt: t }],
+      careEvents: [{ id: 5, leadId: 10, type: 'CONTACTED', note: null, createdAt: at('07T09:00:00') }],
+    })).toMatchObject({ assignmentSessions: 3, contactedSessions: 1 });
+    expect(care({
+      leads: [lead(later(t, 30), 2)],
+      assignments: [first, { id: 2, leadId: 10, type: 'LEAD_REASSIGNED', note: '1 -> 2 (B)', createdAt: t },
+        { id: 3, leadId: 10, type: 'LEAD_REOPENED', note: null, createdAt: t }],
+    }).assignmentSessions).toBe(2);
+  });
+
+  it('an attended viewing counts as contact when old data has no CONTACTED event', () => {
+    expect(care({
+      leads: [lead(at('07T08:00:00'))],
+      viewings: [{ id: 1, leadId: 10, propertyId: 1, status: 'ATTENDED', viewingTime: at('07T10:00:00') }],
+    })).toMatchObject({ assignmentSessions: 1, contactedSessions: 1, unreachedSessions: 0 });
+  });
+});

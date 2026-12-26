@@ -20,11 +20,12 @@ export default function ContractPrintPage() {
 function ContractPrint() {
   const params = useParams<{ id: string }>();
   const id = Number(params.id);
+  const invalidId = !Number.isInteger(id) || id <= 0;
   const [contract, setContract] = useState<ContractDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!Number.isInteger(id) || id <= 0) return;
+    if (invalidId) return;
     let cancelled = false;
     getContract(id)
       .then((data) => {
@@ -40,18 +41,20 @@ function ContractPrint() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, invalidId]);
+
+  const problem = invalidId ? "Không tìm thấy hợp đồng." : error;
 
   return (
     <>
       <PrintToolbar
-        backHref={`/admin/hop-dong/${id}`}
-        backLabel="Về chi tiết hợp đồng"
+        backHref={invalidId ? "/admin/hop-dong" : `/admin/hop-dong/${id}`}
+        backLabel={invalidId ? "Danh sách hợp đồng" : "Về chi tiết hợp đồng"}
         title={contract ? `${contractCode(contract.id)} · ${contract.lead?.name ?? ""}` : "Bản in hợp đồng"}
       />
       <div className="px-2 py-6 sm:px-4 print:p-0">
-        {error && <Alert className="mx-auto max-w-[210mm]">{error}</Alert>}
-        {!contract && !error && <Skeleton className="mx-auto h-[60vh] max-w-[210mm]" />}
+        {problem && <Alert className="mx-auto max-w-[210mm]">{problem}</Alert>}
+        {!contract && !problem && <Skeleton className="mx-auto h-[60vh] max-w-[210mm]" />}
         {contract && (
           <ContractDocument
             data={{
@@ -63,6 +66,7 @@ function ContractPrint() {
               signature: contract.signature,
               signedAt: contract.signedAt,
               signedIp: contract.signedIp,
+              cancelledAt: contract.cancelledAt,
             }}
           />
         )}

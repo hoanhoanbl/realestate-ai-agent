@@ -3,9 +3,24 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import ContractStatusBadge from "@/components/ContractStatusBadge";
-import { Alert, CARD, EmptyState, Icon, PageHeader, Skeleton } from "@/components/ui";
+import {
+  Alert,
+  CARD,
+  DataTable,
+  Icon,
+  Money,
+  PageHeader,
+  PersonCell,
+  rowActionClass,
+  TableSearch,
+  TableTabs,
+  type Column,
+} from "@/components/ui";
 import { formatDateTime, formatVnd, getContracts, type ContractRow, type ContractStatus } from "@/lib/api";
+import { useSession } from "@/lib/auth";
 import { contractCode } from "@/lib/contract";
+import { normalizeText } from "@/lib/property";
+import { formatShort } from "@/lib/time";
 
 const POLL_MS = 10000;
 
@@ -19,7 +34,11 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "DRAFTING", label: "Đang soạn" },
   { value: "REJECTED", label: "Từ chối" },
   { value: "EXPIRED", label: "Hết hạn" },
+  { value: "CANCELLED", label: "Đã huỷ" },
 ];
+
+// Thứ tự khi xếp theo cột Trạng thái
+const STATUS_ORDER: ContractStatus[] = ["DRAFTING", "PENDING_APPROVAL", "SENT", "SIGNED", "REJECTED", "EXPIRED", "CANCELLED"];
 
 function Summary({ label, value, hint, tone }: { label: string; value: string | number; hint?: string; tone: string }) {
   return (
@@ -35,6 +54,8 @@ export default function ContractsPage() {
   const [rows, setRows] = useState<ContractRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("ALL");
+  const [query, setQuery] = useState("");
+  const isManager = useSession()?.user.role === "MANAGER";
 
   useEffect(() => {
     let cancelled = false;
@@ -68,9 +89,86 @@ export default function ContractsPage() {
     [rows],
   );
 
-  const visible = (rows ?? []).filter((r) => filter === "ALL" || r.status === filter);
-  // Chỉ hiện chip của trạng thái đang có hợp đồng (và chip đang chọn)
-  const chips = FILTERS.filter((f) => f.value === "ALL" || f.value === filter || (counts[f.value] ?? 0) > 0);
+  const found = useMemo(() => {
+    const q = normalizeText(query);
+    return (rows ?? []).filter((r) => !q || normalizeText(`${contractCode(r.id)} ${r.leadName} ${r.propertyName}`).includes(q));
+  }, [rows, query]);
+  const visible = useMemo(() => found.filter((r) => filter === "ALL" || r.status === filter), [found, filter]);
+  // Chỉ hiện tab của trạng thái đang có hợp đồng (và tab đang chọn)
+  const tabs = FILTERS.filter((f) => f.value === "ALL" || f.value === filter || (counts[f.value] ?? 0) > 0).map((f) => ({
+    ...f,
+    count: f.value === "ALL" ? found.length : found.filter((r) => r.status === f.value).length,
+  }));
+
+  const columns: Column<ContractRow>[] = [
+    {
+      key: "code",
+      header: "Hợp đồng",
+      sort: (r) => r.id,
+      cell: (r) => (
+        <div className="flex items-center gap-3">
+          <span aria-hidden className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[13px] bg-brand-50 text-brand-700">
+            <Icon name="contract" className="h-5 w-5" />
+          </span>
+          <div>
+            <Link href={`/admin/hop-dong/${r.id}`} className="-my-2.5 flex min-h-11 items-center font-bold text-brand-700 hover:underline sm:my-0 sm:min-h-0">
+              {contractCode(r.id)}
+            </Link>
+            <p className="mt-0.5 text-xs text-slate-500" title={formatDateTime(r.createdAt)}>
+              Tạo {formatShort(r.createdAt)}
+            </p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "lead",
+      header: "Khách",
+      sort: (r) => r.leadName,
+      cell: (r) => (
+        <PersonCell name={r.leadName} size="sm">
+          <Link href={`/admin/leads/${r.leadId}`} className="inline-flex min-h-11 items-center font-semibold text-slate-900 hover:text-brand-700 hover:underline sm:min-h-0">
+            {r.leadName}
+          </Link>
+        </PersonCell>
+      ),
+    },
+    { key: "property", header: "Căn nhà", sort: (r) => r.propertyName, cell: (r) => <span className="font-medium text-slate-800">{r.propertyName}</span> },
+    { key: "deposit", header: "Tiền cọc", align: "right", sort: (r) => Number(r.depositAmount), cell: (r) => <Money value={r.depositAmount} /> },
+    {
+      key: "status",
+      header: "Trạng thái",
+      sort: (r) => STATUS_ORDER.indexOf(r.status),
+      cell: (r) => (
+        <>
+          <ContractStatusBadge status={r.status} />
+          {r.signedAt && (
+            <p className="mt-1 text-xs text-slate-500" title={formatDateTime(r.signedAt)}>
+              Ký {formatShort(r.signedAt)}
+            </p>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "action",
+      header: "Thao tác",
+      hideHeader: true,
+      align: "right",
+      cell: (r) => (
+        <span className="inline-flex gap-1.5">
+          {(r.status === "SIGNED" || r.status === "CANCELLED") && (
+            <Link href={`/admin/hop-dong/${r.id}/in`} target="_blank" title="In / Lưu PDF" aria-label={`In hoặc lưu PDF ${contractCode(r.id)}`} className={rowActionClass()}>
+              <Icon name="printer" className="h-4 w-4" /> In
+            </Link>
+          )}
+          <Link href={`/admin/hop-dong/${r.id}`} aria-label={`${isManager && r.status === "PENDING_APPROVAL" ? "Xem và duyệt" : "Xem"} ${contractCode(r.id)}`} className={rowActionClass("main")}>
+            {isManager && r.status === "PENDING_APPROVAL" ? "Xem và duyệt" : "Xem"}
+          </Link>
+        </span>
+      ),
+    },
+  ];
 
   return (
     <section>
@@ -87,78 +185,27 @@ export default function ContractsPage() {
         </div>
       )}
 
-      <div className="mt-5 flex flex-wrap gap-1.5">
-        {chips.map((f) => {
-          const active = filter === f.value;
-          return (
-            <button
-              key={f.value}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setFilter(f.value)}
-              className={`min-h-11 rounded-full px-3 py-1.5 text-sm font-medium ring-1 transition sm:min-h-0 ${
-                active ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-50"
-              }`}
-            >
-              {f.label} <span className={active ? "text-blue-100" : "text-slate-400"}>{counts[f.value] ?? 0}</span>
-            </button>
-          );
-        })}
-      </div>
-
       {error && <Alert className="mt-4">{error}</Alert>}
-      {rows === null && !error && <Skeleton className="mt-5 h-64 rounded-xl" />}
 
-      {rows !== null && visible.length === 0 && (
-        <EmptyState
-          className="mt-4"
-          icon={<Icon name="contract" className="h-10 w-10" />}
-          title={rows.length === 0 ? "Chưa có hợp đồng nào" : "Không có hợp đồng ở trạng thái này"}
-          description="Mở một khách đã xem nhà rồi bấm Tạo hợp đồng đặt cọc."
-        />
-      )}
-
-      {visible.length > 0 && (
-        <ul className={`mt-4 divide-y divide-slate-100 ${CARD}`}>
-          {visible.map((r) => (
-            <li key={r.id} className="relative flex flex-wrap items-center gap-x-6 gap-y-2 p-4 transition hover:bg-slate-50">
-              <div className="w-28 shrink-0">
-                {/* after:inset-0: cả hàng bấm được để mở hợp đồng */}
-                <Link
-                  href={`/admin/hop-dong/${r.id}`}
-                  className="font-mono text-sm font-semibold text-brand-700 after:absolute after:inset-0 hover:underline"
-                >
-                  {contractCode(r.id)}
-                </Link>
-                <p className="text-xs text-slate-500">{formatDateTime(r.createdAt)}</p>
-              </div>
-              <div className="min-w-[180px] flex-1">
-                <Link href={`/admin/leads/${r.leadId}`} className="relative z-10 inline-flex min-h-11 items-center font-medium text-slate-900 hover:text-brand-700 sm:min-h-0">
-                  {r.leadName}
-                </Link>
-                <p className="text-sm text-slate-500">{r.propertyName}</p>
-              </div>
-              <div className="text-right">
-                <p className="font-semibold text-slate-900">{formatVnd(r.depositAmount)}</p>
-                <p className="text-xs text-slate-500">{r.signedAt ? `Ký ${formatDateTime(r.signedAt)}` : "Tiền cọc"}</p>
-              </div>
-              <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
-                <ContractStatusBadge status={r.status} />
-                {r.status === "SIGNED" && (
-                  <Link
-                    href={`/admin/hop-dong/${r.id}/in`}
-                    target="_blank"
-                    title="In / Lưu PDF"
-                    className="relative z-10 inline-flex min-h-11 items-center gap-1 rounded-md px-3 py-1 text-sm text-slate-600 ring-1 ring-slate-200 hover:bg-white hover:text-slate-900 sm:min-h-0"
-                  >
-                    <Icon name="printer" className="h-4 w-4" /> In
-                  </Link>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <DataTable
+        className="mt-5"
+        caption="Danh sách hợp đồng đặt cọc"
+        columns={columns}
+        rows={rows === null ? null : visible}
+        failed={error !== null}
+        rowKey={(r) => r.id}
+        rowHref={(r) => `/admin/hop-dong/${r.id}`}
+        pageSize={10}
+        unit="hợp đồng"
+        resetKey={`${filter}|${query}`}
+        empty={{
+          icon: "contract",
+          title: rows?.length === 0 ? "Chưa có hợp đồng nào" : "Không có hợp đồng khớp bộ lọc",
+          description: rows?.length === 0 ? "Mở một khách đã xem nhà rồi bấm Tạo hợp đồng đặt cọc." : "Thử xoá từ khoá hoặc chọn mục khác.",
+        }}
+        tabs={<TableTabs label="Lọc theo trạng thái" tabs={tabs} value={filter} onChange={setFilter} />}
+        toolbar={<TableSearch id="contract-search" label="Tìm theo mã, tên khách, căn nhà" value={query} onChange={setQuery} />}
+      />
     </section>
   );
 }

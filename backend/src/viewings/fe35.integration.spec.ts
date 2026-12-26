@@ -83,7 +83,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
     await db.getRepository(User).save({ name: 'Quản lý', email: 'manager@example.test', role: 'MANAGER', passwordHash: 'hash-must-not-leak' });
     sale = await db.getRepository(User).save({
       name: 'Sale An', email: 'an@example.test', role: 'SALE', passwordHash: 'hash-must-not-leak',
-      telegramChatId: '123456789', pushToken: 'ExponentPushToken[abc123]',
+      telegramChatId: '123456789',
     });
   });
 
@@ -106,7 +106,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
   it('notify-target: cần secret, trả kênh của người đó và không lộ mật khẩu', async () => {
     await request(http).get(`/api/users/${sale.id}/notify-target`).expect(401);
     const res = await request(http).get(`/api/users/${sale.id}/notify-target`).set('X-Webhook-Secret', secret).expect(200);
-    expect(res.body).toEqual({ id: sale.id, name: 'Sale An', email: 'an@example.test', role: 'SALE', telegramChatId: '123456789', pushToken: 'ExponentPushToken[abc123]' });
+    expect(res.body).toEqual({ id: sale.id, name: 'Sale An', email: 'an@example.test', role: 'SALE', telegramChatId: '123456789' });
     expect(JSON.stringify(res.body)).not.toContain('hash-must-not-leak');
     await request(http).get('/api/users/9999/notify-target').set('X-Webhook-Secret', secret).expect(404);
   });
@@ -146,7 +146,7 @@ const url = process.env.FE33_TEST_DATABASE_URL;
     expect(res.body).toMatchObject({ ok: true, action: 'approve' });
     expect(webhooks).toEqual([{ path: 'viewing-admin-action', payload: expect.objectContaining({ event: 'approved', leadId: lead.id, viewingId: viewing.id }) }]);
     expect((await db.getRepository(Lead).findOneByOrFail({ id: lead.id })).firstResponseAt).not.toBeNull();
-    await db.getRepository(Lead).update(lead.id, { status: 'CONFIRMED' }); // việc luồng 1b làm
+    expect((await db.getRepository(Lead).findOneByOrFail({ id: lead.id })).status).toBe('CONFIRMED');
     const again = await request(http).post(`/api/viewings/staff-links/${tokenOf(l.approveUrl)}/confirm`).expect(400);
     expect(again.body.message).toMatch(/đã được duyệt/);
     expect(webhooks).toHaveLength(1);
@@ -196,11 +196,20 @@ const url = process.env.FE33_TEST_DATABASE_URL;
     expect(webhooks).toHaveLength(1);
   });
 
-  it('n8n lỗi thì trả 502 và không ghi nhận phản hồi đầu tiên', async () => {
-    const { viewing, lead } = await booked();
-    const l = await links(viewing.id);
+  it('n8n lỗi: duyệt vẫn chốt lịch và báo sale gọi khách; xin đổi giờ thì trả 502 để bấm lại', async () => {
+    const a = await booked(1);
     n8nFails = true;
-    await request(http).post(`/api/viewings/staff-links/${tokenOf(l.approveUrl)}/confirm`).expect(502);
-    expect((await db.getRepository(Lead).findOneByOrFail({ id: lead.id })).firstResponseAt).toBeNull();
+    const la = await links(a.viewing.id);
+    const res = await request(http).post(`/api/viewings/staff-links/${tokenOf(la.approveUrl)}/confirm`).expect(200);
+    expect(res.body).toEqual({ ok: true, action: 'approve', mail: 'FAILED' });
+    const confirmed = await db.getRepository(Lead).findOneByOrFail({ id: a.lead.id });
+    expect(confirmed.status).toBe('CONFIRMED');
+    expect(confirmed.firstResponseAt).not.toBeNull();
+    expect(await db.getRepository(LeadEvent).countBy({ leadId: a.lead.id, type: 'VIEWING_CONFIRMATION_FAILED' })).toBe(1);
+
+    const b = await booked(2);
+    const lb = await links(b.viewing.id);
+    await request(http).post(`/api/viewings/staff-links/${tokenOf(lb.rescheduleUrl)}/confirm`).expect(502);
+    expect((await db.getRepository(Lead).findOneByOrFail({ id: b.lead.id })).firstResponseAt).toBeNull();
   });
 });

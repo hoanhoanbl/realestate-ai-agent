@@ -1,0 +1,209 @@
+{
+  "name": "backend-gui-thong-bao",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "staff-notify",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "2ed90f09-6c1a-57aa-8397-a7bf8511cfd2",
+      "name": "Backend báo nhân viên",
+      "webhookId": "bc6404b6-d7e0-5620-9c8d-201ffc3c8fa4",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Chuyển nguyên yêu cầu của backend sang sub-workflow dùng chung. Luôn có khoá assigneeId (0 = báo quản lý)\n// để không bao giờ rơi vào cách gọi cũ (nhóm Telegram chung).\nconst b = $input.first().json.body ?? {};\nreturn [{ json: { leadId: b.leadId ?? null, title: b.title, message: b.message ?? '', note: b.note ?? '', fields: b.fields ?? [], actions: b.actions ?? [], assigneeId: Number(b.assigneeId) > 0 ? Number(b.assigneeId) : 0 } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "id": "397b48ee-dd34-5334-ad77-a3eeb27b54b9",
+      "name": "Chuẩn bị báo nhân viên"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "thongBaoNhanVien",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        0
+      ],
+      "id": "3c35ba35-3f1e-5de3-9dc0-765b8d2996ec",
+      "name": "Thông báo nhân viên"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Không kênh nào gửi được thì lần chạy phải lỗi, để Error workflow báo quản lý.\nconst r = $input.first().json;\nif (r.emailSent !== true && r.telegramSent !== true) throw new Error('Không báo được nhân viên: ' + (r.emailError || r.telegramError || 'không có kênh nhận'));\nreturn [{ json: r }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "id": "cc93c292-4f5d-5366-8b96-e597d72de24a",
+      "name": "Kiểm tra đã gửi"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "customer-notify",
+        "authentication": "headerAuth",
+        "options": {},
+        "responseMode": "lastNode"
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        240
+      ],
+      "id": "44a262cd-9710-5e31-9fc1-efb12242d38f",
+      "name": "Backend báo khách",
+      "webhookId": "de609640-1954-5a8e-8171-e4a035748f70",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Thư báo khách do backend yêu cầu. Mọi chữ lấy từ dữ liệu đều được thoát HTML.\nconst b = $input.first().json.body ?? {};\nconst esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst to = String(b.to ?? '').trim();\nif (!/^[^\\s@,;<>\"]+@[^\\s@,;<>\"]+\\.[^\\s@,;<>\"]+$/.test(to)) throw new Error('Thư báo khách: email người nhận không hợp lệ');\nif (!b.subject || !Array.isArray(b.lines) || !b.lines.length) throw new Error('Thư báo khách: thiếu subject hoặc lines');\nconst link = b.action && /^https?:\\/\\//.test(String(b.action.url ?? '')) ? b.action : null;\nconst html = '<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#111827;line-height:1.7;font-size:15px\">'\n  + '<p>Chào anh/chị ' + esc(b.name) + ',</p>'\n  + b.lines.map((l) => '<p>' + esc(l) + '</p>').join('')\n  + (link ? '<p><a href=\"' + esc(link.url) + '\" style=\"color:#1d4ed8;font-weight:bold\">' + esc(link.label) + '</a></p>' : '')\n  + '<p style=\"color:#6b7280;font-size:12px\">Đây là email tự động.</p></div>';\nreturn [{ json: { to, subject: String(b.subject).replace(/[\\r\\n]+/g, ' ').slice(0, 200), html } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        240
+      ],
+      "id": "aa91ae0c-7973-5d20-bd9f-25ea09d74bd5",
+      "name": "Soạn thư báo khách"
+    },
+    {
+      "parameters": {
+        "fromEmail": "nhadn2457@gmail.com",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        480,
+        240
+      ],
+      "id": "e7a78546-f664-5c2a-b60b-6377fa93cc3a",
+      "name": "Email báo khách",
+      "credentials": {
+        "smtp": {
+          "id": "hfJ9bBGUGsjH8qDP",
+          "name": "SMTP account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Backend báo nhân viên": {
+      "main": [
+        [
+          {
+            "node": "Chuẩn bị báo nhân viên",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chuẩn bị báo nhân viên": {
+      "main": [
+        [
+          {
+            "node": "Thông báo nhân viên",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Thông báo nhân viên": {
+      "main": [
+        [
+          {
+            "node": "Kiểm tra đã gửi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Backend báo khách": {
+      "main": [
+        [
+          {
+            "node": "Soạn thư báo khách",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Soạn thư báo khách": {
+      "main": [
+        [
+          {
+            "node": "Email báo khách",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "errorWfRealestat"
+  },
+  "id": "backendGuiThongBao",
+  "tags": []
+}

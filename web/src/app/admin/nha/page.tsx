@@ -1,84 +1,57 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  createProperty,
-  formatVnd,
   getAdminProperties,
   PROPERTY_STATUS_LABELS,
   updateProperty,
-  type PanoramaRoom,
   type Property,
-  type PropertyInput,
   type PropertyStatus,
 } from "@/lib/api";
-import PanoramaRoomsEditor, { cleanRooms, isHttpUrl, validateRooms } from "@/components/PanoramaRoomsEditor";
-import PropertyExtraFields, { EMPTY_EXTRA, extraFromProperty, extraToInput, type ExtraForm } from "@/components/PropertyExtraFields";
+import PropertyFormModal from "@/components/PropertyFormModal";
 import PropertyImage from "@/components/PropertyImage";
-import { Alert, Button, Field, Icon, INPUT, PageHeader } from "@/components/ui";
+import {
+  Alert,
+  Badge,
+  Button,
+  DataTable,
+  Icon,
+  Money,
+  PageHeader,
+  rowActionClass,
+  TABLE_FIELD,
+  TableSearch,
+  TableTabs,
+  useConfirm,
+  type BadgeTone,
+  type Column,
+} from "@/components/ui";
 import { useSession } from "@/lib/auth";
-import { TYPE_LABELS, typeLabel } from "@/lib/property";
+import { matchesQuery, TYPE_LABELS, typeLabel } from "@/lib/property";
 
-interface FormState {
-  name: string;
-  address: string;
-  price: string;
-  area: string;
-  type: string;
-  imageUrl: string;
-  description: string;
-  panoramas: PanoramaRoom[];
-  // Thông tin chi tiết, ảnh thêm, tiện ích, nội thất, dịch vụ xung quanh (FE-31)
-  extra: ExtraForm;
-}
+type StatusFilter = "ALL" | PropertyStatus;
 
-const EMPTY: FormState = {
-  name: "",
-  address: "",
-  price: "",
-  area: "",
-  type: "APARTMENT",
-  imageUrl: "",
-  description: "",
-  panoramas: [],
-  extra: EMPTY_EXTRA,
-};
+const STATUS_TABS: StatusFilter[] = ["ALL", "AVAILABLE", "RESERVED", "SOLD", "HIDDEN"];
+const STATUS_TONES: Record<PropertyStatus, BadgeTone> = { AVAILABLE: "green", RESERVED: "amber", SOLD: "purple", HIDDEN: "neutral" };
 
-function toForm(p: Property): FormState {
-  return {
-    name: p.name,
-    address: p.address,
-    price: String(Number(p.price)),
-    area: String(Number(p.area)),
-    type: p.type,
-    imageUrl: p.imageUrl ?? "",
-    description: p.description ?? "",
-    panoramas: p.panoramas ?? [],
-    extra: extraFromProperty(p),
-  };
-}
-
-function validate(f: FormState): string | null {
-  if (!f.name.trim()) return "Nhập tên căn nhà.";
-  if (!f.address.trim()) return "Nhập địa chỉ.";
-  const price = Number(f.price);
-  if (!Number.isInteger(price) || price < 1) return "Giá phải là số nguyên dương (VND).";
-  if (!(Number(f.area) > 0)) return "Diện tích phải lớn hơn 0.";
-  if (f.imageUrl.trim() && !isHttpUrl(f.imageUrl.trim())) return "Link ảnh phải bắt đầu bằng http:// hoặc https://";
-  return validateRooms(f.panoramas) ?? extraToInput(f.extra).error ?? null;
+function StatusLabel({ property }: { property: Property }) {
+  const status = property.status as PropertyStatus;
+  return <Badge tone={STATUS_TONES[status] ?? "neutral"}>{PROPERTY_STATUS_LABELS[status] ?? status}</Badge>;
 }
 
 export default function PropertiesAdminPage() {
   const session = useSession();
   const [items, setItems] = useState<Property[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
-  // editing: null = đóng form, "new" = thêm mới, số = sửa căn có id đó
-  const [editing, setEditing] = useState<number | "new" | null>(null);
-  const [form, setForm] = useState<FormState>(EMPTY);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const formRef = useRef<HTMLDivElement>(null);
+  // null = đóng popup, "new" = thêm mới, còn lại là căn đang sửa
+  const [editing, setEditing] = useState<Property | "new" | null>(null);
+  const { ask, dialog } = useConfirm();
+  const [status, setStatus] = useState<StatusFilter>("ALL");
+  const [type, setType] = useState("ALL");
+  const [query, setQuery] = useState("");
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
@@ -99,10 +72,8 @@ export default function PropertiesAdminPage() {
     };
   }, [version]);
 
-  // Bấm "Sửa" ở dòng cuối bảng thì form nằm trên đầu trang: cuộn tới để người dùng thấy
-  useEffect(() => {
-    if (editing !== null) formRef.current?.scrollIntoView({ block: "start" });
-  }, [editing]);
+  const found = useMemo(() => (items ?? []).filter((p) => (type === "ALL" || p.type === type) && matchesQuery(p, query)), [items, type, query]);
+  const visible = useMemo(() => found.filter((p) => status === "ALL" || p.status === status), [found, status]);
 
   if (session && session.user.role !== "MANAGER") {
     return (
@@ -110,84 +81,107 @@ export default function PropertiesAdminPage() {
     );
   }
 
-  function open(target: number | "new", p?: Property) {
-    setEditing(target);
-    setForm(p ? toForm(p) : EMPTY);
-    setFormError(null);
-  }
-
-  async function save() {
-    const problem = validate(form);
-    if (problem) {
-      setFormError(problem);
-      return;
-    }
-    const body: PropertyInput = {
-      name: form.name.trim(),
-      address: form.address.trim(),
-      price: Number(form.price),
-      area: Number(form.area),
-      type: form.type,
-      // Gửi chuỗi rỗng để xoá ảnh/mô tả cũ
-      imageUrl: form.imageUrl.trim(),
-      description: form.description.trim(),
-      // Mảng rỗng = xoá hết phòng 360°
-      panoramas: cleanRooms(form.panoramas),
-      ...extraToInput(form.extra).input,
-    };
-    setSaving(true);
-    setFormError(null);
-    try {
-      if (editing === "new") await createProperty(body);
-      else if (typeof editing === "number") await updateProperty(editing, body);
-      setEditing(null);
-      reload();
-    } catch (e: unknown) {
-      setFormError(e instanceof Error ? e.message : "Lưu thất bại.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   // Đổi trạng thái căn. RESERVED do hợp đồng cọc quyết định nên không có nút; backend báo lỗi nếu còn hợp đồng.
   async function changeStatus(p: Property, next: PropertyStatus) {
-    const confirmText: Partial<Record<PropertyStatus, string>> = {
-      HIDDEN: `Ẩn "${p.name}" khỏi trang khách? Các lịch xem đã đặt vẫn giữ nguyên.`,
-      SOLD: `Đánh dấu "${p.name}" đã bán? Căn sẽ không còn hiện ở trang khách.`,
-    };
-    if (confirmText[next] && !window.confirm(confirmText[next])) return;
+    const open = p.openViewings ?? 0;
+    const question = {
+      HIDDEN: {
+        title: "Ẩn căn này khỏi trang khách?",
+        description: p.name,
+        note: open > 0 ? `Căn còn ${open} lịch xem đang chờ. Ẩn căn không huỷ các lịch này, hãy báo khách nếu không cho xem nữa.` : undefined,
+        confirmLabel: "Ẩn căn",
+        icon: "eyeOff" as const,
+      },
+      SOLD: {
+        title: "Đánh dấu đã bán?",
+        description: `${p.name}. Căn sẽ không còn trong danh sách ở trang khách.`,
+        note: open > 0 ? `${open} lịch xem đang chờ của khách khác sẽ bị huỷ, khách có email được báo ngay.` : undefined,
+        confirmLabel: "Đã bán",
+        icon: "check" as const,
+        tone: "green" as const,
+      },
+      AVAILABLE: null,
+      RESERVED: null,
+    }[next];
+    if (question && !(await ask(question))) return;
     setError(null);
+    setMessage(null);
+    setBusyId(p.id);
     try {
-      await updateProperty(p.id, { status: next });
+      const { cancelledViewings = 0 } = await updateProperty(p.id, { status: next });
+      setMessage(
+        next === "HIDDEN"
+          ? `Đã ẩn ${p.name}.`
+          : next === "SOLD"
+            ? `Đã đánh dấu ${p.name} là đã bán.${cancelledViewings > 0 ? ` Đã huỷ ${cancelledViewings} lịch xem của khách khác.` : ""}`
+            : `${p.name} đã hiện lại ở trang khách.`,
+      );
       reload();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Thao tác thất bại.");
+    } finally {
+      setBusyId(null);
     }
   }
 
   // Nút thao tác của một căn: dùng chung cho thẻ (điện thoại) và bảng (máy tính)
   const rowActions = (p: Property) => (
-      <span className="inline-flex items-center gap-1">
-        <Button variant="ghost" size="sm" className="text-brand-600" onClick={() => open(p.id, p)}>
-          Sửa
-        </Button>
-        {p.status === "AVAILABLE" && (
-          <Button variant="ghost" size="sm" onClick={() => changeStatus(p, "HIDDEN")}>
-            Ẩn
-          </Button>
-        )}
-        {p.status === "HIDDEN" && (
-          <Button variant="ghost" size="sm" onClick={() => changeStatus(p, "AVAILABLE")}>
-            Hiện lại
-          </Button>
-        )}
-        {p.status === "RESERVED" && (
-          <Button variant="ghost" size="sm" className="text-emerald-700" onClick={() => changeStatus(p, "SOLD")}>
-            Đã bán
-          </Button>
-        )}
-      </span>
+    <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+      {p.status === "AVAILABLE" && (
+        <button type="button" className={rowActionClass()} disabled={busyId !== null} aria-label={`Ẩn ${p.name}`} onClick={() => changeStatus(p, "HIDDEN")}>
+          Ẩn
+        </button>
+      )}
+      {p.status === "HIDDEN" && (
+        <button type="button" className={rowActionClass()} disabled={busyId !== null} aria-label={`Hiện lại ${p.name}`} onClick={() => changeStatus(p, "AVAILABLE")}>
+          Hiện lại
+        </button>
+      )}
+      {p.status === "RESERVED" && (
+        <button
+          type="button"
+          className={`${rowActionClass()} disabled:cursor-not-allowed disabled:opacity-60`}
+          disabled={busyId !== null || !!p.sellBlockedReason}
+          aria-label={`Đánh dấu đã bán ${p.name}`}
+          onClick={() => changeStatus(p, "SOLD")}
+        >
+          Đã bán
+        </button>
+      )}
+      <button type="button" className={rowActionClass("main")} aria-label={`Sửa ${p.name}`} onClick={() => setEditing(p)}>
+        Sửa
+      </button>
+      {p.status === "RESERVED" && p.sellBlockedReason && (
+        <span className="w-full max-w-64 whitespace-normal text-right text-xs text-slate-600">Chưa bán được: {p.sellBlockedReason}.</span>
+      )}
+    </span>
   );
+
+  const rooms = (p: Property) => p.panoramas?.length ?? 0;
+  const columns: Column<Property>[] = [
+    {
+      key: "name",
+      header: "Căn nhà",
+      sort: (p) => p.name,
+      cell: (p) => (
+        <div className="flex items-center gap-3">
+          <PropertyImage property={p} showType={false} className="h-[50px] w-[68px] shrink-0 rounded-[11px]" />
+          <div className="min-w-0">
+            <p className="font-semibold text-slate-900">{p.name}</p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              #{p.id} · {p.address}
+              {rooms(p) > 0 && <span className="font-medium text-brand-700"> · 360°: {rooms(p)} phòng</span>}
+            </p>
+          </div>
+        </div>
+      ),
+    },
+    { key: "type", header: "Loại", sort: (p) => typeLabel(p.type), cell: (p) => typeLabel(p.type) },
+    { key: "price", header: "Giá", align: "right", sort: (p) => Number(p.price), cell: (p) => <Money value={p.price} /> },
+    { key: "area", header: "Diện tích", align: "right", sort: (p) => Number(p.area), cell: (p) => <span className="whitespace-nowrap">{Number(p.area)} m²</span> },
+    { key: "status", header: "Trạng thái", sort: (p) => STATUS_TABS.indexOf(p.status as StatusFilter), cell: (p) => <StatusLabel property={p} /> },
+    { key: "action", header: "Thao tác", hideHeader: true, align: "right", cell: rowActions },
+  ];
 
   return (
     <section>
@@ -195,7 +189,7 @@ export default function PropertiesAdminPage() {
         title="Quản lý nhà"
         description="Căn bị ẩn hoặc đã bán không hiện ở trang khách. Căn đang giữ cọc vẫn hiện nhưng không nhận đặt lịch."
         actions={
-          <Button onClick={() => open("new")}>
+          <Button onClick={() => setEditing("new")}>
             <Icon name="plus" className="h-4 w-4" />
             Thêm căn nhà
           </Button>
@@ -203,152 +197,88 @@ export default function PropertiesAdminPage() {
       />
 
       {error && <Alert className="mt-4">{error}</Alert>}
+      {message && <Alert tone="success" className="mt-4">{message}</Alert>}
 
-      {editing !== null && (
-        <div ref={formRef} className="mt-5 scroll-mt-24 rounded-xl border border-brand-200 bg-brand-50/50 p-5">
-          <h2 className="font-semibold text-slate-900">{editing === "new" ? "Thêm căn nhà" : `Sửa căn #${editing}`}</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Field id="p-name" label="Tên" className="sm:col-span-2">
-              <input id="p-name" className={INPUT} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </Field>
-            <Field id="p-address" label="Địa chỉ" className="sm:col-span-2">
-              <input id="p-address" className={INPUT} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-            </Field>
-            <Field id="p-price" label="Giá (VND)">
-              <input id="p-price" type="number" min={1} className={INPUT} value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
-            </Field>
-            <Field id="p-area" label="Diện tích (m²)">
-              <input id="p-area" type="number" min={1} step="0.1" className={INPUT} value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} />
-            </Field>
-            <Field id="p-type" label="Loại">
-              <select id="p-type" className={INPUT} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-                {Object.entries(TYPE_LABELS).map(([v, l]) => (
-                  <option key={v} value={v}>{l}</option>
-                ))}
-              </select>
-            </Field>
-            <div className="sm:col-span-2 grid gap-3 sm:grid-cols-[1fr_9rem]">
-              <Field id="p-image" label="Link ảnh" hint="Dán link ảnh (https://...). Để trống thì trang khách hiện hình minh hoạ theo loại nhà.">
-                <input
-                  id="p-image"
-                  type="url"
-                  placeholder="https://..."
-                  className={INPUT}
-                  value={form.imageUrl}
-                  onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-                />
-              </Field>
-              <PropertyImage
-                property={{ name: form.name || "Xem trước", type: form.type, imageUrl: isHttpUrl(form.imageUrl.trim()) ? form.imageUrl.trim() : null }}
-                showType={false}
-                priority
-                className="aspect-[3/2] rounded-lg ring-1 ring-slate-200"
-              />
-            </div>
-            <Field id="p-description" label="Mô tả" hint="Hiện ở trang chi tiết căn nhà, xuống dòng được giữ nguyên. Nên viết 2–3 đoạn: bố trí từng tầng hoặc từng phòng, hiện trạng và nội thất, điểm nổi bật quanh nhà." className="sm:col-span-2">
-              <textarea
-                id="p-description"
-                rows={6}
-                maxLength={5000}
-                className={INPUT}
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-              />
-            </Field>
-            <PropertyExtraFields value={form.extra} onChange={(extra) => setForm({ ...form, extra })} />
-            <PanoramaRoomsEditor value={form.panoramas} onChange={(panoramas) => setForm({ ...form, panoramas })} />
-          </div>
-          {formError && <p role="alert" className="mt-3 text-sm text-rose-600">{formError}</p>}
-          {/* Form dài: thanh Lưu / Hủy dính dưới đáy màn hình khi cuộn */}
-          <div className="sticky bottom-0 -mx-5 -mb-5 mt-4 flex gap-2 rounded-b-xl border-t border-brand-100 bg-white/95 px-5 py-3 backdrop-blur">
-            <Button onClick={save} disabled={saving}>
-              {saving ? "Đang lưu..." : "Lưu"}
-            </Button>
-            <Button variant="ghost" onClick={() => setEditing(null)}>
-              Hủy
-            </Button>
-          </div>
-        </div>
-      )}
+      <PropertyFormModal
+        target={editing}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setError(null);
+          setMessage(editing === "new" ? "Đã thêm căn nhà." : "Đã lưu thông tin căn nhà.");
+          reload();
+        }}
+      />
+      {dialog}
 
-      {items === null && !error && <p className="mt-6 text-slate-500">Đang tải...</p>}
-
-      {items !== null && (
-        <>
-          {/* Điện thoại: dạng thẻ, nút cao 44px. Máy tính: bảng như cũ */}
-          <ul className="mt-5 space-y-3 md:hidden">
-            {items.map((p) => (
-              <li
-                key={p.id}
-                className={`rounded-xl border border-slate-200 bg-white p-3 shadow-card ${p.status === "HIDDEN" || p.status === "SOLD" ? "opacity-70" : ""}`}
-              >
-                <div className="flex gap-3">
-                  <PropertyImage property={p} showType={false} className="h-20 w-24 shrink-0 rounded-lg" />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold leading-snug text-slate-900">{p.name}</p>
-                    <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">{p.address}</p>
-                    <p className="mt-1 text-sm">
-                      <b className="text-brand-700">{formatVnd(p.price)}</b>
-                      <span className="text-slate-500"> · {Number(p.area)} m² · {typeLabel(p.type)}</span>
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-                  <span className="mr-auto rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
-                    {PROPERTY_STATUS_LABELS[p.status as PropertyStatus] ?? p.status}
-                    {(p.panoramas?.length ?? 0) > 0 && <> · 360°: {p.panoramas?.length} phòng</>}
-                  </span>
-                  {rowActions(p)}
-                </div>
-              </li>
-            ))}
-          </ul>
-
-          <div className="mt-5 hidden overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-card md:block">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                <tr>
-                  <th className="px-3 py-3">#</th>
-                  <th className="px-3 py-3">Căn nhà</th>
-                  <th className="px-3 py-3">Loại</th>
-                  <th className="px-3 py-3">Giá</th>
-                  <th className="px-3 py-3">Diện tích</th>
-                  <th className="px-3 py-3">Trạng thái</th>
-                  <th className="px-3 py-3">
-                    <span className="sr-only">Thao tác</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {items.map((p) => (
-                  <tr key={p.id} className={p.status === "HIDDEN" || p.status === "SOLD" ? "bg-slate-50 text-slate-500" : "hover:bg-slate-50"}>
-                    <td className="px-3 py-3">{p.id}</td>
-                    <td className="px-3 py-3">
-                      <div className="flex items-center gap-3">
-                        <PropertyImage property={p} showType={false} className="h-12 w-16 shrink-0 rounded-md" />
-                        <div>
-                          <div className="font-medium">{p.name}</div>
-                          <div className="text-xs">{p.address}</div>
-                          {(p.panoramas?.length ?? 0) > 0 && (
-                            <div className="mt-0.5 text-xs text-brand-600">360°: {p.panoramas?.length} phòng</div>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">{typeLabel(p.type)}</td>
-                    <td className="whitespace-nowrap px-3 py-3">{formatVnd(p.price)}</td>
-                    <td className="px-3 py-3">{Number(p.area)} m²</td>
-                    <td className="px-3 py-3">{PROPERTY_STATUS_LABELS[p.status as PropertyStatus] ?? p.status}</td>
-                    <td className="whitespace-nowrap px-3 py-3 text-right">
-                      {rowActions(p)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
+      <DataTable
+        className="mt-5"
+        caption="Danh sách căn nhà"
+        columns={columns}
+        rows={items === null ? null : visible}
+        failed={error !== null}
+        rowKey={(p) => p.id}
+        muted={(p) => p.status === "HIDDEN" || p.status === "SOLD"}
+        card={(p) => <PropertyRowCard property={p} actions={rowActions(p)} />}
+        pageSize={10}
+        unit="căn"
+        resetKey={`${status}|${type}|${query}`}
+        empty={
+          items?.length === 0
+            ? { icon: "home", title: "Chưa có căn nhà nào", description: "Bấm Thêm căn nhà để đăng căn đầu tiên." }
+            : { title: "Không có căn khớp bộ lọc", description: "Thử xoá từ khoá hoặc chọn mục khác." }
+        }
+        tabs={
+          <TableTabs
+            label="Lọc theo trạng thái"
+            tabs={STATUS_TABS.map((v) => ({
+              value: v,
+              label: v === "ALL" ? "Tất cả" : PROPERTY_STATUS_LABELS[v],
+              count: v === "ALL" ? found.length : found.filter((p) => p.status === v).length,
+            }))}
+            value={status}
+            onChange={setStatus}
+          />
+        }
+        toolbar={
+          <>
+            <TableSearch id="property-search" label="Tìm theo tên căn, địa chỉ" value={query} onChange={setQuery} />
+            <select aria-label="Lọc theo loại nhà" value={type} onChange={(e) => setType(e.target.value)} className={`${TABLE_FIELD} max-sm:w-full`}>
+              <option value="ALL">Mọi loại nhà</option>
+              {Object.entries(TYPE_LABELS).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </>
+        }
+      />
     </section>
+  );
+}
+
+// Điện thoại: mỗi căn một thẻ
+function PropertyRowCard({ property: p, actions }: { property: Property; actions: ReactNode }) {
+  const rooms = p.panoramas?.length ?? 0;
+  return (
+    <>
+      <div className="flex gap-3">
+        <PropertyImage property={p} showType={false} className="h-20 w-24 shrink-0 rounded-lg" />
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold leading-snug text-slate-900">{p.name}</p>
+          <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">{p.address}</p>
+          <p className="mt-1 text-sm text-slate-600">
+            <Money value={p.price} /> · {Number(p.area)} m² · {typeLabel(p.type)}
+          </p>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <span className="mr-auto flex items-center gap-2 text-xs text-slate-600">
+          <StatusLabel property={p} />
+          {rooms > 0 && <>360°: {rooms} phòng</>}
+        </span>
+        {actions}
+      </div>
+    </>
   );
 }

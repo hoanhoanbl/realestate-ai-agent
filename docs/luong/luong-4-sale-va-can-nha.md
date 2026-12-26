@@ -4,7 +4,7 @@ Phạm vi chốt ngày **12/11/2026**, người làm Hậu. Code hoàn tất tr�
 
 ## 1. Nghiệp vụ và phạm vi
 
-Quy tắc chuẩn nằm tại [chăm sóc và marketing, mục 6.1–6.2](../nghiep-vu/03-cham-soc-va-marketing.md#61-hiệu-suất-sale-bản-gọn). Không thêm xếp hạng sale, thời gian phản hồi trung bình/trung vị hoặc so sánh sale với kỳ trước. Các so sánh tổng quan và nguồn khách sẵn có của L4 vẫn dùng như trước.
+Quy tắc chuẩn nằm tại [sales analytics, mục 1.1–1.2](../nghiep-vu/04-sales-analytics.md#11-hiệu-suất-sale-bản-gọn). Không thêm xếp hạng sale, thời gian phản hồi trung bình/trung vị hoặc so sánh sale với kỳ trước. Các so sánh tổng quan và nguồn khách sẵn có của L4 vẫn dùng như trước.
 
 Web admin và email cùng hiển thị hai bảng, lưu vào snapshot `weekly_reports.metrics.breakdowns`. Khi mở báo cáo đã lưu, không tính lại theo dữ liệu hiện tại. Báo cáo cũ thiếu breakdowns vẫn mở được, có lời nhắc tạo báo cáo mới.
 
@@ -82,7 +82,7 @@ Nguồn đồng bộ phần JSON/email: `scripts/sync-report-breakdowns.cjs` và
 
 ## 4. Ý nghĩa các con số cần giữ nguyên
 
-- `assignedLeads`: khách duy nhất đã giao cho từng người trong kỳ; một khách chuyển người có thể ở hai dòng. Lịch sử lấy từ event FE-33 `LEAD_ASSIGNED` / `LEAD_REASSIGNED` và mốc giao hiện tại. Không cộng các dòng để suy ra số khách mới toàn công ty.
+- `assignedLeads`: khách duy nhất đã giao cho từng người trong kỳ; một khách chuyển người có thể ở hai dòng. Lịch sử lấy từ event `LEAD_ASSIGNED` / `LEAD_REASSIGNED` / `LEAD_REOPENED`; mốc giao hiện tại (`assigned_at`) chỉ thêm khi không có event cùng người trong vòng 5 giây, vì hai mốc ghi bằng hai đồng hồ. Không cộng các dòng để suy ra số khách mới toàn công ty.
 - `activeLeads` / `overdueUnanswered`: ảnh chụp **lúc tạo báo cáo (`asOf`)**, không phải số tại cuối kỳ quá khứ; gồm CONSULTING/NEW/CONFIRMED/VIEWED/DEPOSIT. Quá hạn dùng `responseDueAt <= asOf` và chưa `firstResponseAt`.
 - `respondedOnTime`: **chỉ phiên giao hiện tại bắt đầu trong kỳ** và phản hồi trước/bằng deadline FE-33. Phiên cũ đã chuyển không còn mốc firstResponse trong lead nên không đoán lại từ ghi chú. Không dùng chỉ số này để tính tỉ lệ trên mọi lần giao lịch sử.
 - `viewedLeads`: khách duy nhất theo sale, buổi ATTENDED có giờ hẹn trong kỳ. `depositLeads` / `signedLeads`: khách duy nhất có hợp đồng tạo/ký trong kỳ. Người phụ trách được tra ở thời điểm giờ xem/tạo/ký từ timeline; thiếu lịch sử thì vào dòng chưa xác định, không gán ngược cho sale hiện tại.

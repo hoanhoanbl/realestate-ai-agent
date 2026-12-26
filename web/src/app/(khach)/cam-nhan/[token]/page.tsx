@@ -62,8 +62,12 @@ function FeedbackContent() {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    if (rating < 1) return setError("Vui lòng chọn số sao.");
-    if (!interest) return setError("Vui lòng chọn một lựa chọn bên dưới.");
+    const miss = (text: string, selector: string) => {
+      setError(text);
+      document.querySelector<HTMLInputElement>(selector)?.focus();
+    };
+    if (rating < 1) return miss("Vui lòng chọn số sao.", 'input[name="rating"]');
+    if (!interest) return miss("Vui lòng chọn một lựa chọn bên dưới.", 'input[name="interest"]');
     setSubmitting(true);
     try {
       await submitFeedback(token, { rating, interest, comment: comment.trim() || undefined });
@@ -99,11 +103,11 @@ function FeedbackContent() {
     return (
       <section className={box}>
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6">
-          <h1 className="text-xl font-bold text-emerald-800">
+          <h1 ref={(el) => { if (done) el?.focus(); }} tabIndex={-1} className="text-xl font-bold text-emerald-800 outline-none">
             {done ? "Cảm ơn anh/chị đã chia sẻ" : "Anh/chị đã gửi cảm nhận rồi"}
           </h1>
           <p className="mt-2 text-emerald-900">Nhân viên sẽ xem và liên hệ lại với anh/chị nếu cần.</p>
-          <Link href="/" className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-700">
+          <Link href="/" className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800">
             Xem các căn khác
           </Link>
         </div>
@@ -126,26 +130,24 @@ function FeedbackContent() {
       </p>
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-5 rounded-xl border border-slate-200 bg-white p-6" noValidate>
-        <fieldset>
+        <fieldset aria-describedby={error && rating < 1 ? "feedback-error" : undefined}>
           <legend className="mb-2 text-sm font-medium">Mức độ hài lòng</legend>
-          <div className="flex gap-1" role="radiogroup" aria-label="Số sao">
+          {/* Radio thật: phím mũi tên đổi số sao, trình đọc màn hình đọc đúng vị trí */}
+          <div id="rating" className="flex gap-1">
             {[1, 2, 3, 4, 5].map((n) => (
-              <button
+              <label
                 key={n}
-                type="button"
-                role="radio"
-                aria-checked={rating === n}
-                aria-label={`${n} sao`}
-                onClick={() => setRating(n)}
-                className={`flex h-11 w-11 items-center justify-center rounded-lg transition-colors hover:bg-amber-50 hover:text-amber-400 ${n <= rating ? "text-amber-400" : "text-slate-300"}`}
+                className={`flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-amber-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-600 ${n <= rating ? "text-amber-600" : "text-slate-500"}`}
               >
+                <input type="radio" name="rating" value={n} className="sr-only" checked={rating === n} onChange={() => setRating(n)} />
+                <span className="sr-only">{n} sao</span>
                 <Icon name="star" filled={n <= rating} className="h-8 w-8" />
-              </button>
+              </label>
             ))}
           </div>
         </fieldset>
 
-        <fieldset>
+        <fieldset aria-describedby={error && rating > 0 && !interest ? "feedback-error" : undefined}>
           <legend className="mb-2 text-sm font-medium">Bước tiếp theo anh/chị muốn?</legend>
           <div className="space-y-2">
             {INTERESTS.map((o) => (
@@ -181,7 +183,7 @@ function FeedbackContent() {
         </div>
 
         {error && (
-          <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 ring-1 ring-red-200">
+          <p id="feedback-error" role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 ring-1 ring-red-200">
             {error}
           </p>
         )}

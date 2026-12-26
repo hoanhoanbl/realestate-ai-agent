@@ -1,12 +1,17 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Optional, Param, ParseIntPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { FeedbackService } from './feedback.service';
+import { FeedbackOutboxService } from './feedback-outbox.service';
 import { CreateFeedbackLinkDto, FeedbackAiResultDto, SubmitFeedbackDto } from './dto/feedback.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { WebhookSecretGuard } from '../auth/webhook-secret.guard';
+import type { AuthUser } from '../auth/auth.types';
 
 @Controller('feedback')
 export class FeedbackController {
-  constructor(private readonly feedbackService: FeedbackService) {}
+  constructor(
+    private readonly feedbackService: FeedbackService,
+    @Optional() private readonly outbox?: FeedbackOutboxService,
+  ) {}
 
   // --- Công khai (khách mở link trong email) ---
 
@@ -34,11 +39,33 @@ export class FeedbackController {
     return this.feedbackService.saveAiResult(id, dto);
   }
 
+  // Luồng 5 ghi dấu tiếp nhận bền vững và lấy tiến độ 3 hành động độc lập (phân tích, cảnh báo, cảm ơn).
+  @Post(':id/l5-ack')
+  @HttpCode(200)
+  @UseGuards(WebhookSecretGuard)
+  l5Ack(@Param('id', ParseIntPipe) id: number, @Body() body: { executionId?: string }) {
+    return this.outbox!.acknowledge(id, body?.executionId);
+  }
+
+  @Post(':id/l5-complete')
+  @HttpCode(200)
+  @UseGuards(WebhookSecretGuard)
+  l5Complete(@Param('id', ParseIntPipe) id: number) {
+    return this.outbox!.finalize(id);
+  }
+
+  @Post('outbox/process')
+  @HttpCode(200)
+  @UseGuards(WebhookSecretGuard)
+  processOutbox() {
+    return this.outbox!.processDue();
+  }
+
   // --- Cho admin ---
 
   @Get('lead/:leadId')
   @UseGuards(JwtAuthGuard)
-  findByLead(@Param('leadId', ParseIntPipe) leadId: number) {
-    return this.feedbackService.findByLead(leadId);
+  findByLead(@Param('leadId', ParseIntPipe) leadId: number, @Req() req: { user: AuthUser }) {
+    return this.feedbackService.findByLead(leadId, req.user);
   }
 }

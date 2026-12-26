@@ -143,7 +143,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const q = $input.first().json;\nconst k = $('Chuẩn hoá').first().json;\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst timeText = DateTime.fromISO(new Date(q.viewing_time).toISOString()).setZone('Asia/Ho_Chi_Minh').toFormat(\"HH:mm 'ngày' dd/MM/yyyy\");\nreturn [{ json: { leadId: k.leadId, event: k.event, by: k.by, email: q.email, nameHtml: esc(q.name), phoneHtml: esc(q.phone),\n  propertyNameHtml: esc(q.property_name), addressHtml: esc(q.property_address), timeText,\n  // lịch chỉ còn hiệu lực khi khách NEW/CONFIRMED và buổi xem chưa kết thúc / chưa huỷ\n  leadStatus: q.status, viewingStatus: q.viewing_status,\n  // buổi xem này phải là buổi mới nhất của khách, để link cũ không chốt nhầm buổi xem mới\n  viewingId: q.viewing_id, isLatest: Number(q.latest_viewing_id) === Number(q.viewing_id),\n  manageUrl: q.manage_token ? $('Cấu hình').first().json.publicWebUrl + '/lich/' + q.manage_token : '' } }];"
+        "jsCode": "const q = $input.first().json;\nconst k = $('Chuẩn hoá').first().json;\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst timeText = DateTime.fromISO(new Date(q.viewing_time).toISOString()).setZone('Asia/Ho_Chi_Minh').toFormat(\"HH:mm 'ngày' dd/MM/yyyy\");\nreturn [{ json: { leadId: k.leadId, event: k.event, by: k.by, email: q.email, nameHtml: esc(q.name), phoneHtml: esc(q.phone),\n  propertyNameHtml: esc(q.property_name), addressHtml: esc(q.property_address), timeText,\n  // lịch chỉ còn hiệu lực khi khách NEW/CONFIRMED và buổi xem chưa kết thúc / chưa huỷ\n  leadStatus: q.status, viewingStatus: q.viewing_status,\n  // buổi xem này phải là buổi mới nhất của khách, để link cũ không chốt nhầm buổi xem mới\n  viewingId: q.viewing_id, viewingTimeIso: new Date(q.viewing_time).toISOString(), isLatest: Number(q.latest_viewing_id) === Number(q.viewing_id),\n  manageUrl: q.manage_token ? $('Cấu hình').first().json.publicWebUrl + '/lich/' + q.manage_token : '' } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -166,7 +166,7 @@
           "conditions": [
             {
               "id": "b-ev",
-              "leftValue": "={{ $json.event }}",
+              "leftValue": "={{ $('Chuẩn bị').first().json.event }}",
               "rightValue": "approved",
               "operator": {
                 "type": "string",
@@ -211,67 +211,10 @@
           "name": "SMTP account"
         }
       },
-      "retryOnFail": true,
+      "retryOnFail": false,
       "maxTries": 3,
-      "waitBetweenTries": 5000
-    },
-    {
-      "parameters": {
-        "method": "PUT",
-        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/leads/{{ $('Chuẩn bị').first().json.leadId }}/status",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ { \"status\": \"CONFIRMED\", \"note\": \"Nhân viên duyệt từ web admin\" } }}",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        2020,
-        80
-      ],
-      "id": "32fd5357-3a76-479e-837f-20da21dc9aba",
-      "name": "Cập nhật CONFIRMED",
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "iYLrhsH8b8dDkZ0n",
-          "name": "Header Auth account"
-        }
-      },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/leads/{{ $('Chuẩn bị').first().json.leadId }}/events",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ { \"type\": \"APPROVED\", \"note\": $('Chuẩn bị').first().json.by === 'thông báo của nhân viên' ? \"Duyệt lịch qua link trong thông báo\" : \"Duyệt lịch từ web admin bởi \" + $('Chuẩn bị').first().json.by } }}",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        2240,
-        80
-      ],
-      "id": "7fb2ed31-8ede-4f03-9ac3-5731d045aed5",
-      "name": "Ghi log APPROVED",
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "iYLrhsH8b8dDkZ0n",
-          "name": "Header Auth account"
-        }
-      },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -297,9 +240,10 @@
           "name": "SMTP account"
         }
       },
-      "retryOnFail": true,
+      "retryOnFail": false,
       "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -314,7 +258,7 @@
             {
               "id": "9c2fa523-09a0-458d-83fd-78118d86fcfc",
               "leftValue": "={{ $('Chuẩn bị').first().json.leadStatus }}",
-              "rightValue": "NEW",
+              "rightValue": "CONFIRMED",
               "operator": {
                 "type": "string",
                 "operation": "equals",
@@ -353,7 +297,7 @@
         80
       ],
       "id": "597277c1-23df-48c5-b1c4-cfe378c13289",
-      "name": "Còn chờ duyệt?"
+      "name": "Lịch còn hiệu lực?"
     },
     {
       "parameters": {},
@@ -368,7 +312,7 @@
     },
     {
       "parameters": {
-        "content": "## 1. Tiếp nhận hành động duyệt\n\nFE-35: nhận thêm `viewingId` và sự kiện `reschedule_requested` (nút Duyệt / Đổi giờ trong thông báo, qua backend).",
+        "content": "## 1. Tiếp nhận hành động duyệt\n\nFE-35: nhận thêm `viewingId` và sự kiện `reschedule_requested` (nút Duyệt / Đổi giờ trong thông báo, qua backend).\n\nLịch đã được backend chốt trước khi gọi luồng này: luồng chỉ gửi thư, không đổi trạng thái khách.",
         "height": 700,
         "width": 840,
         "color": 5
@@ -385,7 +329,7 @@
     {
       "parameters": {
         "content": "## 2. Kiểm tra lịch",
-        "height": 700,
+        "height": 980,
         "width": 840,
         "color": 6
       },
@@ -400,9 +344,9 @@
     },
     {
       "parameters": {
-        "content": "## 3. Chốt lịch, báo giờ mới hoặc báo khách hẹn lại giờ",
-        "height": 860,
-        "width": 620,
+        "content": "## 3. Gửi thư chốt lịch, báo giờ mới hoặc báo khách hẹn lại giờ\nThư lỗi hoặc khách không có email: ghi lại rồi báo sale gọi khách",
+        "height": 1040,
+        "width": 1080,
         "color": 1
       },
       "type": "n8n-nodes-base.stickyNote",
@@ -457,7 +401,7 @@
           },
           "conditions": [
             {
-              "leftValue": "={{ $json.event }}",
+              "leftValue": "={{ $('Chuẩn bị').first().json.event }}",
               "rightValue": "reschedule_requested",
               "operator": {
                 "type": "string",
@@ -558,9 +502,10 @@
           "name": "SMTP account"
         }
       },
-      "retryOnFail": true,
+      "retryOnFail": false,
       "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -570,7 +515,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { \"type\": \"RESCHEDULE_REQUESTED\", \"note\": \"Nhân viên yêu cầu đổi giờ qua link trong thông báo\" } }}",
+        "jsonBody": "={{ { \"type\": \"RESCHEDULE_REQUESTED\", \"note\": \"Nhân viên \" + $('Chuẩn bị').first().json.by + \" yêu cầu đổi giờ\" + \" (viewing=\" + $('Chuẩn bị').first().json.viewingId + \";time=\" + $('Chuẩn bị').first().json.viewingTimeIso + \")\" } }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -590,6 +535,300 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/leads/{{ $('Chuẩn bị').first().json.leadId }}/events",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"type\": \"VIEWING_CONFIRMATION_SENT\", \"note\": \"viewing=\" + $('Chuẩn bị').first().json.viewingId + \";time=\" + $('Chuẩn bị').first().json.viewingTimeIso } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2020,
+        80
+      ],
+      "id": "fc23e7ca-10bf-5075-b1cc-49b55e9aab09",
+      "name": "Ghi log VIEWING_CONFIRMATION_SENT",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/leads/{{ $('Chuẩn bị').first().json.leadId }}/events",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"type\": \"VIEWING_CONFIRMATION_SENT\", \"note\": \"viewing=\" + $('Chuẩn bị').first().json.viewingId + \";time=\" + $('Chuẩn bị').first().json.viewingTimeIso } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2020,
+        320
+      ],
+      "id": "76cbcfc1-ba3a-565b-b8e3-ee15a41b723c",
+      "name": "Ghi log VIEWING_CONFIRMATION_SENT (đổi giờ)",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/viewings/{{ $('Chuẩn bị').first().json.viewingId }}/l1b-prepare",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { event: $('Chuẩn bị').first().json.event, by: $('Chuẩn bị').first().json.by, executionId: String($execution.id), viewingTime: $('Chuẩn bị').first().json.viewingTimeIso } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l1b-prepare",
+      "name": "Chuẩn bị gửi L1b",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "harden-l1b-need-send-cond",
+              "leftValue": "={{ $('Chuẩn bị gửi L1b').first().json.action }}",
+              "rightValue": "SEND",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "harden-l1b-need-send",
+      "name": "Cần gửi thư L1b?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "harden-l1b-need-finalize-cond",
+              "leftValue": "={{ $('Chuẩn bị gửi L1b').first().json.action }}",
+              "rightValue": "FINALIZE_ONLY",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "harden-l1b-need-finalize",
+      "name": "Chỉ cần bù L1b?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/viewings/{{ $('Chuẩn bị').first().json.viewingId }}/l1b-finalize",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { actionId: $('Chuẩn bị gửi L1b').first().json.actionId, event: $('Chuẩn bị').first().json.event, viewingTime: $('Chuẩn bị').first().json.viewingTimeIso, by: $('Chuẩn bị').first().json.by, receipt: String(($('Email chốt lịch').isExecuted && ($('Email chốt lịch').first().json.messageId || $('Email chốt lịch').first().json.response)) || ($('Email báo giờ mới').isExecuted && ($('Email báo giờ mới').first().json.messageId || $('Email báo giờ mới').first().json.response)) || ($('Email báo hẹn lại giờ').isExecuted && ($('Email báo hẹn lại giờ').first().json.messageId || $('Email báo hẹn lại giờ').first().json.response)) || $('Chuẩn bị gửi L1b').first().json.receipt || '').slice(0, 255) || undefined } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l1b-finalize",
+      "name": "Hoàn tất L1b",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2480,
+        320
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/viewings/{{ $('Chuẩn bị').first().json.viewingId }}/l1b-fail",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { event: $('Chuẩn bị').first().json.event, actionId: $('Chuẩn bị gửi L1b').first().json.actionId || undefined, executionId: String($execution.id), error: String($json.error?.message || $json.error || $json.reason || 'Mất phản hồi SMTP khi gửi thư').slice(0, 500) } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "harden-l1b-fail",
+      "name": "Ghi lỗi gửi L1b",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2020,
+        820
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "iYLrhsH8b8dDkZ0n",
+          "name": "Header Auth account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "175f6bc3-e1ae-5760-bb02-d5f24599b5b3",
+              "leftValue": "={{ $('Chuẩn bị gửi L1b').first().json.action }}",
+              "rightValue": "TELL_STAFF",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c6950ba9-124a-5a8c-a785-e1630d209a86",
+      "name": "Cần báo sale gọi khách?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        740
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "thongBaoNhanVien",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2240,
+        820
+      ],
+      "id": "276988af-125b-52d8-b943-886d55d03cb5",
+      "name": "Báo sale gọi khách",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lịch đã chốt trong backend. Chỉ khi không báo được ai thì lần chạy mới lỗi, để Error workflow báo quản lý.\nconst r = $input.first().json;\nif (r.emailSent !== true && r.telegramSent !== true) {\n  throw new Error('Khách chưa nhận được thư và không báo được nhân viên gọi khách: ' + (r.emailError || r.telegramError || r.error?.message || r.error || 'không có kênh nhận'));\n}\nreturn [{ json: r }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2460,
+        820
+      ],
+      "id": "0de0e084-8a93-5bbb-96fd-f8f1d49c0330",
+      "name": "Kiểm tra đã báo sale"
     }
   ],
   "pinData": {},
@@ -660,7 +899,7 @@
       "main": [
         [
           {
-            "node": "Yêu cầu đổi giờ?",
+            "node": "Chuẩn bị gửi L1b",
             "type": "main",
             "index": 0
           }
@@ -671,7 +910,7 @@
       "main": [
         [
           {
-            "node": "Còn chờ duyệt?",
+            "node": "Lịch còn hiệu lực?",
             "type": "main",
             "index": 0
           }
@@ -689,36 +928,14 @@
       "main": [
         [
           {
-            "node": "Cập nhật CONFIRMED",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Cập nhật CONFIRMED": {
-      "main": [
-        [
-          {
-            "node": "Ghi log APPROVED",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Còn chờ duyệt?": {
-      "main": [
-        [
-          {
-            "node": "Email chốt lịch",
+            "node": "Ghi log VIEWING_CONFIRMATION_SENT",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Bỏ qua (lịch đã huỷ hoặc đã xử lý)",
+            "node": "Ghi lỗi gửi L1b",
             "type": "main",
             "index": 0
           }
@@ -766,6 +983,169 @@
         [
           {
             "node": "Ghi log RESCHEDULE_REQUESTED",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ghi lỗi gửi L1b",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi log VIEWING_CONFIRMATION_SENT": {
+      "main": [
+        [
+          {
+            "node": "Hoàn tất L1b",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email báo giờ mới": {
+      "main": [
+        [
+          {
+            "node": "Ghi log VIEWING_CONFIRMATION_SENT (đổi giờ)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ghi lỗi gửi L1b",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chuẩn bị gửi L1b": {
+      "main": [
+        [
+          {
+            "node": "Cần gửi thư L1b?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cần gửi thư L1b?": {
+      "main": [
+        [
+          {
+            "node": "Yêu cầu đổi giờ?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chỉ cần bù L1b?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chỉ cần bù L1b?": {
+      "main": [
+        [
+          {
+            "node": "Hoàn tất L1b",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cần báo sale gọi khách?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi log VIEWING_CONFIRMATION_SENT (đổi giờ)": {
+      "main": [
+        [
+          {
+            "node": "Hoàn tất L1b",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi log RESCHEDULE_REQUESTED": {
+      "main": [
+        [
+          {
+            "node": "Hoàn tất L1b",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lịch còn hiệu lực?": {
+      "main": [
+        [
+          {
+            "node": "Email chốt lịch",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Bỏ qua (lịch đã huỷ hoặc đã xử lý)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cần báo sale gọi khách?": {
+      "main": [
+        [
+          {
+            "node": "Ghi lỗi gửi L1b",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Bỏ qua (lịch đã huỷ hoặc đã xử lý)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ghi lỗi gửi L1b": {
+      "main": [
+        [
+          {
+            "node": "Báo sale gọi khách",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Báo sale gọi khách": {
+      "main": [
+        [
+          {
+            "node": "Kiểm tra đã báo sale",
             "type": "main",
             "index": 0
           }

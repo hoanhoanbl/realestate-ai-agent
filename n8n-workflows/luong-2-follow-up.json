@@ -43,12 +43,6 @@
               "type": "string"
             },
             {
-              "id": "c2",
-              "name": "mauticUrl",
-              "value": "={{ ($env.MAUTIC_URL || 'http://mautic_web:80/api').replace(/\\/$/, '') }}",
-              "type": "string"
-            },
-            {
               "id": "c3",
               "name": "publicWebUrl",
               "value": "={{ $env.PUBLIC_WEB_URL || 'http://localhost:3000' }}",
@@ -63,13 +57,13 @@
             {
               "id": "c6",
               "name": "staffEmail",
-              "value": "nhadn2457+nhanvien@gmail.com",
+              "value": "={{ $env.STAFF_EMAIL || 'nhadn2457+nhanvien@gmail.com' }}",
               "type": "string"
             },
             {
               "id": "c7",
               "name": "managerEmail",
-              "value": "nhadn2457+quanly@gmail.com",
+              "value": "={{ $env.MANAGER_EMAIL || 'nhadn2457+quanly@gmail.com' }}",
               "type": "string"
             }
           ]
@@ -88,7 +82,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH snapshots AS MATERIALIZED (SELECT l.id AS lead_id,l.name,l.email,l.phone,l.needs,l.status,l.level,l.consent_marketing,l.created_at,l.lost_reason,\n l.assigned_user_id,l.assigned_at,l.response_due_at,l.first_response_at,l.mautic_contact_id,\n COALESCE(v.id,0) AS viewing_id,v.property_id,v.viewing_time,v.status AS viewing_status,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='REMINDER' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='REMINDER_SENT'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS reminder_sent,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='FEEDBACK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='FEEDBACK_ASKED'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS feedback_asked,\n (SELECT max(e.created_at) FROM lead_events e WHERE e.lead_id=l.id AND e.type='FEEDBACK_ASKED' AND (\n (v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id) AND (e.note IS NULL OR e.note NOT LIKE 'L2 %'))\n OR EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='FEEDBACK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time) AND e.note='L2 '||t.task_key))) AS feedback_asked_at,\n EXISTS(SELECT 1 FROM feedbacks f WHERE f.lead_id=l.id AND f.submitted_at IS NOT NULL AND\n (split_part(f.token,'_',1)='v'||v.id::text OR ((f.token IS NULL OR f.token !~ '^v[0-9]+_') AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)))) AS has_feedback,\n EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type IN ('WARM_NUDGE_SENT','WARM_NURTURE_STARTED')) AS nurture_started,\n EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='HOT_NUDGE_SENT') AS hot_nudged,\n EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='COLD_NURTURE_STARTED') AS cold_nurture_started,\n EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='STAFF_NUDGE' AND t.state='COMPLETED'\n AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',l.assigned_at)) AS staff_nudged,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='ATTENDANCE_CHECK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='ATTENDANCE_CHECK_SENT'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS attendance_check_sent,\n (SELECT max(e.created_at) FROM lead_events e WHERE e.lead_id=l.id AND e.type='ATTENDANCE_CHECK_SENT' AND (\n (v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE((SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))\n OR EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='ATTENDANCE_CHECK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time) AND e.note='L2 '||t.task_key))) AS attendance_check_at,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='ATTENDANCE_ESCALATE' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='ATTENDANCE_ESCALATED'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS attendance_escalated,\n EXISTS(SELECT 1 FROM followup_tasks t JOIN lead_events e ON e.lead_id=t.lead_id AND e.type='LEAD_EXPIRED' AND e.note='L2 '||t.task_key\n WHERE t.lead_id=l.id AND t.type='EXPIRE_LEAD' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) AS expired_for_schedule\n FROM leads l LEFT JOIN viewings v ON v.lead_id=l.id), due AS (\n SELECT s.*,k.type FROM snapshots s CROSS JOIN (VALUES ('REMINDER'),('FEEDBACK'),('WARM_NUDGE'),('HOT_NUDGE'),('COLD_NURTURE'),('EXPIRE_LEAD'),('ATTENDANCE_CHECK'),('ATTENDANCE_ESCALATE')) k(type)\n WHERE s.viewing_id>0 AND (k.type IN ('REMINDER','EXPIRE_LEAD','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE')\n OR s.viewing_id=(SELECT max(latest_v.id) FROM viewings latest_v WHERE latest_v.lead_id=s.lead_id)) AND CASE k.type\n WHEN 'REMINDER' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND s.email IS NOT NULL AND s.viewing_time BETWEEN now() AND now()+interval '24 hours' AND NOT s.reminder_sent\n WHEN 'FEEDBACK' THEN s.status='VIEWED' AND s.viewing_status='ATTENDED' AND s.email IS NOT NULL AND s.viewing_time<now()-interval '2 hours' AND NOT s.feedback_asked AND NOT s.has_feedback\n WHEN 'WARM_NUDGE' THEN s.status='VIEWED' AND s.viewing_status='ATTENDED' AND s.level='WARM' AND s.email IS NOT NULL AND s.consent_marketing AND NOT s.nurture_started AND NOT s.has_feedback AND s.feedback_asked_at<now()-interval '3 days'\n WHEN 'HOT_NUDGE' THEN s.status='VIEWED' AND s.viewing_status='ATTENDED' AND s.level='HOT' AND s.consent_marketing AND NOT s.hot_nudged AND NOT s.has_feedback AND s.feedback_asked_at<now()-interval '3 days'\n WHEN 'COLD_NURTURE' THEN s.status='VIEWED' AND s.viewing_status='ATTENDED' AND s.level='COLD' AND s.email IS NOT NULL AND s.consent_marketing AND NOT s.cold_nurture_started AND NOT s.has_feedback AND s.feedback_asked_at<now()-interval '3 days'\n WHEN 'EXPIRE_LEAD' THEN s.status='NEW' AND s.viewing_status='NEW' AND s.viewing_time<now()\n WHEN 'ATTENDANCE_CHECK' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND s.viewing_time<now()-interval '2 hours' AND NOT s.attendance_check_sent\n WHEN 'ATTENDANCE_ESCALATE' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND NOT s.attendance_escalated AND s.attendance_check_at<now()-interval '24 hours'\n END\n), candidates AS (\n SELECT type,lead_id,name,email,phone,needs,level,property_id,viewing_time,mautic_contact_id,viewing_id,assigned_user_id,response_due_at FROM due WHERE NOT EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=due.lead_id AND e.type='FOLLOWUP_FAILED' AND e.note LIKE due.type||':%' AND e.created_at>now()-interval '6 hours')\n UNION ALL\n SELECT 'STAFF_NUDGE',l.id,l.name,l.email,l.phone,l.needs,l.level,NULL::int,l.assigned_at,l.mautic_contact_id,0,l.assigned_user_id,l.response_due_at\n FROM leads l WHERE l.status IN ('CONSULTING','NEW','CONFIRMED','VIEWED') AND l.assigned_at IS NOT NULL AND l.first_response_at IS NULL AND l.response_due_at<=now()\n AND NOT EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='FOLLOWUP_FAILED' AND e.note LIKE 'STAFF_NUDGE:%' AND e.created_at>now()-interval '6 hours' AND e.created_at>=l.assigned_at)\n), recoverable AS (\n SELECT t.type,l.id AS lead_id,l.name,l.email,l.phone,l.needs,l.level,v.property_id,t.viewing_time,l.mautic_contact_id,t.viewing_id,l.assigned_user_id,l.response_due_at\n FROM followup_tasks t JOIN leads l ON l.id=t.lead_id LEFT JOIN viewings v ON v.id=t.viewing_id AND v.lead_id=l.id\n WHERE t.available_at<=now() AND t.lease_until<=now() AND (t.state='ACTION_DONE' OR (\n t.type='EXPIRE_LEAD' AND t.state IN ('CLAIMED','FAILED','ACTION_STARTED') AND l.status='LOST' AND l.lost_reason='EXPIRED' AND v.status='CANCELLED'\n AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)\n AND EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='LEAD_EXPIRED' AND e.note='L2 '||t.task_key)))\n), selected AS (\n SELECT * FROM (SELECT * FROM candidates UNION SELECT * FROM recoverable) tasks\n WHERE NOT EXISTS(SELECT 1 FROM followup_tasks f WHERE f.lead_id=tasks.lead_id AND f.type=tasks.type\n AND (f.type NOT IN ('REMINDER','FEEDBACK','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD','STAFF_NUDGE') OR (f.viewing_id=tasks.viewing_id AND date_trunc('milliseconds',f.viewing_time)=date_trunc('milliseconds',tasks.viewing_time)))\n AND (f.state IN ('COMPLETED','REVIEW') OR f.available_at>now() OR f.lease_until>now())) ORDER BY lead_id,type LIMIT 50\n)\nSELECT s.*,NULL::jsonb AS diagnostics FROM selected s UNION ALL\nSELECT 'NO_TASKS',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,\n jsonb_build_object('databaseTime',now(),'totalLeads',(SELECT count(*) FROM leads),'reviewTasks',(SELECT count(*) FROM followup_tasks WHERE state='REVIEW'))\nWHERE NOT EXISTS(SELECT 1 FROM selected);\n"
+        "query": "WITH snapshots AS MATERIALIZED (SELECT l.id AS lead_id,l.name,l.email,l.phone,l.needs,l.status,l.level,l.created_at,l.lost_reason,\n l.assigned_user_id,l.assigned_at,l.response_due_at,l.first_response_at,\n COALESCE(v.id,0) AS viewing_id,v.property_id,v.viewing_time,v.status AS viewing_status,p.status AS property_status,\n v.no_show_at,\n CASE WHEN v.status='NO_SHOW' THEN EXISTS(\n   SELECT 1 FROM viewings other WHERE other.lead_id=l.id AND other.id<>v.id AND other.status='NEW'\n ) ELSE false END AS has_open_viewing,\n CASE WHEN v.status='NO_SHOW' THEN EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='REBOOK_INVITE' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) ELSE false END AS rebook_sent,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='REMINDER' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='REMINDER_SENT'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS reminder_sent,\n (EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='VIEWING_CONFIRMATION_SENT'\n AND e.note='viewing='||v.id::text||';time='||to_char(date_trunc('milliseconds',v.viewing_time) AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')\n AND e.created_at>v.viewing_time-interval '24 hours' AND e.created_at<=statement_timestamp())\n -- Lịch vừa chốt: thư xác nhận đang trên đường gửi. Chờ lượt quét sau để khách không nhận hai thư liền nhau.\n OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='STATUS_CHANGED' AND e.note LIKE '%-> CONFIRMED%'\n AND e.created_at>statement_timestamp()-interval '15 minutes')) AS confirmation_covers_reminder,\n EXISTS(SELECT 1 FROM viewing_reschedule_tasks rt WHERE rt.viewing_id=v.id AND rt.status='OPEN') AS has_open_reschedule_request,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='FEEDBACK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='FEEDBACK_ASKED'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS feedback_asked,\n (SELECT max(e.created_at) FROM lead_events e WHERE e.lead_id=l.id AND e.type='FEEDBACK_ASKED' AND (\n (v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id) AND (e.note IS NULL OR e.note NOT LIKE 'L2 %'))\n OR EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='FEEDBACK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time) AND e.note='L2 '||t.task_key))) AS feedback_asked_at,\n EXISTS(SELECT 1 FROM feedbacks f WHERE f.lead_id=l.id AND f.submitted_at IS NOT NULL AND\n (split_part(f.token,'_',1)='v'||v.id::text OR ((f.token IS NULL OR f.token !~ '^v[0-9]+_') AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)))) AS has_feedback,\n EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='STAFF_NUDGE' AND t.state='COMPLETED'\n AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',l.assigned_at)) AS staff_nudged,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='ATTENDANCE_CHECK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='ATTENDANCE_CHECK_SENT'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS attendance_check_sent,\n (SELECT max(e.created_at) FROM lead_events e WHERE e.lead_id=l.id AND e.type='ATTENDANCE_CHECK_SENT' AND (\n (v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE((SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))\n OR EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='ATTENDANCE_CHECK' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time) AND e.note='L2 '||t.task_key))) AS attendance_check_at,\n (EXISTS(SELECT 1 FROM followup_tasks t WHERE t.lead_id=l.id AND t.type='ATTENDANCE_ESCALATE' AND t.state='COMPLETED' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='ATTENDANCE_ESCALATED'\n AND v.id=(SELECT min(first_v.id) FROM viewings first_v WHERE first_v.lead_id=l.id)\n AND (e.note IS NULL OR e.note NOT LIKE 'L2 %') AND e.created_at>=COALESCE(\n (SELECT max(r.created_at) FROM lead_events r WHERE r.lead_id=l.id AND r.type='VIEWING_RESCHEDULED'),'-infinity'::timestamptz))) AS attendance_escalated,\n EXISTS(SELECT 1 FROM followup_tasks t JOIN lead_events e ON e.lead_id=t.lead_id AND e.type='LEAD_EXPIRED' AND e.note='L2 '||t.task_key\n WHERE t.lead_id=l.id AND t.type='EXPIRE_LEAD' AND t.viewing_id=v.id AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)) AS expired_for_schedule\n FROM leads l LEFT JOIN viewings v ON v.lead_id=l.id LEFT JOIN properties p ON p.id=v.property_id), due AS (\n SELECT s.*,k.type FROM snapshots s CROSS JOIN (VALUES ('REMINDER'),('FEEDBACK'),('EXPIRE_LEAD'),('ATTENDANCE_CHECK'),('ATTENDANCE_ESCALATE')) k(type)\n WHERE s.viewing_id>0 AND (k.type IN ('REMINDER','EXPIRE_LEAD','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE')\n OR s.viewing_id=(SELECT max(latest_v.id) FROM viewings latest_v WHERE latest_v.lead_id=s.lead_id AND latest_v.status='ATTENDED')) AND CASE k.type\n WHEN 'REMINDER' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND COALESCE(s.property_status,'AVAILABLE')<>'SOLD' AND NULLIF(trim(s.email),'') IS NOT NULL AND s.viewing_time BETWEEN now() AND now()+interval '24 hours' AND NOT s.reminder_sent AND NOT s.confirmation_covers_reminder AND NOT s.has_open_reschedule_request\n WHEN 'FEEDBACK' THEN s.status='VIEWED' AND s.viewing_status='ATTENDED' AND NULLIF(trim(s.email),'') IS NOT NULL AND s.viewing_time<now()-interval '2 hours' AND NOT s.feedback_asked AND NOT s.has_feedback\n WHEN 'EXPIRE_LEAD' THEN s.status='NEW' AND s.viewing_status='NEW' AND s.viewing_time<now()\n WHEN 'ATTENDANCE_CHECK' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND s.viewing_time<now()-interval '2 hours' AND NOT s.attendance_check_sent\n WHEN 'ATTENDANCE_ESCALATE' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND NOT s.attendance_escalated AND s.attendance_check_at<now()-interval '24 hours'\n END\n), rebooking AS (\n -- Lượt quét đưa cả ca bị chặn tới claim để ghi lý do đúng một lần.\n -- Không trả địa chỉ cho n8n trước khi start kiểm tra lại dữ liệu hiện tại.\n SELECT 'REBOOK_INVITE' AS type,lead_id,name,NULL::text AS email,phone,needs,level,property_id,\n   viewing_time,viewing_id,assigned_user_id,response_due_at,\n   no_show_at >= now()-interval '2 hours' AND status NOT IN ('LOST','DEPOSIT','SIGNED')\n   AND property_status='AVAILABLE' AND NOT has_open_viewing AND NULLIF(trim(email),'') IS NOT NULL AS ready,\n   no_show_at\n FROM snapshots s\n WHERE viewing_status='NO_SHOW' AND viewing_time IS NOT NULL AND no_show_at<=now() AND NOT rebook_sent\n AND NOT EXISTS(SELECT 1 FROM followup_tasks t WHERE t.viewing_id=s.viewing_id\n   AND t.type='REBOOK_INVITE' AND t.state='ACTION_DONE')\n), candidates AS (\n SELECT type,lead_id,name,email,phone,needs,level,property_id,viewing_time,viewing_id,assigned_user_id,response_due_at FROM due WHERE NOT EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=due.lead_id AND e.type='FOLLOWUP_FAILED' AND e.note LIKE due.type||':%' AND e.created_at>now()-interval '6 hours')\n UNION ALL\n SELECT type,lead_id,name,email,phone,needs,level,property_id,viewing_time,viewing_id,assigned_user_id,response_due_at FROM rebooking\n UNION ALL\n SELECT 'STAFF_NUDGE',l.id,l.name,l.email,l.phone,l.needs,l.level,NULL::int,l.assigned_at,0,l.assigned_user_id,l.response_due_at\n FROM leads l WHERE l.status IN ('CONSULTING','NEW','CONFIRMED','VIEWED') AND l.assigned_at IS NOT NULL AND l.first_response_at IS NULL AND l.response_due_at<=now()\n AND NOT EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='FOLLOWUP_FAILED' AND e.note LIKE 'STAFF_NUDGE:%' AND e.created_at>now()-interval '6 hours' AND e.created_at>=l.assigned_at)\n), recoverable AS (\n SELECT t.type,l.id AS lead_id,l.name,l.email,l.phone,l.needs,l.level,v.property_id,t.viewing_time,t.viewing_id,l.assigned_user_id,l.response_due_at\n FROM followup_tasks t JOIN leads l ON l.id=t.lead_id LEFT JOIN viewings v ON v.id=t.viewing_id AND v.lead_id=l.id\n WHERE t.type IN ('REMINDER','FEEDBACK','EXPIRE_LEAD','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','STAFF_NUDGE','REBOOK_INVITE') AND t.available_at<=now() AND t.lease_until<=now() AND (t.state='ACTION_DONE' OR (\n t.type='EXPIRE_LEAD' AND t.state IN ('CLAIMED','FAILED','ACTION_STARTED') AND l.status='LOST' AND l.lost_reason='EXPIRED' AND v.status='CANCELLED'\n AND date_trunc('milliseconds',t.viewing_time)=date_trunc('milliseconds',v.viewing_time)\n AND EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='LEAD_EXPIRED' AND e.note='L2 '||t.task_key)))\n), unlocked AS (\n SELECT tasks.*, r.ready IS TRUE AS urgent, r.no_show_at, r.viewing_id IS NOT NULL AS is_rebooking FROM (SELECT * FROM candidates UNION SELECT * FROM recoverable) tasks\n LEFT JOIN rebooking r USING (lead_id,type,viewing_id,viewing_time)\n WHERE NOT EXISTS(SELECT 1 FROM followup_tasks f WHERE f.lead_id=tasks.lead_id AND f.type=tasks.type\n AND (f.type NOT IN ('REMINDER','FEEDBACK','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD','STAFF_NUDGE','REBOOK_INVITE') OR (f.viewing_id=tasks.viewing_id AND date_trunc('milliseconds',f.viewing_time)=date_trunc('milliseconds',tasks.viewing_time)))\n AND (f.state IN ('COMPLETED','REVIEW','CANCELLED') OR f.available_at>now() OR f.lease_until>now()))\n), selected AS (\n SELECT * FROM unlocked WHERE urgent\n UNION ALL\n (SELECT * FROM unlocked WHERE NOT urgent\n  ORDER BY is_rebooking, no_show_at, lead_id, type, viewing_id LIMIT 50)\n), ordered AS (\n SELECT type,lead_id,name,email,phone,needs,level,property_id,viewing_time,viewing_id,assigned_user_id,response_due_at FROM selected\n ORDER BY urgent DESC, is_rebooking, no_show_at, lead_id, type, viewing_id\n)\nSELECT s.*,NULL::jsonb AS diagnostics FROM ordered s UNION ALL\nSELECT 'NO_TASKS',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,\n jsonb_build_object('databaseTime',now(),'totalLeads',(SELECT count(*) FROM leads),'reviewTasks',(SELECT count(*) FROM followup_tasks WHERE state='REVIEW'))\nWHERE NOT EXISTS(SELECT 1 FROM selected);\n"
       },
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
@@ -121,7 +115,7 @@
           "conditions": [
             {
               "id": "cond-has-real-task",
-              "leftValue": "={{ Number($json.lead_id || 0) > 0 && ['REMINDER','FEEDBACK','WARM_NUDGE','STAFF_NUDGE','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','HOT_NUDGE','COLD_NURTURE','EXPIRE_LEAD'].includes($json.type) }}",
+              "leftValue": "={{ Number($json.lead_id || 0) > 0 && ['REBOOK_INVITE','REMINDER','FEEDBACK','STAFF_NUDGE','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD'].includes($json.type) }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -160,6 +154,15 @@
       "parameters": {
         "method": "GET",
         "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/properties/{{ $('Loop Over Items').item.json.property_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Webhook-Secret",
+              "value": "={{ $('Cấu hình').first().json.webhookSecret }}"
+            }
+          ]
+        },
         "options": {
           "timeout": 15000
         }
@@ -179,7 +182,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const lead = $('Loop Over Items').item.json;\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst p = $json; // kết quả GET /api/properties/:id\nconst purposes = {\n  REMINDER: 'Nhắc khách lịch xem nhà sẽ diễn ra trong 24 giờ tới. Nêu rõ giờ, tên căn, địa chỉ. Dặn khách báo lại nếu cần đổi giờ.',\n  FEEDBACK: 'Khách đã đi xem nhà hôm trước. Cảm ơn, hỏi cảm nhận về căn nhà, gợi ý bước tiếp theo: xem thêm căn khác hoặc trao đổi về đặt cọc. Cuối email có nút \"Gửi cảm nhận\", hãy mời khách bấm nút đó và KHÔNG tự chèn đường link.',\n  WARM_NUDGE: 'Khách WARM đã xem nhà cách đây vài ngày nhưng chưa phản hồi. Viết ĐÚNG 2 câu mở đầu ngắn gọn (dưới 250 ký tự), KHÔNG viết lời chào mở đầu (không \"Chào anh/chị\"), KHÔNG viết lời chào kết thúc, chỉ hỏi thăm nhẹ nhàng về căn nhà đã xem và hỏi thêm nhu cầu (khu vực, giá, số phòng).',\n  HOT_NUDGE: '', COLD_NURTURE: '', EXPIRE_LEAD: '',\n  STAFF_NUDGE: '',\n  ATTENDANCE_CHECK: '',\n  ATTENDANCE_ESCALATE: '',\n};\nconst eventTypes = { HOT_NUDGE: 'HOT_NUDGE_SENT', COLD_NURTURE: 'COLD_NURTURE_STARTED', EXPIRE_LEAD: 'LEAD_EXPIRED_NOTIFIED', REMINDER: 'REMINDER_SENT', FEEDBACK: 'FEEDBACK_ASKED', WARM_NUDGE: 'WARM_NURTURE_STARTED', STAFF_NUDGE: 'RESPONSE_OVERDUE',\n  ATTENDANCE_CHECK: 'ATTENDANCE_CHECK_SENT', ATTENDANCE_ESCALATE: 'ATTENDANCE_ESCALATED' };\nreturn {\n  json: {\n    ...lead,\n    nameHtml: esc(lead.name),\n    needsHtml: esc(lead.needs),\n    phoneHtml: esc(lead.phone),\n    propertyName: p.name,\n    propertyAddress: p.address,\n    viewingTimeText: lead.type === 'STAFF_NUDGE' ? 'Chưa có lịch xem' : DateTime.fromISO(new Date(lead.viewing_time).toISOString()).setZone('Asia/Ho_Chi_Minh').toFormat(\"HH:mm 'ngày' dd/MM/yyyy\"),\n    purpose: purposes[lead.type],\n    eventType: eventTypes[lead.type],\n  },\n};",
+        "jsCode": "const lead = $('Loop Over Items').item.json;\nconst esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst p = $json; // kết quả GET /api/properties/:id\nconst purposes = {\n  REMINDER: 'Nhắc khách lịch xem nhà sẽ diễn ra trong 24 giờ tới. Nêu rõ giờ, tên căn, địa chỉ. Dặn khách báo lại nếu cần đổi giờ.',\n  FEEDBACK: 'Khách đã đi xem nhà hôm trước. Cảm ơn, hỏi cảm nhận về căn nhà, gợi ý bước tiếp theo: xem thêm căn khác hoặc trao đổi về đặt cọc. Cuối email có nút \"Gửi cảm nhận\", hãy mời khách bấm nút đó và KHÔNG tự chèn đường link.',\n  EXPIRE_LEAD: '',\n  STAFF_NUDGE: '',\n  ATTENDANCE_CHECK: '',\n  ATTENDANCE_ESCALATE: '',\n};\nconst eventTypes = {\n  REBOOK_INVITE: 'REBOOK_INVITE_SENT',\n  EXPIRE_LEAD: 'LEAD_EXPIRED_NOTIFIED',\n  REMINDER: 'REMINDER_SENT',\n  FEEDBACK: 'FEEDBACK_ASKED',\n  STAFF_NUDGE: 'RESPONSE_OVERDUE',\n  ATTENDANCE_CHECK: 'ATTENDANCE_CHECK_SENT',\n  ATTENDANCE_ESCALATE: 'ATTENDANCE_ESCALATED',\n};\nreturn {\n  json: {\n    ...lead,\n    nameHtml: esc(lead.name),\n    needsHtml: esc(lead.needs),\n    phoneHtml: esc(lead.phone),\n    propertyName: p.name,\n    propertyAddress: p.address,\n    viewingTimeText: lead.type === 'STAFF_NUDGE' ? 'Chưa có lịch xem' : DateTime.fromISO(new Date(lead.viewing_time).toISOString()).setZone('Asia/Ho_Chi_Minh').toFormat(\"HH:mm 'ngày' dd/MM/yyyy\"),\n    purpose: purposes[lead.type],\n    eventType: eventTypes[lead.type],\n  },\n};",
         "mode": "runOnceForEachItem"
       },
       "type": "n8n-nodes-base.code",
@@ -204,7 +207,7 @@
           "conditions": [
             {
               "id": "c-need-ai",
-              "leftValue": "={{ !['STAFF_NUDGE','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','HOT_NUDGE','EXPIRE_LEAD'].includes($json.type) }}",
+              "leftValue": "={{ ['REMINDER','FEEDBACK'].includes($json.type) }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -346,7 +349,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const ctx = $('Chuẩn bị ngữ cảnh').item.json;\nconst out = $json.output ?? {};\nlet subject = String(out.subject ?? '').trim();\nlet body = String(out.body ?? '').trim();\n\nconst isWarm = ctx.type === 'WARM_NUDGE';\nconst ok = subject.length > 0 && body.length > 0 && body.length <= (isWarm ? 300 : 1200)\n  && (isWarm || body.includes(ctx.name)) && !body.includes('{{');\n\nif (!ok) {\n  const fallback = {\n    REMINDER: ['Nhắc lịch xem nhà', `Chào anh/chị ${ctx.name}, chúng tôi xin nhắc lịch xem ${ctx.propertyName} lúc ${ctx.viewingTimeText} tại ${ctx.propertyAddress}. Nếu cần đổi giờ, anh/chị vui lòng trả lời email này.`],\n    FEEDBACK: ['Cảm ơn anh/chị đã đi xem nhà', `Chào anh/chị ${ctx.name}, cảm ơn anh/chị đã xem ${ctx.propertyName}. Anh/chị thấy căn nhà thế nào? Chúng tôi sẵn sàng giới thiệu thêm căn khác hoặc trao đổi về đặt cọc.`],\n    WARM_NUDGE: ['Gợi ý thêm căn nhà phù hợp', 'Chúng tôi muốn hỏi thăm cảm nhận của anh/chị về buổi xem nhà hôm trước và tìm hiểu thêm nhu cầu cụ thể để gợi ý các căn phù hợp hơn.'],\n  }[ctx.type];\n  [subject, body] = fallback;\n}\n\nif (isWarm) {\n  body = body.replace(/^(Chào\\s+[^,\\.\\n]+[,\\.\\n]\\s*)+/i, '').trim();\n  if (body.length > 250) body = body.slice(0, 247) + '...';\n}\n\nconst esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst bodyHtml = esc(body).replace(/\\n+/g, '<br>');\nreturn { json: { ...ctx, subject, body, bodyHtml, usedFallback: !ok } };",
+        "jsCode": "const ctx = $('Chuẩn bị ngữ cảnh').item.json;\nconst out = $json.output ?? {};\nlet subject = String(out.subject ?? '').trim();\nlet body = String(out.body ?? '').trim();\n\nconst ok = subject.length > 0 && body.length > 0 && body.length <= 1200\n  && body.includes(ctx.name) && !body.includes('{{');\n\nif (!ok) {\n  const fallback = {\n    REMINDER: ['Nhắc lịch xem nhà', `Chào anh/chị ${ctx.name}, chúng tôi xin nhắc lịch xem ${ctx.propertyName} lúc ${ctx.viewingTimeText} tại ${ctx.propertyAddress}. Nếu cần đổi giờ, anh/chị vui lòng trả lời email này.`],\n    FEEDBACK: ['Cảm ơn anh/chị đã đi xem nhà', `Chào anh/chị ${ctx.name}, cảm ơn anh/chị đã xem ${ctx.propertyName}. Anh/chị thấy căn nhà thế nào? Chúng tôi sẵn sàng giới thiệu thêm căn khác hoặc trao đổi về đặt cọc.`],\n  }[ctx.type] ?? ['Thông báo lịch xem nhà', `Chào anh/chị ${ctx.name}, nhân viên phụ trách sẽ sớm liên hệ hỗ trợ anh/chị.`];\n  [subject, body] = fallback;\n}\n\nconst esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst bodyHtml = esc(body).replace(/\\n+/g, '<br>');\nreturn { json: { ...ctx, subject, body, bodyHtml, usedFallback: !ok } };",
         "mode": "runOnceForEachItem"
       },
       "type": "n8n-nodes-base.code",
@@ -357,80 +360,6 @@
       ],
       "id": "11111111-1111-4000-8000-000000000012",
       "name": "Kiểm tra nội dung AI"
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 3
-          },
-          "conditions": [
-            {
-              "id": "c-is-warm",
-              "leftValue": "={{ ['WARM_NUDGE','COLD_NURTURE'].includes($json.type) }}",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.3,
-      "position": [
-        4060,
-        100
-      ],
-      "id": "22222222-2222-4000-8000-000000000001",
-      "name": "Là chuyển Mautic?"
-    },
-    {
-      "parameters": {
-        "method": "={{ $('Chọn contact nuôi dưỡng').item.json.contactId ? 'PATCH' : 'POST' }}",
-        "url": "={{ $('Cấu hình').first().json.mauticUrl + ($('Chọn contact nuôi dưỡng').item.json.contactId ? '/contacts/'+$('Chọn contact nuôi dưỡng').item.json.contactId+'/edit' : '/contacts/new') }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Content-Type",
-              "value": "application/json"
-            }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.type === 'COLD_NURTURE'\n ? {email:$json.email,tags:['ban-tin-hang-thang']}\n : {email:$json.email,ai_nudge_text:$json.bodyHtml,tags:['nuoi-warm','WARM']}) }}",
-        "options": {
-          "timeout": 15000
-        },
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpBasicAuth"
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        4300,
-        -140
-      ],
-      "id": "22222222-2222-4000-8000-000000000002",
-      "name": "Gửi Mautic nuôi dưỡng",
-      "retryOnFail": false,
-      "maxTries": 3,
-      "waitBetweenTries": 5000,
-      "onError": "continueErrorOutput",
-      "credentials": {
-        "httpBasicAuth": {
-          "id": "mautic_api_credential",
-          "name": "Mautic API - chọn Local hoặc Server"
-        }
-      }
     },
     {
       "parameters": {
@@ -464,7 +393,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Các việc chỉ báo nhân viên/quản lý, không qua AI: nhắc duyệt lịch, nhắc xác nhận buổi xem, báo quản lý quá hạn\nconst lead = $('Chuẩn bị ngữ cảnh').item.json;\nconst cfg = $('Cấu hình').first().json;\nconst info = `Khách hàng ${lead.name} (SĐT: ${lead.phone || 'Chưa có'}, Email: ${lead.email}), mức ${lead.level || 'chưa chấm'}.\\n- Căn nhà: ${lead.propertyName}\\n- Giờ hẹn: ${lead.viewingTimeText}`;\nconst byType = {\n  HOT_NUDGE: {\n    title: `[GỌI KHÁCH HOT] ${lead.name} chưa phản hồi sau 3 ngày`,\n    message: `${info}\\nKhách đã đến xem và đã được hỏi cảm nhận hơn 3 ngày nhưng chưa gửi phản hồi. Sale gọi trực tiếp để hỏi nhu cầu và hỗ trợ bước tiếp theo; không tự gửi chuỗi email nuôi dưỡng cho khách HOT.`,\n    logNote: 'Nhắc sale gọi khách HOT im lặng sau buổi xem',\n  },\n  EXPIRE_LEAD: {\n    title: `[QUÁ HẠN KHÔNG XỬ LÝ] ${lead.name}`,\n    message: `${info}\\nLịch vẫn chưa được duyệt khi giờ hẹn đã qua. Backend đã đóng lead thành Không mua với lý do EXPIRED và hủy lịch chờ xem. Quản lý kiểm tra nguyên nhân bỏ sót; đây không phải khách không đến.`,\n    emailTo: cfg.managerEmail,\n    logNote: 'Báo quản lý: lịch chưa duyệt đã quá hạn',\n  },\n  STAFF_NUDGE: {\n    title: `[QUÁ HẠN PHẢN HỒI] ${lead.name}`,\n    message: `Khách ${lead.name}, SĐT: ${lead.phone || 'Chưa có'}. Sale phụ trách: #${lead.assigned_user_id ?? 'chưa gán'}. Đã quá hạn 2 giờ làm việc mà chưa có thao tác đầu tiên. Quản lý kiểm tra và hỗ trợ hoặc chuyển sale.`,\n    emailTo: cfg.managerEmail,\n    logNote: 'Báo quản lý: quá hạn phản hồi đầu tiên (2 giờ làm việc)',\n  },\n  ATTENDANCE_CHECK: {\n    title: `[XÁC NHẬN] ${lead.name} có đến xem nhà không?`,\n    message: `${info}\\nĐã quá giờ hẹn hơn 2 tiếng nhưng chưa ai ghi nhận khách có đến hay không. Vào trang khách để bấm \"Khách có đến\" hoặc \"Khách không đến\".`,\n    logNote: 'Nhắc nhân viên xác nhận khách có đến xem nhà',\n  },\n  ATTENDANCE_ESCALATE: {\n    title: `[QUÁ HẠN] Buổi xem của ${lead.name} chưa được xác nhận`,\n    message: `${info}\\nĐã nhắc nhân viên hơn 24 giờ trước nhưng buổi xem vẫn chưa được ghi nhận khách có đến hay không.`,\n    emailTo: cfg.managerEmail,\n    logNote: 'Báo quản lý: buổi xem quá 24 giờ chưa được xác nhận',\n  },\n};\nconst t = byType[lead.type];\nif (['STAFF_NUDGE','EXPIRE_LEAD'].includes(lead.type) && !String(t.emailTo ?? '').trim()) throw new Error('Thiếu email quản lý để báo lịch quá hạn');\n\nreturn {\n  json: {\n    leadId: lead.lead_id,\n    level: lead.level || 'WARM',\n    title: t.title,\n    message: t.message,\n    ...(t.emailTo ? { emailTo: t.emailTo } : {}),\n    actions: [\n      { label: 'Xem chi tiết khách', url: `${cfg.publicWebUrl}/admin/leads/${lead.lead_id}` }\n    ],\n    logNote: t.logNote,\n  }\n};"
+        "jsCode": "// Các việc chỉ báo nhân viên/quản lý, không qua AI: quá hạn phản hồi, nhắc xác nhận buổi xem, báo quản lý quá hạn\n// Có dữ liệu khách nên luôn gửi riêng qua assigneeId: sale phụ trách, hoặc 0 = email quản lý. Không bao giờ vào nhóm Telegram chung.\nconst lead = $('Chuẩn bị ngữ cảnh').item.json;\nconst cfg = $('Cấu hình').first().json;\nconst info = `Khách hàng ${lead.name} (SĐT: ${lead.phone || 'Chưa có'}, Email: ${lead.email || 'Chưa có'}), mức ${lead.level || 'chưa chấm'}.\\n- Căn nhà: ${lead.propertyName}\\n- Giờ hẹn: ${lead.viewingTimeText}`;\nconst byType = {\n  EXPIRE_LEAD: {\n    title: `[QUÁ HẠN KHÔNG XỬ LÝ] ${lead.name}`,\n    message: `${info}\\nLịch vẫn chưa được duyệt khi giờ hẹn đã qua. Backend đã đóng lead thành Không mua với lý do EXPIRED và hủy lịch chờ xem. Quản lý kiểm tra nguyên nhân bỏ sót; đây không phải khách không đến.`,\n    assigneeId: 0,\n    logNote: 'Báo quản lý: lịch chưa duyệt đã quá hạn',\n  },\n  STAFF_NUDGE: {\n    title: `[QUÁ HẠN PHẢN HỒI] ${lead.name}`,\n    message: `Khách ${lead.name}, SĐT: ${lead.phone || 'Chưa có'}. Sale phụ trách: #${lead.assigned_user_id ?? 'chưa gán'}. Đã quá hạn 2 giờ làm việc mà chưa có thao tác đầu tiên. Quản lý kiểm tra và hỗ trợ hoặc chuyển sale.`,\n    assigneeId: 0,\n    logNote: 'Báo quản lý: quá hạn phản hồi đầu tiên (2 giờ làm việc)',\n  },\n  ATTENDANCE_CHECK: {\n    title: `[XÁC NHẬN] ${lead.name} có đến xem nhà không?`,\n    message: `${info}\\nĐã quá giờ hẹn hơn 2 tiếng nhưng chưa ai ghi nhận khách có đến hay không. Vào trang khách để bấm \"Khách có đến\" hoặc \"Khách không đến\".`,\n    assigneeId: Number(lead.assigned_user_id) || 0,\n    logNote: 'Nhắc nhân viên xác nhận khách có đến xem nhà',\n  },\n  ATTENDANCE_ESCALATE: {\n    title: `[QUÁ HẠN] Buổi xem của ${lead.name} chưa được xác nhận`,\n    message: `${info}\\nĐã nhắc nhân viên hơn 24 giờ trước nhưng buổi xem vẫn chưa được ghi nhận khách có đến hay không.`,\n    assigneeId: 0,\n    logNote: 'Báo quản lý: buổi xem quá 24 giờ chưa được xác nhận',\n  },\n};\nconst t = byType[lead.type];\nif (!t) throw new Error('Loại thông báo không hợp lệ: ' + lead.type);\nif (t.assigneeId === 0 && !String(cfg.managerEmail ?? '').trim()) throw new Error('Thiếu email quản lý để báo lịch quá hạn');\n\nreturn {\n  json: {\n    leadId: lead.lead_id,\n    level: lead.level || 'WARM',\n    title: t.title,\n    message: t.message,\n    assigneeId: t.assigneeId,\n    actions: [\n      { label: 'Xem chi tiết khách', url: `${cfg.publicWebUrl}/admin/leads/${lead.lead_id}` }\n    ],\n    logNote: t.logNote,\n  }\n};"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -507,7 +436,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const c=$('Loop Over Items').item.json;\nlet usedFallback=false;\ntry{usedFallback=!!$('Kiểm tra nội dung AI').item.json.usedFallback}catch{}\nreturn {json:{...c,usedFallback}};",
+        "jsCode": "const c=$('Loop Over Items').item.json;\nlet usedFallback=false;\nif (['REMINDER','FEEDBACK'].includes(c.type)) try{usedFallback=!!$('Kiểm tra nội dung AI').item.json.usedFallback}catch{}\nreturn {json:{...c,usedFallback}};",
         "mode": "runOnceForEachItem"
       },
       "type": "n8n-nodes-base.code",
@@ -572,7 +501,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const rows = $input.all().map(i => i.json);\nconst failed = rows.filter(r => r.type === 'ERROR').length;\nconst skipped=rows.filter(r=>r.type==='SKIPPED').length;\nconst ok = rows.filter(r => !['ERROR','SKIPPED'].includes(r.type));\nconst count = t => ok.filter(r => r.type === t).length;\nreturn [{\n  json: {\n    total: ok.length,\n    skipped,\n    failed,\n    review: rows.filter(r=>r.needsReview).length,\n    reminder: count('REMINDER'),\n    feedback: count('FEEDBACK'),\n    warmNudge: count('WARM_NUDGE'),\n    staffNudge: count('STAFF_NUDGE'),\n    hotNudge: count('HOT_NUDGE'),\n    coldNurture: count('COLD_NURTURE'),\n    expired: count('EXPIRE_LEAD'),\n    attendanceCheck: count('ATTENDANCE_CHECK'),\n    attendanceEscalate: count('ATTENDANCE_ESCALATE'),\n    fallback: ok.filter(r => r.usedFallback).length,\n  },\n}];"
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst failed = rows.filter(r => r.type === 'ERROR').length;\nconst skipped=rows.filter(r=>r.type==='SKIPPED').length;\nconst ok = rows.filter(r => !['ERROR','SKIPPED'].includes(r.type));\nconst count = t => ok.filter(r => r.type === t).length;\nreturn [{\n  json: {\n    total: ok.length,\n    skipped,\n    failed,\n    review: rows.filter(r=>r.needsReview).length,\n    rebook: count('REBOOK_INVITE'),\n    reminder: count('REMINDER'),\n    feedback: count('FEEDBACK'),\n    staffNudge: count('STAFF_NUDGE'),\n    expired: count('EXPIRE_LEAD'),\n    attendanceCheck: count('ATTENDANCE_CHECK'),\n    attendanceEscalate: count('ATTENDANCE_ESCALATE'),\n    fallback: ok.filter(r => r.usedFallback).length,\n  },\n}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -621,7 +550,7 @@
         "fromEmail": "nhadn2457@gmail.com",
         "toEmail": "={{ $('Cấu hình').first().json.managerEmail }}",
         "subject": "=[BÁO CÁO] Follow-up tự động: {{ $json.total }} việc xong, {{ $json.failed }} lỗi",
-        "html": "=<p>Báo cáo tự động từ hệ thống RealEstate AI:</p><ul><li>Tổng số việc follow-up đã xử lý: <b>{{ $json.total }}</b></li><li>Nhắc lịch xem nhà (REMINDER): <b>{{ $json.reminder }}</b></li><li>Hỏi cảm nhận (FEEDBACK): <b>{{ $json.feedback }}</b></li><li>Chuyển nuôi dưỡng WARM qua Mautic (WARM_NUDGE): <b>{{ $json.warmNudge }}</b></li><li>Nhắc nhân viên qua Sub-workflow (STAFF_NUDGE): <b>{{ $json.staffNudge }}</b></li><li>Số lần dùng mẫu dự phòng: <b>{{ $json.fallback }}</b></li><li>Tác vụ lỗi (kiểm tra FAILED / ACTION_DONE / REVIEW trong backend): <b>{{ $json.failed }}</b></li><li>Nhắc xác nhận buổi xem: <b>{{ $json.attendanceCheck }}</b></li><li>Báo quản lý buổi xem chưa xác nhận: <b>{{ $json.attendanceEscalate }}</b></li></ul><p>Cần kiểm tra kết quả gửi thủ công (REVIEW): <b>{{ $json.review }}</b>. Không tự gửi lại khi chưa xác nhận.</p><ul><li>Nhắc gọi HOT qua Telegram: <b>{{ $json.hotNudge }}</b></li><li>Đưa COLD vào bản tin: <b>{{ $json.coldNurture }}</b></li><li>Thông báo lịch đã đóng EXPIRED: <b>{{ $json.expired }}</b></li></ul><p>Lead quá hạn được đóng tại bước nhận việc; số trên đếm thông báo quản lý hoàn tất, không phải tổng số lead đóng.</p>",
+        "html": "=<ul><li>Nhắc lịch: {{ $json.reminder }}</li><li>Hỏi cảm nhận: {{ $json.feedback }}</li><li>Mời hẹn lại: {{ $json.rebook }}</li><li>Quá hạn phản hồi: {{ $json.staffNudge }}</li><li>Nhắc điểm danh: {{ $json.attendanceCheck }}</li><li>Báo quản lý về điểm danh: {{ $json.attendanceEscalate }}</li><li>Thông báo lịch đã đóng EXPIRED: {{ $json.expired }}</li><li>Bỏ qua: {{ $json.skipped }}. Cần đối soát: {{ $json.review }}.</li></ul><p>Số liệu tính theo tác vụ đã hoàn tất trong lượt quét, gồm cả các lần hoàn tất lại dữ liệu.</p>",
         "options": {
           "appendAttribution": false
         }
@@ -780,7 +709,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {token: $('Giữ tác vụ').item.json.token} }}",
+        "jsonBody": "={{ { token: $('Giữ tác vụ').item.json.token, executionId: String($execution.id) } }}",
         "options": {
           "timeout": 15000
         }
@@ -843,7 +772,7 @@
       "onError": "continueErrorOutput",
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const ctx=$('Chuẩn bị ngữ cảnh').item.json;\nif(['STAFF_NUDGE','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','HOT_NUDGE','EXPIRE_LEAD'].includes(ctx.type)) return {json:$('Chuẩn bị thông báo NV').item.json};\nif(ctx.type==='COLD_NURTURE') return {json:$('Chuẩn bị bản tin COLD').item.json};\nreturn {json:$('Kiểm tra nội dung AI').item.json};"
+        "jsCode": "const ctx=$('Chuẩn bị ngữ cảnh').item.json;\nif (ctx.type === 'REBOOK_INVITE') {\n  if (!$json.email) throw new Error('Chưa xác nhận địa chỉ nhận thư mời hẹn lại');\n  return { json: { ...$('Thư mời hẹn lại').item.json, email: $json.email } };\n}\nif(['STAFF_NUDGE','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD'].includes(ctx.type)) return {json:$('Chuẩn bị thông báo NV').item.json};\nreturn {json:$('Kiểm tra nội dung AI').item.json};"
       }
     },
     {
@@ -866,7 +795,7 @@
           "conditions": [
             {
               "id": "Là thông báo sale?",
-              "leftValue": "={{ ['STAFF_NUDGE','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','HOT_NUDGE','EXPIRE_LEAD'].includes($('Loop Over Items').item.json.type) }}",
+              "leftValue": "={{ ['STAFF_NUDGE','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE','EXPIRE_LEAD'].includes($('Loop Over Items').item.json.type) }}",
               "operator": {
                 "type": "boolean",
                 "operation": "true",
@@ -877,69 +806,6 @@
           "combinator": "and"
         },
         "options": {}
-      }
-    },
-    {
-      "name": "Cần tìm contact?",
-      "id": "l2-Cần tìm contact?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        2440,
-        0
-      ],
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "Cần tìm contact?",
-              "leftValue": "={{ ['WARM_NUDGE','COLD_NURTURE'].includes($('Loop Over Items').item.json.type) }}",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      }
-    },
-    {
-      "name": "Chọn contact nuôi dưỡng",
-      "id": "l2-Chọn contact nuôi dưỡng",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        2920,
-        -180
-      ],
-      "onError": "continueErrorOutput",
-      "parameters": {
-        "mode": "runOnceForEachItem",
-        "jsCode": "const email=$('Chuẩn bị ngữ cảnh').item.json.email.trim().toLowerCase();\nif(!$json.contacts || typeof $json.contacts!=='object') throw new Error('Mautic không trả danh sách contact');\nconst matches=Object.values($json.contacts).filter(c=>String(c.fields?.all?.email??c.fields?.core?.email?.value??c.email??'').trim().toLowerCase()===email);\nif(matches.length>1) throw new Error('Nhiều contact trùng email');\nconst id=matches.length?Number(matches[0].id):null;\nif(matches.length&&(!Number.isSafeInteger(id)||id<=0))throw new Error('Contact ID không hợp lệ');\nreturn {json:{contactId:id}};"
-      }
-    },
-    {
-      "name": "Kiểm tra contact đã lưu",
-      "id": "l2-Kiểm tra contact đã lưu",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        4540,
-        -140
-      ],
-      "onError": "continueErrorOutput",
-      "parameters": {
-        "mode": "runOnceForEachItem",
-        "jsCode": "const id=Number($json.contact?.id??$json.id);\nif(!Number.isSafeInteger(id)||id<=0)throw new Error('Mautic không trả contact ID hợp lệ');\nreturn {json:{contactId:id}};"
       }
     },
     {
@@ -954,7 +820,7 @@
       "onError": "continueErrorOutput",
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const type=$('Loop Over Items').item.json.type;\nif(type==='HOT_NUDGE' && $json.telegramSent!==true) throw new Error('Nhắc gọi HOT cần xác nhận Telegram thành công; kiểm tra cấu hình bot sale');\nif(['STAFF_NUDGE','EXPIRE_LEAD'].includes(type) && $json.emailSent!==true) throw new Error('Chưa xác nhận gửi email quản lý cho lịch quá hạn');\nif($json.emailSent!==true && $json.telegramSent!==true)throw new Error('Không kênh thông báo nào xác nhận thành công');\nreturn {json:$json};"
+        "jsCode": "const type=$('Loop Over Items').item.json.type;\nif(['STAFF_NUDGE','EXPIRE_LEAD'].includes(type) && $json.emailSent!==true) throw new Error('Chưa xác nhận gửi email quản lý cho lịch quá hạn');\nif($json.emailSent!==true && $json.telegramSent!==true)throw new Error('Không kênh thông báo nào xác nhận thành công');\nreturn {json:$json};"
       }
     },
     {
@@ -976,7 +842,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {token: $('Giữ tác vụ').item.json.token} }}",
+        "jsonBody": "={{ { token: $('Giữ tác vụ').item.json.token, executionId: String($execution.id), channel: 'EMAIL', receipt: String($json.messageId || $json.response || '').slice(0, 255) || undefined } }}",
         "options": {
           "timeout": 15000
         }
@@ -1026,43 +892,6 @@
       ],
       "id": "l2-Đã gửi sale",
       "name": "Đã gửi sale",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000,
-      "onError": "continueErrorOutput"
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "={{ $('Cấu hình').first().json.backendUrl }}/api/followups/{{ $('Giữ tác vụ').item.json.taskId }}/action-done",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "X-Webhook-Secret",
-              "value": "={{ $('Cấu hình').first().json.webhookSecret }}"
-            },
-            {
-              "name": "Content-Type",
-              "value": "application/json"
-            }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ {token: $('Giữ tác vụ').item.json.token,mauticContactId:$json.contactId} }}",
-        "options": {
-          "timeout": 15000
-        }
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        4780,
-        -140
-      ],
-      "id": "l2-Đã chuyển Mautic",
-      "name": "Đã chuyển Mautic",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000,
@@ -1201,94 +1030,8 @@
       "onError": "continueErrorOutput",
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "throw new Error('Không được phép gửi; giữ lại tác vụ để kiểm tra, không tự gửi lại');"
+        "jsCode": "if ($json.skipped === true) return { json: $json };\nthrow new Error('Không được phép gửi; giữ lại tác vụ để kiểm tra, không tự gửi lại');"
       }
-    },
-    {
-      "parameters": {
-        "method": "GET",
-        "url": "={{ $('Cấu hình').first().json.mauticUrl }}/contacts",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpBasicAuth",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "search",
-              "value": "=email:{{ $('Chuẩn bị ngữ cảnh').item.json.email }}"
-            }
-          ]
-        },
-        "options": {
-          "timeout": 15000
-        }
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        2680,
-        -180
-      ],
-      "id": "l2-find-mautic-contact",
-      "name": "Tìm contact nuôi dưỡng",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000,
-      "onError": "continueErrorOutput",
-      "credentials": {
-        "httpBasicAuth": {
-          "id": "mautic_api_credential",
-          "name": "Mautic API - chọn Local hoặc Server"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 3
-          },
-          "conditions": [
-            {
-              "id": "fe30-cold-condition",
-              "leftValue": "={{ $json.type === 'COLD_NURTURE' }}",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.3,
-      "position": [
-        960,
-        100
-      ],
-      "id": "fe30-cold-branch",
-      "name": "Là COLD bản tin?"
-    },
-    {
-      "id": "fe30-cold-content",
-      "name": "Chuẩn bị bản tin COLD",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        1180,
-        340
-      ],
-      "parameters": {
-        "mode": "runOnceForEachItem",
-        "jsCode": "const ctx=$('Chuẩn bị ngữ cảnh').item.json;\nreturn {json:{...ctx,usedFallback:false}};"
-      },
-      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -1340,7 +1083,7 @@
     },
     {
       "parameters": {
-        "content": "## 4. AI soạn nội dung",
+        "content": "## 4. AI soạn nhắc lịch và hỏi cảm nhận\nThư mời hẹn lại dùng mẫu cố định bên dưới.",
         "height": 1040,
         "width": 520,
         "color": 4
@@ -1353,22 +1096,6 @@
       ],
       "name": "Nhóm 4. AI soạn nội dung",
       "id": "7f6c0625-4d98-5ee3-96e6-e7024f486575"
-    },
-    {
-      "parameters": {
-        "content": "## 5. Tìm contact Mautic",
-        "height": 1040,
-        "width": 660,
-        "color": 6
-      },
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        2400,
-        -310
-      ],
-      "name": "Nhóm 5. Tìm contact Mautic",
-      "id": "17e0cd4c-0236-5f3b-adcb-6bf0f7c67616"
     },
     {
       "parameters": {
@@ -1388,7 +1115,7 @@
     },
     {
       "parameters": {
-        "content": "## 7. Gửi email khách, chuyển Mautic",
+        "content": "## 7. Gửi email khách và thông báo nhân viên",
         "height": 1040,
         "width": 660,
         "color": 1
@@ -1399,7 +1126,7 @@
         4260,
         -310
       ],
-      "name": "Nhóm 7. Gửi email khách, chuyển Mautic",
+      "name": "Nhóm 7. Gửi email khách và thông báo nhân viên",
       "id": "ad8e718c-74b9-544e-b808-8f7c76c2736c"
     },
     {
@@ -1558,6 +1285,54 @@
       },
       "retryOnFail": false,
       "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Mời hẹn lại?",
+      "id": "l2-rebook-route",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "l2-is-rebook",
+              "leftValue": "={{ $json.type === 'REBOOK_INVITE' }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $json;\nconst base = String($('Cấu hình').first().json.publicWebUrl ?? '').trim().replace(/\\/+$/, '');\nconst propertyId = Number(ctx.property_id);\nif (!/^https?:\\/\\/[^\\s\"<>?#]+$/i.test(base) || !Number.isSafeInteger(propertyId) || propertyId < 1 || !ctx.propertyName)\n  throw new Error('Thiếu đường dẫn web hoặc thông tin căn nhà để mời hẹn lại');\nconst esc = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst url = base + '/nha/' + propertyId;\nconst body = 'Chào anh/chị ' + ctx.name + ', mình chưa gặp được anh/chị trong buổi xem ' + ctx.propertyName + '. Nếu vẫn quan tâm, anh/chị có thể chọn giờ khác ở đường dẫn bên dưới.';\nconst bodyHtml = '<p>' + esc(body) + '</p><p><a href=\"' + esc(url) + '\">Chọn lại giờ xem nhà</a></p>';\nreturn { json: { ...ctx, subject: 'Mời anh/chị chọn lại giờ xem nhà', body, bodyHtml } };",
+        "mode": "runOnceForEachItem"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2130,
+        480
+      ],
+      "id": "l2-rebook-letter",
+      "onError": "continueErrorOutput",
+      "name": "Thư mời hẹn lại"
     }
   ],
   "pinData": {},
@@ -1669,7 +1444,7 @@
       "main": [
         [
           {
-            "node": "Là COLD bản tin?",
+            "node": "Mời hẹn lại?",
             "type": "main",
             "index": 0
           }
@@ -1810,43 +1585,7 @@
       "main": [
         [
           {
-            "node": "Cần tìm contact?",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Có mã tác vụ?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Là chuyển Mautic?": {
-      "main": [
-        [
-          {
-            "node": "Gửi Mautic nuôi dưỡng",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Email khách",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Gửi Mautic nuôi dưỡng": {
-      "main": [
-        [
-          {
-            "node": "Kiểm tra contact đã lưu",
+            "node": "Bắt đầu gửi",
             "type": "main",
             "index": 0
           }
@@ -1987,60 +1726,6 @@
         ]
       ]
     },
-    "Cần tìm contact?": {
-      "main": [
-        [
-          {
-            "node": "Tìm contact nuôi dưỡng",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Bắt đầu gửi",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Tìm contact nuôi dưỡng": {
-      "main": [
-        [
-          {
-            "node": "Chọn contact nuôi dưỡng",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Có mã tác vụ?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Chọn contact nuôi dưỡng": {
-      "main": [
-        [
-          {
-            "node": "Bắt đầu gửi",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Có mã tác vụ?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Bắt đầu gửi": {
       "main": [
         [
@@ -2079,7 +1764,13 @@
     },
     "Không xác nhận bắt đầu": {
       "main": [
-        [],
+        [
+          {
+            "node": "Gom bỏ qua",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Có mã tác vụ?",
@@ -2118,25 +1809,7 @@
         ],
         [
           {
-            "node": "Là chuyển Mautic?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Kiểm tra contact đã lưu": {
-      "main": [
-        [
-          {
-            "node": "Đã chuyển Mautic",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Có mã tác vụ?",
+            "node": "Email khách",
             "type": "main",
             "index": 0
           }
@@ -2180,24 +1853,6 @@
       ]
     },
     "Đã gửi sale": {
-      "main": [
-        [
-          {
-            "node": "Hoàn tất tác vụ",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Có mã tác vụ?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Đã chuyển Mautic": {
       "main": [
         [
           {
@@ -2280,42 +1935,6 @@
         ]
       ]
     },
-    "Là COLD bản tin?": {
-      "main": [
-        [
-          {
-            "node": "Chuẩn bị bản tin COLD",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Cần qua AI?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Chuẩn bị bản tin COLD": {
-      "main": [
-        [
-          {
-            "node": "Cần tìm contact?",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Có mã tác vụ?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Có căn nhà?": {
       "main": [
         [
@@ -2339,6 +1958,42 @@
         [
           {
             "node": "Chuẩn bị ngữ cảnh",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mời hẹn lại?": {
+      "main": [
+        [
+          {
+            "node": "Thư mời hẹn lại",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cần qua AI?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Thư mời hẹn lại": {
+      "main": [
+        [
+          {
+            "node": "Bắt đầu gửi",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Có mã tác vụ?",
             "type": "main",
             "index": 0
           }

@@ -22,13 +22,12 @@ export default function PropertyMedia({ property }: { property: Property }) {
 
   return (
     <div>
-      <div role="tablist" aria-label="Kiểu xem" className="mb-3 inline-flex rounded-lg bg-slate-100 p-1 text-sm">
+      <div role="group" aria-label="Kiểu xem" className="mb-3 inline-flex rounded-lg bg-slate-100 p-1 text-sm">
         {tabs.map(([value, label]) => (
           <button
             key={value}
-            role="tab"
             type="button"
-            aria-selected={tab === value}
+            aria-pressed={tab === value}
             onClick={() => setTab(value)}
             className={`min-h-11 rounded-md px-4 py-1.5 font-medium transition sm:min-h-0 ${
               tab === value ? "bg-white text-slate-900 shadow-card" : "text-slate-600 hover:text-slate-900"

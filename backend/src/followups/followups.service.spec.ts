@@ -17,6 +17,28 @@ const snapshot = (overrides = {}): FollowupSnapshot => ({
 });
 
 describe('Follow-up eligibility', () => {
+  const absent = snapshot({
+    status: 'CONSULTING', viewing_status: 'NO_SHOW', property_status: 'AVAILABLE',
+    viewing_time: new Date(now.getTime() - 5 * 3600000), no_show_at: now,
+    consent_marketing: false, has_open_viewing: false, rebook_sent: false,
+  });
+
+  it('FE-46 uses the time of attendance, not the scheduled start or marketing consent', () => {
+    expect(isFollowupDue(absent, 'REBOOK_INVITE', now)).toBe(true);
+    expect(isFollowupDue({ ...absent, status: 'VIEWED' }, 'REBOOK_INVITE', new Date(+now + 7200000))).toBe(true);
+    expect(isFollowupDue(absent, 'REBOOK_INVITE', new Date(+now + 7200001))).toBe(false);
+  });
+
+  it.each([
+    { no_show_at: null }, { no_show_at: 'invalid' }, { no_show_at: new Date(+now + 1) },
+    { viewing_status: 'ATTENDED' }, { viewing_status: 'NEW' }, { viewing_status: 'CANCELLED' },
+    { status: 'LOST' }, { status: 'SIGNED' }, { status: 'DEPOSIT' }, { has_open_viewing: true },
+    { property_status: 'SOLD' }, { property_status: 'RESERVED' }, { property_status: null },
+    { email: null }, { email: '  ' }, { rebook_sent: true }, { cooling_down: true },
+  ])('FE-46 blocks invalid invitations %j', change => {
+    expect(isFollowupDue({ ...absent, ...change }, 'REBOOK_INVITE', now)).toBe(false);
+  });
+
   it.each(['HOT', 'WARM', 'COLD'])('reminds a confirmed %s lead', level => {
     expect(isFollowupDue(snapshot({ level }), 'REMINDER', now)).toBe(true);
   });
@@ -24,16 +46,22 @@ describe('Follow-up eligibility', () => {
     expect(isFollowupDue(snapshot({ reminder_sent: true }), 'REMINDER', now)).toBe(false);
     expect(isFollowupDue(snapshot({ viewing_time: new Date(now.getTime() - 1) }), 'REMINDER', now)).toBe(false);
   });
+  it('FE-54 & harden L2: suppresses reminder on confirmation evidence, SOLD property, or open reschedule task', () => {
+    expect(isFollowupDue(snapshot({ confirmation_covers_reminder: true }), 'REMINDER', now)).toBe(false);
+    expect(isFollowupDue(snapshot({ confirmation_covers_reminder: false }), 'REMINDER', now)).toBe(true);
+    expect(isFollowupDue(snapshot({ property_status: 'SOLD' }), 'REMINDER', now)).toBe(false);
+    expect(isFollowupDue(snapshot({ property_status: 'AVAILABLE' }), 'REMINDER', now)).toBe(true);
+    expect(isFollowupDue(snapshot({ has_open_reschedule_request: true }), 'REMINDER', now)).toBe(false);
+    expect(isFollowupDue(snapshot({ has_open_reschedule_request: false }), 'REMINDER', now)).toBe(true);
+  });
   it('asks feedback and excludes an already submitted response', () => {
     const s = snapshot({ status: 'VIEWED', viewing_status: 'ATTENDED', viewing_time: new Date(now.getTime() - 3 * 3600000) });
     expect(isFollowupDue(s, 'FEEDBACK', now)).toBe(true);
     expect(isFollowupDue({ ...s, has_feedback: true }, 'FEEDBACK', now)).toBe(false);
   });
-  it('requires all WARM nurture conditions', () => {
-    const s = snapshot({ status: 'VIEWED', viewing_status: 'ATTENDED', feedback_asked: true, feedback_asked_at: new Date(now.getTime() - 4 * 86400000) });
-    expect(isFollowupDue(s, 'WARM_NUDGE', now)).toBe(true);
-    for (const change of [{ viewing_status: 'NEW' }, { consent_marketing: false }, { has_feedback: true }, { nurture_started: true }, { level: 'HOT' }, { status: 'SIGNED' }, { cooling_down: true }, { feedback_asked_at: now }])
-      expect(isFollowupDue({ ...s, ...change }, 'WARM_NUDGE', now)).toBe(false);
+  it.each(['WARM_NUDGE', 'HOT_NUDGE', 'COLD_NURTURE'] as const)('stops legacy marketing type %s completely', type => {
+    const s = snapshot({ status: 'VIEWED', viewing_status: 'ATTENDED', level: type === 'HOT_NUDGE' ? 'HOT' : type === 'COLD_NURTURE' ? 'COLD' : 'WARM', feedback_asked: true, feedback_asked_at: new Date(now.getTime() - 4 * 86400000) });
+    expect(isFollowupDue(s, type, now)).toBe(false);
   });
   it.each(['HOT', 'WARM', 'COLD', null])('escalates overdue %s leads by assignment even without an appointment', level => {
     const s = snapshot({ status: 'CONSULTING', level, viewing_time: null, assigned_at: new Date(now.getTime()-3*3600000), response_due_at: new Date(now.getTime()-1), first_response_at: null });
@@ -43,12 +71,11 @@ describe('Follow-up eligibility', () => {
     expect(isFollowupDue({ ...s, status: 'SIGNED' }, 'STAFF_NUDGE', now)).toBe(false);
     expect(isFollowupDue({ ...s, staff_nudged: true }, 'STAFF_NUDGE', now)).toBe(false);
   });
-  it.each([['HOT_NUDGE', 'HOT'], ['COLD_NURTURE', 'COLD']] as const)('routes silent %s with consent and no feedback', (type, level) => {
-    const s = snapshot({ status: 'VIEWED', viewing_status: 'ATTENDED', level, feedback_asked_at: new Date(now.getTime() - 73 * 3600000) });
-    expect(isFollowupDue(s, type, now)).toBe(true);
-    for (const change of [{ consent_marketing: false }, { has_feedback: true }, { status: 'DEPOSIT' }, { viewing_status: 'NEW' }, { feedback_asked_at: new Date(now.getTime() - 72 * 3600000) }, { hot_nudged: true, cold_nurture_started: true }])
-      expect(isFollowupDue({ ...s, ...change }, type, now)).toBe(false);
-    expect(isFollowupDue({ ...s, level: 'WARM' }, type, now)).toBe(false);
+  it('never routes legacy HOT_NUDGE or COLD_NURTURE', () => {
+    for (const [type, level] of [['HOT_NUDGE', 'HOT'], ['COLD_NURTURE', 'COLD']] as const) {
+      const s = snapshot({ status: 'VIEWED', viewing_status: 'ATTENDED', level, feedback_asked_at: new Date(now.getTime() - 73 * 3600000) });
+      expect(isFollowupDue(s, type, now)).toBe(false);
+    }
   });
   it('expires only NEW appointments in the past, or resumes its own expiry notice', () => {
     const s = snapshot({ status: 'NEW', viewing_time: new Date(now.getTime() - 1) });
@@ -82,12 +109,11 @@ describe('Follow-up task lifecycle', () => {
   let current: FollowupSnapshot & { viewing_id: number };
   let notify: jest.Mock;
   let leadStatus: string;
-  let contactId: number | undefined;
   const dto = { leadId: 22, viewingId: 6, viewingTime: '2026-11-03T13:00:00.000Z', type: 'REMINDER' as const, owner: 'execution-1' };
 
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(now);
-    tasks = []; events = []; current = { ...snapshot(), viewing_id: 6 }; leadStatus = 'CONFIRMED'; contactId = undefined;
+    tasks = []; events = []; current = { ...snapshot(), viewing_id: 6 }; leadStatus = 'CONFIRMED';
     const repo = {
       create: (value: Partial<FollowupTask>) => ({ ...value }),
       findOne: async ({ where }: any) => tasks.find(t => where.id ? t.id === where.id : t.taskKey === where.taskKey) ?? null,
@@ -107,7 +133,6 @@ describe('Follow-up task lifecycle', () => {
           if (typeof where === 'object' && where.status !== leadStatus) return { affected: 0 };
           if (values.status) { leadStatus = values.status; current.status = values.status; }
           if (values.lostReason) current.lost_reason = values.lostReason;
-          if (values.mauticContactId) contactId = values.mauticContactId;
           return { affected: 1 };
         },
       } : entity === Viewing ? {
@@ -118,6 +143,66 @@ describe('Follow-up task lifecycle', () => {
     service = new FollowupsService({ transaction: async (fn: any) => fn(manager) } as any, { notifyFollowupStatusChanged: notify } as any);
   });
   afterEach(() => jest.useRealTimers());
+
+  const invite = { ...dto, type: 'REBOOK_INVITE' as const, viewingTime: new Date(+now - 5 * 3600000).toISOString() };
+  function prepareAbsent() {
+    current = { ...snapshot(), viewing_id: 6, viewing_time: invite.viewingTime, viewing_status: 'NO_SHOW',
+      status: 'VIEWED', no_show_at: now, property_status: 'AVAILABLE', has_open_viewing: false };
+  }
+
+  it('FE-46 sends once per visit and resumes metadata after expiry without sending twice', async () => {
+    prepareAbsent();
+    const a = await service.claim(invite);
+    expect(a.claimed).toBe(true);
+    expect((await service.claim({ ...invite, owner: 'another' })).claimed).toBe(false);
+    current.email = 'updated@example.invalid';
+    const start = await service.start(a.taskId!, a.token!);
+    expect(start).toMatchObject({ allowed: true, email: current.email });
+    expect(tasks[0].result.delivery).toMatchObject({ channel: 'EMAIL', recipientMasked: 'up***@example.invalid' });
+    await service.actionDone(a.taskId!, { token: a.token!, receipt: 'receipt-1' });
+    jest.setSystemTime(+now + 3 * 3600000);
+    const recovery = await service.claim({ ...invite, owner: 'recovery' });
+    expect(recovery.resume).toBe(true);
+    await service.complete(recovery.taskId!, recovery.token!);
+    await service.complete(recovery.taskId!, recovery.token!);
+    expect((await service.claim(invite)).claimed).toBe(false);
+    expect(events.map(e => e.type)).toEqual(['REBOOK_INVITE_SENT']);
+    current.viewing_id = 7;
+    current.no_show_at = new Date();
+    expect((await service.claim({ ...invite, viewingId: 7 })).claimed).toBe(true);
+    expect(tasks).toHaveLength(2);
+  });
+
+  it.each([{ email: null }, { status: 'LOST' }, { property_status: 'SOLD' }, { has_open_viewing: true }])(
+    'FE-46 records a single skip before claim %j', async change => {
+      prepareAbsent();
+      Object.assign(current, change);
+      expect((await service.claim(invite)).claimed).toBe(false);
+      expect((await service.claim(invite)).claimed).toBe(false);
+      expect(tasks[0].state).toBe('CANCELLED');
+      expect(events.map(e => e.type)).toEqual(['REBOOK_INVITE_SKIPPED']);
+    });
+
+  it.each([{ status: 'DEPOSIT' }, { status: 'SIGNED' }, { has_open_viewing: true },
+    { email: '' }, { property_status: 'RESERVED' }, { no_show_at: new Date(+now - 7200001) }])(
+    'FE-46 rechecks before SMTP and never reopens a skip %j', async change => {
+      prepareAbsent();
+      const a = await service.claim(invite);
+      Object.assign(current, change);
+      expect(await service.start(a.taskId!, a.token!)).toMatchObject({ allowed: false, skipped: true });
+      await service.fail(a.taskId!, { token: a.token!, error: 'late error' });
+      expect((await service.claim(invite)).claimed).toBe(false);
+      expect(events.map(e => e.type)).toEqual(['REBOOK_INVITE_SKIPPED']);
+    });
+
+  it('FE-46 requires review after uncertain delivery', async () => {
+    prepareAbsent();
+    const a = await service.claim(invite);
+    await service.start(a.taskId!, a.token!);
+    expect(await service.fail(a.taskId!, { token: a.token!, error: 'SMTP timeout' })).toEqual({ state: 'REVIEW' });
+    expect((await service.claim(invite)).claimed).toBe(false);
+    expect(events.some(e => e.type === 'REBOOK_INVITE_SENT')).toBe(false);
+  });
 
   it('allows one owner, reuses claim retries and rejects a second execution', async () => {
     const a = await service.claim(dto);
@@ -156,23 +241,24 @@ describe('Follow-up task lifecycle', () => {
     expect((await service.claim({ ...dto, type: 'EXPIRE_LEAD' })).claimed).toBe(false);
     expect(events).toHaveLength(0);
   });
-  it.each(['HOT_NUDGE', 'COLD_NURTURE'] as const)('rechecks consent before %s and requires a Mautic ID for COLD', async type => {
-    current = { ...current, status: 'VIEWED', viewing_status: 'ATTENDED', level: type === 'HOT_NUDGE' ? 'HOT' : 'COLD', feedback_asked_at: new Date(now.getTime() - 4 * 86400000) };
-    const a = await service.claim({ ...dto, type });
-    current.consent_marketing = false;
-    expect((await service.start(a.taskId!, a.token!)).allowed).toBe(false);
-    current.consent_marketing = true;
-    await service.start(a.taskId!, a.token!);
-    if (type === 'COLD_NURTURE') await expect(service.actionDone(a.taskId!, { token: a.token! })).rejects.toThrow('contactId');
-    await service.actionDone(a.taskId!, { token: a.token!, ...(type === 'COLD_NURTURE' ? { mauticContactId: 8 } : {}) });
-    await service.complete(a.taskId!, a.token!);
-    expect(events[0].type).toBe(type === 'HOT_NUDGE' ? 'HOT_NUDGE_SENT' : 'COLD_NURTURE_STARTED');
+  it.each(['WARM_NUDGE', 'HOT_NUDGE', 'COLD_NURTURE'] as const)('refuses to claim retired marketing task %s', async type => {
+    current = { ...current, status: 'VIEWED', viewing_status: 'ATTENDED', level: 'WARM', feedback_asked_at: new Date(now.getTime() - 4 * 86400000) };
+    expect((await service.claim({ ...dto, type })).claimed).toBe(false);
+    expect(tasks).toHaveLength(0);
   });
-  it('rechecks consent immediately before a nurture action', async () => {
-    current = { ...current, status: 'VIEWED', viewing_status: 'ATTENDED', feedback_asked_at: new Date(now.getTime() - 4 * 86400000) };
-    const a = await service.claim({ ...dto, type: 'WARM_NUDGE' });
-    current.consent_marketing = false;
+  it('rechecks SOLD, confirmation evidence, and open reschedule request before starting REMINDER', async () => {
+    const a = await service.claim(dto);
+    expect(a.claimed).toBe(true);
+    current.property_status = 'SOLD';
     expect((await service.start(a.taskId!, a.token!)).allowed).toBe(false);
+    current.property_status = 'AVAILABLE';
+    current.confirmation_covers_reminder = true;
+    expect((await service.start(a.taskId!, a.token!)).allowed).toBe(false);
+    current.confirmation_covers_reminder = false;
+    current.has_open_reschedule_request = true;
+    expect((await service.start(a.taskId!, a.token!)).allowed).toBe(false);
+    current.has_open_reschedule_request = false;
+    expect((await service.start(a.taskId!, a.token!)).allowed).toBe(true);
   });
   it('requires an action checkpoint and completes exactly once', async () => {
     const a = await service.claim(dto);
@@ -232,15 +318,16 @@ describe('Follow-up task lifecycle', () => {
     expect(events.map(e => e.type)).toEqual(['FEEDBACK_ASKED']);
     expect(notify).not.toHaveBeenCalled();
   });
-  it('persists the Mautic ID and requires confirmation for manual resolution', async () => {
-    current = { ...current, status: 'VIEWED', viewing_status: 'ATTENDED', feedback_asked_at: new Date(now.getTime() - 4 * 86400000) };
-    const a = await service.claim({ ...dto, type: 'WARM_NUDGE' });
-    await service.start(a.taskId!, a.token!);
-    await expect(service.actionDone(a.taskId!, { token: a.token! })).rejects.toThrow();
-    await service.fail(a.taskId!, { token: a.token!, error: 'Lost response' });
-    await service.resolve(a.taskId!, { token: a.token!, resolution: 'delivered', mauticContactId: 42 });
-    expect(contactId).toBe(42);
+  it('stores delivery receipt and requires reconciliation before completing a REVIEW task', async () => {
+    const a = await service.claim(dto);
+    await service.start(a.taskId!, a.token!, 'exec-101');
+    await service.fail(a.taskId!, { token: a.token!, error: 'Lost response', phase: 'AFTER_SEND' });
+    expect(tasks[0].state).toBe('REVIEW');
+    await service.resolve(a.taskId!, { token: a.token!, resolution: 'delivered', receipt: '<msg-42@smtp.test>', note: 'Verified in mailpit', resolvedBy: 'Manager' });
     expect(tasks[0].state).toBe('COMPLETED');
+    expect(tasks[0].result.delivery?.receipt).toBe('<msg-42@smtp.test>');
+    expect(tasks[0].result.delivery?.resolutionNote).toBe('Verified in mailpit');
+    expect(events.some(e => e.type === 'REMINDER_SENT' && e.note?.includes('<msg-42@smtp.test>'))).toBe(true);
   });
   it('does not mark a rescheduled future viewing as VIEWED after an old feedback send', async () => {
     current.status = 'VIEWED'; current.viewing_status = 'ATTENDED';

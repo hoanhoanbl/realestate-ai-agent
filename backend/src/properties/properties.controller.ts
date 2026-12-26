@@ -11,7 +11,8 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { PropertiesService, type PropertyListItem } from './properties.service';
+import { PropertiesService, type AdminProperty, type PropertyListItem, type UpdatedProperty } from './properties.service';
+import { InternalReaderGuard } from './internal-reader.guard';
 import { Property } from './entities/property.entity';
 import { CreatePropertyDto, UpdatePropertyDto } from './dto/create-property.dto';
 import { SearchPropertyDto } from './dto/search-property.dto';
@@ -33,13 +34,15 @@ export class PropertiesController {
   // Cho admin: gồm cả căn đã ẩn (phải khai báo trước ':id')
   @Get('admin/all')
   @UseGuards(JwtAuthGuard)
-  findAllAdmin(): Promise<Property[]> {
+  findAllAdmin(): Promise<AdminProperty[]> {
     return this.propertiesService.findAllAdmin();
   }
 
+  // Công khai: căn đã ẩn trả 404. Nhân viên đăng nhập và n8n (secret) vẫn đọc được, vì ẩn căn không huỷ lịch đã đặt.
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number): Promise<Property> {
-    return this.propertiesService.findOne(id);
+  @UseGuards(InternalReaderGuard)
+  findOne(@Param('id', ParseIntPipe) id: number, @Req() req: { internal?: boolean }): Promise<Property> {
+    return req.internal ? this.propertiesService.findOne(id) : this.propertiesService.findOnePublic(id);
   }
 
   @Post()
@@ -56,7 +59,7 @@ export class PropertiesController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdatePropertyDto,
     @Req() req: { user: AuthUser },
-  ): Promise<Property> {
+  ): Promise<UpdatedProperty> {
     return this.propertiesService.update(id, dto, req.user);
   }
 
@@ -64,7 +67,7 @@ export class PropertiesController {
   @Delete(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('MANAGER')
-  hide(@Param('id', ParseIntPipe) id: number, @Req() req: { user: AuthUser }): Promise<Property> {
+  hide(@Param('id', ParseIntPipe) id: number, @Req() req: { user: AuthUser }): Promise<UpdatedProperty> {
     return this.propertiesService.update(id, { status: 'HIDDEN' }, req.user);
   }
 }

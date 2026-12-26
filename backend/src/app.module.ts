@@ -13,6 +13,7 @@ import { ContractsModule } from './contracts/contracts.module';
 import { ReportsModule } from './reports/reports.module';
 import { FollowupsModule } from './followups/followups.module';
 import { ChatLogsModule } from './chat-logs/chat-logs.module';
+import { DeliveryModule } from './delivery/delivery.module';
 
 @Module({
   imports: [
@@ -57,6 +58,7 @@ import { ChatLogsModule } from './chat-logs/chat-logs.module';
     ReportsModule,
     FollowupsModule,
     ChatLogsModule,
+    DeliveryModule,
   ],
 })
 export class AppModule {}

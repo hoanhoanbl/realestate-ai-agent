@@ -12,6 +12,7 @@ export interface ContractDocumentData {
   signedAt: string | null;
   // Chỉ bản nội bộ mới in IP lúc ký
   signedIp?: string | null;
+  cancelledAt?: string | null;
 }
 
 type Block =
@@ -87,19 +88,29 @@ function renderBlock(b: Block, i: number) {
   }
 }
 
+// Dòng báo hợp đồng không còn hiệu lực: chữ thật để đọc màn hình và bản in đều có, không chỉ là hình mờ
+function voidNote({ status, cancelledAt }: ContractDocumentData): string | null {
+  if (status === "CANCELLED") return `Đã huỷ${cancelledAt ? ` lúc ${formatDateTime(cancelledAt)}` : ""}. Hợp đồng này không còn hiệu lực.`;
+  if (status === "REJECTED" || status === "EXPIRED") return "Hợp đồng này không còn hiệu lực.";
+  return null;
+}
+
 // Bản hợp đồng khổ A4: dùng cho trang in của quản lý và bản lưu của khách
 export default function ContractDocument({ data }: { data: ContractDocumentData }) {
-  const signed = data.status === "SIGNED";
+  const cancelled = data.status === "CANCELLED";
+  const signed = data.status === "SIGNED" || cancelled;
+  const note = voidNote(data);
   const blocks = data.content ? parseContent(data.content) : [];
 
   return (
     <article className="contract-paper relative mx-auto overflow-hidden bg-white text-[15px] leading-relaxed text-slate-900">
-      {!signed && (
+      {note && <p className="mb-6 rounded border-2 border-rose-700 px-4 py-2 text-center font-bold text-rose-700">{note}</p>}
+      {(!signed || cancelled) && (
         <p
           aria-hidden
           className="pointer-events-none absolute inset-0 flex items-center justify-center text-5xl font-bold uppercase text-slate-900/5 -rotate-30 sm:text-7xl"
         >
-          Chưa ký
+          {cancelled ? "Đã huỷ" : "Chưa ký"}
         </p>
       )}
 
@@ -119,7 +130,7 @@ export default function ContractDocument({ data }: { data: ContractDocumentData 
                 Đã duyệt điện tử
               </span>
             ) : (
-              <span className="text-sm text-slate-400">Chưa duyệt</span>
+              <span className="text-sm text-slate-500">Chưa duyệt</span>
             )}
           </div>
           <p className="font-semibold">{data.approvedBy ?? "................................"}</p>
@@ -133,7 +144,7 @@ export default function ContractDocument({ data }: { data: ContractDocumentData 
               // eslint-disable-next-line @next/next/no-img-element
               <img src={data.signature} alt={`Chữ ký của ${data.signerName ?? "khách"}`} className="max-h-24 max-w-full object-contain" />
             ) : (
-              <span className="text-sm text-slate-400">Chưa ký</span>
+              <span className="text-sm text-slate-500">Chưa ký</span>
             )}
           </div>
           <p className="font-semibold">{data.signerName ?? "................................"}</p>

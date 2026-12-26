@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import { Lead } from '../leads/entities/lead.entity';
 import { LeadEvent } from '../leads/entities/lead-event.entity';
 import { User } from '../users/entities/user.entity';
+import { ViewingRescheduleTask } from '../viewings/entities/viewing-reschedule-task.entity';
 import { Property } from '../properties/entities/property.entity';
 import { Viewing } from '../viewings/entities/viewing.entity';
 import { ChatLog } from '../chat-logs/chat-log.entity';
@@ -36,7 +37,7 @@ const DAY = 24 * 3600000;
       type: 'postgres',
       url,
       synchronize: true,
-      entities: [Lead, LeadEvent, User, Property, Viewing, ChatLog, Feedback, FollowupTask, Contract],
+      entities: [Lead, LeadEvent, User, Property, Viewing, ChatLog, Feedback, FollowupTask, Contract, ViewingRescheduleTask],
     });
     await db.initialize();
     intake = new LeadIntakeService(db.getRepository(Lead));
@@ -47,7 +48,7 @@ const DAY = 24 * 3600000;
   });
   beforeEach(async () => {
     n = 0;
-    await db.query('TRUNCATE leads,lead_events,users,properties,viewings,chat_logs,feedbacks,followup_tasks,contracts RESTART IDENTITY');
+    await db.query('TRUNCATE leads,lead_events,users,properties,viewings,chat_logs,feedbacks,followup_tasks,contracts,viewing_reschedule_tasks RESTART IDENTITY');
     const users = db.getRepository(User);
     manager = await users.save({ name: 'Quản lý', email: 'ql@example.test', role: 'MANAGER', passwordHash: 'x' });
     ha = await users.save({ name: 'Trần Thu Hà', email: 'ha@example.test', role: 'SALE', passwordHash: 'x' });
@@ -114,6 +115,11 @@ const DAY = 24 * 3600000;
     const fresh = await lead(ha, { status: 'CONSULTING', assignedAt: new Date() });
     expect(fresh).toBeGreaterThan(0);
     expect((await team('now')).byName['Trần Thu Hà'].idle).toBe(0);
+    // Nhắc tự động của hệ thống không phải chăm khách
+    await db.query(`UPDATE lead_events SET created_at = $2 WHERE lead_id = $1`, [id, new Date(Date.now() - 8 * DAY)]);
+    await ev(id, 'LADDER_STEP_SENT', 'L9 LADDER_QUIET', new Date());
+    await ev(id, 'REMINDER_SENT', 'L2', new Date());
+    expect((await team('now')).byName['Trần Thu Hà'].idle).toBe(1);
   });
 
   it('theo kỳ: nhận mới, đã xem, ký cọc, mất khách tính theo người đang phụ trách', async () => {
@@ -124,8 +130,8 @@ const DAY = 24 * 3600000;
     await db.getRepository(Viewing).save({ leadId: a, propertyId: prop.id, viewingTime: new Date(), status: 'ATTENDED' } as Viewing);
     const old1 = await lead(bao, { status: 'LOST', assignedAt: new Date(Date.now() - 40 * DAY) });
     const old2 = await lead(bao, { status: 'LOST', assignedAt: new Date(Date.now() - 40 * DAY) });
-    await ev(old1, 'STATUS_CHANGED', 'CONSULTING -> LOST: NOT_INTERESTED', new Date());
-    await ev(old2, 'STATUS_CHANGED', 'NEW -> LOST: EXPIRED - Quá hạn không xử lý', new Date());
+    await ev(old1, 'STATUS_CHANGED', 'CONSULTING -> LOST: NOT_INTERESTED', new Date(Date.now() - 1000));
+    await ev(old2, 'STATUS_CHANGED', 'NEW -> LOST: EXPIRED - Quá hạn không xử lý', new Date(Date.now() - 1000));
     const t = await team('week');
     expect(t.byName['Lê Quốc Bảo']).toMatchObject({ assigned: 3, attended: 1, signed: 0, lost: 2 });
     expect(t.byName['Trần Thu Hà']).toMatchObject({ assigned: 0, attended: 0, signed: 0, lost: 0 });
@@ -143,6 +149,50 @@ const DAY = 24 * 3600000;
     await sign(a, prop.id, new Date());
     await sign(b, prop2.id, new Date(Date.now() - 62 * DAY));
     expect((await team('month')).byName['Trần Thu Hà'].signed).toBe(1);
+    // Quản lý huỷ sau ký: tháng ký vẫn tính là một lần ký
+    await db.query(`UPDATE contracts SET status='CANCELLED', cancelled_at=now() WHERE lead_id=$1`, [a]);
+    expect((await team('month')).byName['Trần Thu Hà'].signed).toBe(1);
+  });
+
+  it('việc cần làm: lịch trên căn đã bán/ẩn, khách vừa huỷ, cọc chưa xác nhận, hết hạn giữ chỗ; sale chỉ thấy khách của mình', async () => {
+    const HOUR = DAY / 24;
+    const props = await db.getRepository(Property).save(['SOLD', 'HIDDEN', 'RESERVED', 'AVAILABLE', 'RESERVED'].map((status, i) =>
+      ({ name: `Căn ${i}`, address: 'x', price: 1, area: 1, type: 'APARTMENT', status }) as Property));
+    const view = (leadId: number, propertyId: number, status: string) => db.getRepository(Viewing).save({ leadId, propertyId, status, viewingTime: new Date(Date.now() + DAY) } as Viewing);
+    const onSold = await lead(ha, { status: 'CONFIRMED' });
+    const onHidden = await lead(bao, { status: 'NEW' });
+    const onOpen = await lead(ha, { status: 'CONFIRMED' });
+    await view(onSold, props[0].id, 'NEW'); await view(onHidden, props[1].id, 'NEW'); await view(onOpen, props[3].id, 'NEW');
+    const cancelled = await lead(ha, { status: 'CONSULTING' });
+    const handled = await lead(ha, { status: 'CONSULTING' });
+    const old = await lead(ha, { status: 'CONSULTING' });
+    for (const [id, days] of [[cancelled, 1], [handled, 1], [old, 3]]) {
+      await view(id, props[3].id, 'CANCELLED');
+      await ev(id, 'VIEWING_CANCELLED', 'Khách tự huỷ', new Date(Date.now() - days * DAY));
+    }
+    await ev(handled, 'CONTACTED', 'Đã gọi lại', new Date());
+    const contract = (leadId: number, propertyId: number, patch: Partial<Contract>) => db.getRepository(Contract).save({ leadId, propertyId, depositAmount: 1, propertyPrice: 1, status: 'SIGNED', ...patch } as Contract);
+    const late = await lead(ha, { status: 'SIGNED' });
+    const recent = await lead(ha, { status: 'SIGNED' });
+    await contract(late, props[2].id, { signedAt: new Date(Date.now() - 49 * HOUR), holdUntil: new Date(Date.now() - HOUR) });
+    await contract(recent, props[4].id, { signedAt: new Date(Date.now() - 47 * HOUR), holdUntil: new Date(Date.now() + DAY) });
+    const closed = await lead(ha, { status: 'VIEWED' });
+    await contract(closed, props[2].id, { status: 'CANCELLED', signedAt: new Date(Date.now() - 60 * HOUR), holdUntil: new Date(Date.now() - HOUR) });
+
+    const ids = (rows: { leadId: number }[]) => rows.map((r) => r.leadId).sort((a, b) => a - b);
+    const all = await stats.getTasks(manager as any);
+    expect(ids(all.reservedBackups)).toEqual([onSold, onHidden]);
+    expect(all.reservedBackups.map((r: any) => r.propertyStatus).sort()).toEqual(['HIDDEN', 'SOLD']);
+    expect(ids(all.customerCancelled)).toEqual([cancelled]);
+    expect(ids(all.depositUnconfirmed)).toEqual([late]);
+    expect(ids(all.holdExpired)).toEqual([late]);
+    const hers = await stats.getTasks(ha as any);
+    expect(ids(hers.reservedBackups)).toEqual([onSold]);
+    expect(ids(hers.depositUnconfirmed)).toEqual([late]);
+    expect(hers.holdExpired).toEqual([]);
+    const his = await stats.getTasks(bao as any);
+    expect([ids(his.reservedBackups), his.customerCancelled, his.depositUnconfirmed]).toEqual([[onHidden], [], []]);
+    expect((await stats.getFunnel(ha as any)).signedLeads).toBe(3);
   });
 
   it('khách chuyển sale chỉ tính cho người nhận mới', async () => {

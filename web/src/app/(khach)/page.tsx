@@ -112,7 +112,7 @@ export default function HomePage() {
               placeholder="Tên dự án, quận, thành phố..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="min-h-11 min-w-0 flex-1 rounded-lg px-1 text-base text-slate-900 outline-none placeholder:text-slate-500"
+              className="min-h-11 min-w-0 flex-1 rounded-lg px-1 text-base text-slate-900 outline-none placeholder:text-slate-500 focus-visible:ring-2 focus-visible:ring-blue-600"
             />
             <Button type="submit" size="lg" className="shrink-0 rounded-xl">
               Tìm

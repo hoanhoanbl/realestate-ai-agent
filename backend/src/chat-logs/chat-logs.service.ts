@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
 import { ChatLog } from './chat-log.entity';
+import { Lead } from '../leads/entities/lead.entity';
+import { User } from '../users/entities/user.entity';
 import { CreateChatLogDto } from './chat-log.dto';
 
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
@@ -61,6 +63,21 @@ export class ChatLogsService {
       { leadId },
     );
     return result.affected ?? 0;
+  }
+
+  // Luồng 6 cần biết báo ai khi khách muốn gặp người. Chỉ trả mã, không trả thông tin khách.
+  // Chat chưa gắn khách, khách chưa có người phụ trách hoặc người đó đã bị khoá: null (n8n báo quản lý).
+  async findOwner(chatId: string, channel = 'telegram'): Promise<{ leadId: number | null; assignedUserId: number | null }> {
+    const row = await this.repo
+      .createQueryBuilder('c')
+      .innerJoin(Lead, 'l', 'l.id = c.leadId')
+      .leftJoin(User, 'u', 'u.id = l.assignedUserId AND u.active = true')
+      .select(['l.id AS "leadId"', 'u.id AS "assignedUserId"'])
+      .where('c.channel = :channel AND c.chatId = :chatId', { channel, chatId })
+      .orderBy('c.id', 'DESC')
+      .limit(1)
+      .getRawOne<{ leadId: number; assignedUserId: number | null }>();
+    return row ?? { leadId: null, assignedUserId: null };
   }
 
   // Cho trang chi tiết lead: cũ trước, không trả chatId và executionId

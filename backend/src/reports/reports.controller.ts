@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Optional,
+  Param,
+  ParseIntPipe,
+  Post,
+  Req,
+  ServiceUnavailableException,
+  UseGuards,
+} from '@nestjs/common';
 import { ReportsService } from './reports.service';
 import { CreateReportDto } from './dto/create-report.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -7,6 +18,7 @@ import { Roles } from '../auth/roles.decorator';
 import { WebhookSecretGuard } from '../auth/webhook-secret.guard';
 import type { AuthUser } from '../auth/auth.types';
 import { ReportBreakdownsService } from './report-breakdowns.service';
+import { FunnelMetricsService } from './funnel-metrics.service';
 import { ReportBreakdownsDto } from './dto/report-breakdowns.dto';
 
 @Controller('reports')
@@ -14,6 +26,7 @@ export class ReportsController {
   constructor(
     private readonly reportsService: ReportsService,
     private readonly breakdowns: ReportBreakdownsService,
+    @Optional() private readonly funnelMetrics?: FunnelMetricsService,
   ) {}
 
   // --- Cho n8n ---
@@ -22,6 +35,15 @@ export class ReportsController {
   @UseGuards(WebhookSecretGuard)
   getBreakdowns(@Body() dto: ReportBreakdownsDto) {
     return this.breakdowns.get(dto.periodStart, dto.periodEnd);
+  }
+
+  @Post('funnel-metrics')
+  @UseGuards(WebhookSecretGuard)
+  getFunnelMetrics(@Body() dto: ReportBreakdownsDto) {
+    if (!this.funnelMetrics) {
+      throw new ServiceUnavailableException('FunnelMetricsService chưa được cấu hình');
+    }
+    return this.funnelMetrics.get(dto.periodStart, dto.periodEnd);
   }
 
   @Post()

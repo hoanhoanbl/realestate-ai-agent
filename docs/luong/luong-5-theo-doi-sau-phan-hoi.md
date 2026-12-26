@@ -4,7 +4,7 @@ File `n8n-workflows/luong-5-theo-doi-phan-hoi.json`, ID repo `feedbackWorkNotifi
 
 ## 1. Làm gì trong thực tế
 
-Giao thông báo việc mới, nhắc sale khi chưa xử lý tới hạn, báo quản lý khi quá hạn tiếp. Backend tạo việc cùng lúc khách nộp phản hồi; AI chỉ hỗ trợ tóm tắt. Quy tắc nguồn duy nhất: [nghiệp vụ chăm sóc mục 1.1](../nghiep-vu/03-cham-soc-va-marketing.md#11-theo-dõi-sau-khi-khách-đã-phản-hồi-l5). Gợi ý căn thay thế chưa được chốt; không nằm trong code đợt này.
+Giao thông báo việc mới, nhắc sale khi chưa xử lý tới hạn, báo quản lý khi quá hạn tiếp. Backend tạo việc cùng lúc khách nộp phản hồi; AI chỉ hỗ trợ tóm tắt. Quy tắc nguồn duy nhất: [lead follow-up mục 3](../nghiep-vu/03-lead-follow-up.md#3-theo-dõi-sau-khi-khách-phản-hồi-l5b-đang-chạy). Gợi ý căn thay thế chưa được chốt; không nằm trong code đợt này.
 
 ## 2. Ai tham gia
 
@@ -15,7 +15,7 @@ Sale đang phụ trách, quản lý, backend, PostgreSQL và workflow [Thông b�
 1. `Khi được gọi` hoặc `Chạy tay` -> `Cấu hình` -> `Lấy việc đến hạn` (backend lựa chọn và loại checkpoint đã gửi).
 2. `Từng việc` chạy batch 1 -> `Bắt đầu thông báo`. Backend kiểm tra lại chủ khách/hạn/phiên bản và tạo checkpoint STARTED trước khi gửi.
 3. `Được gửi?` false: bỏ qua, quay vòng. True: `Chuẩn bị người nhận`.
-4. NEW/REMIND dùng `assigneeId` hiện tại, ESCALATE dùng `emailTo` quản lý. `Thông báo nhân viên` gọi workflow dùng chung.
+4. NEW/REMIND dùng `assigneeId` hiện tại, ESCALATE và việc chưa có sale dùng `assigneeId: 0` (email quản lý). Luôn có khoá này nên tin không vào nhóm Telegram chung. `Thông báo nhân viên` gọi workflow dùng chung.
 5. `Kiểm tra giao thông báo`: ít nhất một kênh được xác nhận; riêng báo quản lý cần emailSent=true.
 6. `Xác nhận đã gửi` lưu SENT; gửi lỗi hoặc không kênh nào xác nhận -> `Giữ lại để đối soát` lưu REVIEW. Nếu ghi checkpoint lỗi, lần STARTED hết lease sẽ cần đối soát, không tự gửi lại.
 7. Tiếp tục việc kế tiếp -> `Kết thúc`. Không có việc thì HTTP trả mảng rỗng và lần chạy kết thúc bình thường.
@@ -55,7 +55,7 @@ Thứ tự bàn giao cho bạn làm n8n:
 2. Import `luong-5-theo-doi-phan-hoi.json` thành workflow phụ trợ trong cùng project với L2/L5 và Thông báo nhân viên.
 3. Trong worker, chọn đúng workflow đích ở node `Thông báo nhân viên`. Sửa `Cấu hình`: backendUrl mà n8n truy cập được, WEBHOOK_SECRET trùng backend, managerEmail thật, PUBLIC_WEB_URL thật. Chưa có người phụ trách dùng managerEmail cấu hình bên workflow Thông báo nhân viên; phải kiểm tra cả hai nơi. Không giữ email demo.
 4. **Publish workflow Thông báo nhân viên và workflow phụ trợ.** n8n 2.42.4 từ chối Execute Workflow khi workflow con chưa publish (“Workflow is not active and cannot be executed”). Chỉ Save không đủ.
-5. Import/cập nhật L2 và L5, ánh xạ cả hai node `Nhắc việc sau phản hồi` sang ID worker vừa import. L5 `Lấy cảm nhận` mới là HTTP, chọn Header Auth cùng `Lưu kết quả AI`. L2 cũ vẫn có credential Postgres/Mautic/SMTP riêng; không thay chúng bằng credential test.
+5. Import/cập nhật L2 và L5, ánh xạ cả hai node `Nhắc việc sau phản hồi` sang ID worker vừa import. L5 `Lấy cảm nhận` mới là HTTP, chọn Header Auth cùng `Lưu kết quả AI`. L2 cũ vẫn có credential Postgres/SMTP riêng; không thay chúng bằng credential test.
 6. L5 giữ Gemini và hai SMTP node cảm ơn/cảnh báo. Test ban đầu disable/thay SMTP và các kênh thông báo bằng mock. Kiểm tra không có lời gọi nhà cung cấp thật rồi mới chạy thử.
 7. Nghiệm thu test xong mới publish L2/L5 trên môi trường đích theo quy trình nhóm. L2 quét mỗi giờ; worker không cần schedule riêng.
 8. Không backfill phản hồi cũ. Nếu muốn chăm sóc lại dữ liệu trước ngày triển khai, thống nhất phạm vi/hạn với nhóm trước để không phát nhắc hàng loạt.
@@ -94,7 +94,7 @@ Nếu tên container/cổng đã dùng, kiểm tra trước; không xóa contain
 2. Chọn Đã liên hệ, để chưa hoàn tất: bắt buộc chọn hạn tương lai. Hoặc chọn Cần thêm thời gian/Chưa liên hệ được: ghi lý do + hạn. Xem lịch sử phải có người, giờ, kết quả và hạn mới.
 3. Đã liên hệ + tick hoàn tất: việc vào bộ lọc Đã hoàn tất, worker không gửi tiếp.
 4. Hẹn xem tiếp: chọn căn đang bán và giờ. Lưu phải có viewing NEW thật trong lịch sử xem, lead NEW chờ duyệt. Thử căn bị giữ cọc, giờ trùng, khách đã có lịch mở: API từ chối và việc không bị hoàn tất.
-5. Không mua: khi không còn hợp đồng hiệu lực, lead LOST/NOT_INTERESTED và lịch chờ bị hủy. Khi còn hợp đồng/DEPOSIT, API từ chối và giữ nguyên dữ liệu.
+5. Không mua: chọn một trong sáu lý do; khi không còn hợp đồng hiệu lực, lead LOST với lý do đó, lịch chờ và yêu cầu đổi giờ còn mở bị đóng. Khi còn hợp đồng/DEPOSIT, API từ chối và giữ nguyên dữ liệu.
 6. Mở cùng việc ở hai trình duyệt, lưu lần lượt: lần thứ hai dùng phiên bản cũ phải 409. Đổi sale: người cũ không sửa được, người mới thấy việc với hạn giữ nguyên.
 7. Để test nhắc/quản lý nhanh, dùng DB test hoặc chế độ preview ở dưới; không sửa hạn của khách demo thật. Với mock đã publish, bấm `Chạy tay` trong worker: kiểm tra NEW, REMIND, ESCALATE. Chạy lại không gửi trùng. Thiếu email khách vẫn có việc.
 8. Giả lập kênh trả lỗi/không xác nhận: checkpoint REVIEW. Quản lý đối soát, ghi lý do và cho phép thử lại khi provider xác nhận chưa giao.

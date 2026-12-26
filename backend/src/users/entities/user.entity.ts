@@ -19,8 +19,13 @@ export class User {
   @Column({ type: 'varchar', length: 20 })
   role: UserRole;
 
-  @Column({ name: 'push_token', type: 'text', nullable: true })
-  pushToken: string | null;
+  // false = quản lý đã khoá: không đăng nhập được, token cũ hết hiệu lực, không được chia khách
+  @Column({ default: true })
+  active: boolean;
+
+  // Tăng khi đổi/đặt lại mật khẩu hoặc khoá tài khoản; token mang số cũ bị từ chối
+  @Column({ name: 'token_version', type: 'int', default: 0, select: false })
+  tokenVersion: number;
 
   @Column({ name: 'telegram_chat_id', type: 'varchar', length: 40, nullable: true })
   telegramChatId: string | null;

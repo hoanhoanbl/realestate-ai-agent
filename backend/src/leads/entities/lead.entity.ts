@@ -38,6 +38,11 @@ export class Lead {
   @Column({ name: 'first_response_at', type: 'timestamptz', nullable: true })
   firstResponseAt: Date | null;
 
+  // Lần đầu liên hệ được với khách (FE-43; ghi bởi FE-44). Khác first_response_at: đó là lúc sale phản hồi,
+  // đây là lúc nói chuyện được với khách. Null nghĩa là chưa liên hệ được.
+  @Column({ name: 'contacted_at', type: 'timestamptz', nullable: true })
+  contactedAt: Date | null;
+
   @Column({ name: 'interested_property_ids', type: 'integer', array: true, nullable: true })
   interestedPropertyIds: number[] | null;
 
@@ -84,14 +89,27 @@ export class Lead {
   @Column({ type: 'varchar', length: 50, nullable: true })
   source: string | null;
 
-  @Column({ name: 'mautic_contact_id', type: 'integer', nullable: true })
-  mauticContactId: number | null;
-
-  @Column({ name: 'mautic_points', type: 'integer', default: 0 })
-  mauticPoints: number;
-
   @Column({ name: 'consent_marketing', type: 'boolean', default: false })
   consentMarketing: boolean;
+
+  // Quyền nhận email chăm sóc hồ sơ của L9 (tách biệt hoàn toàn với consent_marketing lịch sử).
+  @Column({ name: 'care_email_consent', type: 'boolean', default: false })
+  careEmailConsent: boolean;
+
+  @Column({ name: 'care_email_consent_email', type: 'varchar', length: 254, nullable: true })
+  careEmailConsentEmail: string | null;
+
+  @Column({ name: 'care_email_consent_at', type: 'timestamptz', nullable: true })
+  careEmailConsentAt: Date | null;
+
+  @Column({ name: 'care_email_consent_source', type: 'varchar', length: 50, nullable: true })
+  careEmailConsentSource: string | null;
+
+  @Column({ name: 'care_email_consent_version', type: 'varchar', length: 30, nullable: true })
+  careEmailConsentVersion: string | null;
+
+  @Column({ name: 'care_email_revoked_at', type: 'timestamptz', nullable: true })
+  careEmailRevokedAt: Date | null;
 
   @Column({ name: 'approval_url', type: 'text', nullable: true, select: false })
   approvalUrl: string | null;

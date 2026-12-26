@@ -43,7 +43,7 @@ export class ReportBreakdownsService {
         assigned_at AS "assignedAt",response_due_at AS "responseDueAt",first_response_at AS "firstResponseAt" FROM leads`);
       const assignments = await em.query<BreakdownInput['assignments']>(
         `SELECT id,lead_id AS "leadId",type,note,created_at AS "createdAt"
-        FROM lead_events WHERE type IN ('LEAD_ASSIGNED','LEAD_REASSIGNED') AND created_at<=$1 ORDER BY created_at,id`,
+        FROM lead_events WHERE type IN ('LEAD_ASSIGNED','LEAD_REASSIGNED','LEAD_REOPENED') AND created_at<=$1 ORDER BY created_at,id`,
         [now],
       );
       const viewings = await em.query<
@@ -65,6 +65,25 @@ export class ReportBreakdownsService {
         WHERE f.submitted_at >= $1 AND f.submitted_at < $2`,
         [from, to],
       );
+      const careEvents = await em.query<
+        NonNullable<BreakdownInput['careEvents']>
+      >(
+        `SELECT id,lead_id AS "leadId",type,note,created_at AS "createdAt"
+        FROM lead_events
+        WHERE type IN ('CONTACTED','LEAD_STALE_CLOSED','STATUS_CHANGED') AND created_at<=$1
+        ORDER BY created_at,id`,
+        [now],
+      );
+      const ladderDay7Tasks = await em.query<
+        NonNullable<BreakdownInput['ladderDay7Tasks']>
+      >(
+        // Mốc gửi xong bậc 7 lấy từ sự kiện; followup_tasks.updated_at còn đổi khi sale duyệt hay bỏ qua thư
+        `SELECT lead_id AS "leadId",note AS "taskKey",created_at AS "completedAt"
+        FROM lead_events
+        WHERE type='LADDER_STEP_SENT' AND note ~ '^L9 LADDER_REACH:[0-9]+:7:'
+          AND created_at >= $1 AND created_at < $2`,
+        [from, to],
+      );
       return buildReportBreakdowns(
         {
           users,
@@ -74,6 +93,8 @@ export class ReportBreakdownsService {
           viewings,
           contracts,
           feedbacks,
+          careEvents,
+          ladderDay7Tasks,
         },
         from,
         to,

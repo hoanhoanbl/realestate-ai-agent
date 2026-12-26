@@ -27,7 +27,7 @@ Trạng thái server ghi trong file này là ngày **5/11/2026** (đang chạy `
 
 **Container** (tên cố định): `realestate-web`, `realestate-backend`, `realestate-db`, `realestate-n8n`, `realestate-mautic-web`, `realestate-mautic-db`, `realestate-mautic-cron`, `realestate-mautic-worker`.
 
-**Sao lưu tự động** lúc 03:15 mỗi ngày (`/etc/cron.d/realestate-backup` chạy `/root/realestate-backup.sh`): database dự án, database Mautic, dữ liệu n8n, cấu hình Mautic, `.env`. Giữ 7 bản gần nhất trong `/root/backups/realestate/<ngày-giờ>/`. Bản sao lưu nằm cùng ổ đĩa với server, mất máy là mất cả bản sao lưu.
+**Sao lưu tự động** lúc 03:15 mỗi ngày (`/etc/cron.d/realestate-backup` chạy `/root/realestate-backup.sh`): database dự án, database Mautic, dữ liệu n8n, cấu hình Mautic, `.env`. Giữ 7 bản gần nhất trong `/root/backups/realestate/<ngày-giờ>/`. Bản sao lưu nằm cùng ổ đĩa với server, mất máy là mất cả bản sao lưu. Volume `contract_files` (file PDF hợp đồng đã ký, từ FE-48) chưa nằm trong script này, xem mục 9h.
 
 Mọi lệnh `docker compose` trên server phải gọi đủ ba file và tên dự án như sau, nếu không compose sẽ tạo container và volume mới:
 
@@ -424,8 +424,30 @@ Chỉ phát hành cùng FE-38 (`v0.4.0`). Chi tiết: [FE-35](fe-35-thong-bao-ph
 1. Deploy backend trước (thêm endpoint `/api/viewings/{id}/staff-links`, `/api/viewings/staff-links/...`, `/api/users/{id}/notify-target`).
 2. Import và publish theo thứ tự: `thong-bao-nhan-vien.json`, rồi `luong-1b-chot-lich-thu-cong.json`, rồi `luong-1-dat-lich.json`. Luồng 1 gọi 1b và sub-workflow bản mới, nên không đảo thứ tự. Restart n8n.
 3. Lần chạy luồng 1 đang chờ nút Duyệt lúc import dự kiến chạy tiếp theo bản cũ (n8n giữ định nghĩa lúc bắt đầu chạy) và vẫn duyệt được bằng nút cũ tới khi hết 24 giờ; chưa kiểm chứng trên server, nếu nút cũ không chạy thì duyệt trên web admin.
-4. Kiểm tra: đặt một lịch thử bằng khách nội bộ. Sale phụ trách nhận thông báo (email, và Telegram/push nếu đã cấu hình); Executions của luồng 1 là "success" và không có lần nào "waiting"; mở nút Duyệt thấy trang xác nhận, bấm thì khách nhận thư chốt lịch.
+4. Kiểm tra: đặt một lịch thử bằng khách nội bộ. Sale phụ trách nhận thông báo (email, và Telegram nếu đã cấu hình); Executions của luồng 1 là "success" và không có lần nào "waiting"; mở nút Duyệt thấy trang xác nhận, bấm thì khách nhận thư chốt lịch.
 5. Sale nào muốn nhận Telegram cá nhân: nhập chat id ở trang Tài khoản (FE-39). Chưa có thì chỉ nhận email.
+
+## 9d-2. Chống trùng lịch theo sale (FE-53)
+
+Chỉ đổi backend: không có SQL, không có biến `.env` mới, không phải import lại luồng n8n. Rollback là chạy lại image cũ.
+
+1. Trước khi deploy, chạy câu SELECT chỉ đọc dưới đây trên DB server để biết lead nào sẽ bị chặn ở lần duyệt kế tiếp (lead `NEW` mà sale phụ trách đang có buổi xem ở căn khác cách dưới 90 phút). Báo quản lý đổi giờ hoặc chuyển sale cho các cặp này.
+
+```sql
+SELECT v1.id AS viewing_a, l1.id AS lead_a, v2.id AS viewing_b, l2.id AS lead_b, u.name AS sale,
+       v1.viewing_time AS gio_a, v2.viewing_time AS gio_b
+  FROM viewings v1
+  JOIN leads l1 ON l1.id = v1.lead_id
+  JOIN viewings v2 ON v2.id <> v1.id AND v2.property_id <> v1.property_id
+  JOIN leads l2 ON l2.id = v2.lead_id AND l2.assigned_user_id = l1.assigned_user_id
+  JOIN users u ON u.id = l1.assigned_user_id
+ WHERE v1.status = 'NEW' AND l1.status = 'NEW'
+   AND (v2.status = 'ATTENDED' OR (v2.status = 'NEW' AND l2.status IN ('NEW', 'CONFIRMED')))
+   AND abs(extract(epoch FROM (v1.viewing_time - v2.viewing_time))) < 90 * 60
+ ORDER BY v1.viewing_time;
+```
+
+2. Kiểm tra sau deploy: duyệt một lead mà sale đang có buổi khác cách 60 phút ở căn khác thì báo `409` kèm tên sale, căn và giờ; đổi giờ ra ngoài 90 phút rồi duyệt được.
 
 ## 9e. Bot Telegram ghi nhận khách (FE-36)
 
@@ -435,6 +457,192 @@ Chỉ phát hành cùng FE-38 (`v0.4.0`), sau FE-35. Chi tiết: [FE-36](fe-36-b
 2. Sub-workflow `thong-bao-nhan-vien` bản FE-35 phải đã import. Import và publish `luong-6-telegram-agent.json`, restart n8n.
 3. Kiểm tra bằng bot nội bộ: nhắn hỏi nhà, nói "gọi lại cho tôi", đưa tên và số, xác nhận. Lead xuất hiện với nguồn Telegram, sale phụ trách nhận thông báo "Khách Telegram để lại số", trang lead hiện lịch sử chat. Nhắn lại bằng cùng số: thông báo "Khách cũ nhắn lại", không có lead thứ hai.
 4. Hoàn tác: import lại luồng 6 bản trước. Phần backend chỉ thêm trường tuỳ chọn và một endpoint đọc.
+
+## 9f. Cột nền của hành trình khách (FE-43, bản `v0.5.0`)
+
+Chỉ phát hành cùng các task của change `journey-followup-ladder` (`v0.5.0`, CH-12 đợt 2). FE-43 chỉ thêm cột và hằng số, chưa đổi cách hệ thống chạy. Script: `backend/sql/fe-43-journey.sql`.
+
+Script thêm năm cột (`leads.contacted_at`; `contracts.agreed_price`, `signed_file_path`, `signed_file_sha256`, `signed_file_stored_at`) và điền `contacted_at` cho khách đã từng được điểm danh "Khách đã đến" (giờ hẹn sớm nhất của buổi đó). Script chạy lại nhiều lần không đổi thêm gì.
+
+**Backend bản mới tự tạo đúng các cột này khi khởi động** (`synchronize: true` trong `app.module.ts`); kiểm trên bản sao dữ liệu local, cột do script tạo giống hệt cột do backend tạo. Vì vậy script có hai việc: tạo cột trước, và **điền `contacted_at` cho khách cũ** (backend không tự điền).
+
+1. Sao lưu tay một lần: `/root/realestate-backup.sh`.
+2. Chạy script (trước khi merge PR release):
+
+   ```bash
+   docker cp backend/sql/fe-43-journey.sql realestate-db:/tmp/fe-43-journey.sql
+   docker exec realestate-db psql -U realestate -d realestate -v ON_ERROR_STOP=1 -f /tmp/fe-43-journey.sql
+   ```
+
+   Cuối kết quả có bảng "leads_co_contacted_at"; số này phải bằng số khách có ít nhất một buổi xem "Khách đã đến".
+3. Merge PR release, chờ job Deploy xanh.
+4. **Chạy lại đúng lệnh ở bước 2** sau khi deploy. Không hại gì, và bù lại nếu backend cũ khởi động lại ở giữa hai bước (xem lưu ý dưới).
+5. Kiểm tra:
+
+   ```bash
+   docker exec realestate-db psql -U realestate -d realestate -Atc \
+     "select count(*) from leads where contacted_at is not null"
+   docker exec realestate-db psql -U realestate -d realestate -Atc \
+     "select column_name from information_schema.columns where table_name='contracts' and column_name in ('agreed_price','signed_file_path','signed_file_sha256','signed_file_stored_at') order by 1"
+   ```
+
+   Số khách có `contacted_at` bằng số ở bước 2; truy vấn thứ hai ra bốn tên cột.
+
+**Lưu ý khi quay về bản cũ.** Backend cũ vẫn khởi động được sau khi script chạy, nhưng vì `synchronize: true` nó **xoá cả năm cột** vì không có trong entity cũ. Hai hệ quả:
+
+- Quay về bản cũ rồi lên lại bản mới thì cột được tạo lại **rỗng**. `contacted_at` của khách đã điểm danh khôi phục được bằng cách chạy lại script. Dữ liệu ghi sau này (`contacted_at` do FE-44 ghi tay, giá thoả thuận, thông tin bản đã ký) **mất**, nên trước khi quay về phải chép riêng các cột đó (hoặc dùng bản sao lưu bước 1).
+- Vì vậy khi cần hoàn tác, ưu tiên sửa lỗi tiến lên (hotfix) hơn là quay về image cũ.
+
+## 9g. Việc nhỏ ở n8n: thư chốt lịch, retry 6b, báo Telegram (FE-50)
+
+Chỉ đổi ba file JSON của n8n, không có SQL, không có biến `.env` mới, không đổi backend. **Phải triển khai sau FE-43** (backend bản mới mới nhận loại sự kiện `VIEWING_CONFIRMATION_SENT`; backend cũ trả 400 khi n8n ghi sự kiện này, luồng 1b vẫn chốt lịch nhưng không có sự kiện). Chi tiết: change `fe50-n8n-small-fixes`.
+
+1. Deploy backend bản có FE-43 trước.
+2. Import và publish `luong-1b-chot-lich-thu-cong.json`, `luong-6b-nap-tri-thuc.json`, `error-workflow.json` (dùng `import_wf` ở mục 5), restart n8n.
+3. Bảo đảm `.env` của VPS có `TELEGRAM_BOT_TOKEN` và `TELEGRAM_SALE_CHAT_ID` (đã dùng cho thông báo nhân viên) và `docker-compose` truyền hai biến này vào container n8n. Thiếu thì Error workflow chỉ gửi email.
+4. Kiểm tra:
+   - Duyệt một lịch thử bằng khách nội bộ, rồi:
+
+     ```bash
+     docker exec realestate-db psql -U realestate -d realestate -Atc \
+       "select type, note from lead_events where type='VIEWING_CONFIRMATION_SENT' order by id desc limit 3"
+     ```
+
+     Có một dòng, ghi chú `viewing=<mã>;time=<giờ UTC>` khớp giờ hẹn.
+   - Bấm chạy tay luồng 6b: mọi node xanh; Executions không báo lỗi.
+   - Gây lỗi một luồng (ví dụ tắt SMTP rồi duyệt lịch): quản lý nhận email `[LỖI]` và nhóm Telegram nhận tin cùng nội dung.
+5. Hoàn tác: import lại ba file bản trước từ git.
+
+## 9h. Chăm khách theo bậc FE-45 (chưa phát hành)
+
+Code và JSON L9 mới chỉ nghiệm thu local. Chưa thực hiện bước nào dưới đây trên VPS.
+
+1. Sao lưu theo mục 6; nền FE-43 và bảng feedback_work phải có trước backend FE-45. Nhánh FE-45 hiện kế thừa FE-44, cần tích hợp đúng base trước release.
+2. Deploy backend có API ladder và kiểm tra `PUBLIC_WEB_URL`, `WEBHOOK_SECRET`. Tạo `LADDER_LINK_SECRET` riêng ngẫu nhiên >=32 byte, khác WEBHOOK_SECRET; Compose local/prod chỉ truyền key này vào backend. Không đưa key thật vào repo; env example để trống. Có thể tạo mỗi key bằng `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` rồi điền riêng tại môi trường triển khai. Nếu dùng WEBHOOK_SECRET mẫu đã công khai thì thay key webhook và credential Header Auth của n8n. Không thêm SQL/schema mới cho FE-45. Token ladder cũ bị vô hiệu; link mới có hạn 7 ngày, cấp lại qua API secret khi cần.
+3. Import `luong-9-follow-up-bac.json` ở trạng thái **tắt**. Chọn lại Header Auth, Gemini, SMTP, sub-workflow `thongBaoNhanVien` và Error workflow `errorWfRealestat` nếu ID trên server khác repo.
+4. Import L2 với selector FE-45 (hoặc bản FE-46 đã tích hợp). Bản FE-45 giữ nguyên các node và connection khác, gồm lời gọi worker phản hồi; chỉ loại HOT_NUDGE/WARM_NUDGE/COLD_NURTURE và checkpoint L9 khỏi SQL chọn việc. Không bật L9 khi L2 cũ vẫn chọn lead im lặng.
+   Khách cũ đã im hơn 14 ngày **không** bị đóng khi vừa bật L9: lượt đầu chỉ nhắc im lặng (tối đa 50 việc mỗi giờ), sớm nhất 7 ngày sau lời nhắc mới đóng `STALE`.
+5. Kiểm thử bằng lead demo/hộp thư test: các bậc, QUIET, STALE, FE-56 chỉnh thư/hai tab, rút consent, SMTP hỏng, REVIEW/resolve và khôi phục ACTION_DONE. Sau đó mới publish L9. Lịch là 08h–20h giờ Việt Nam.
+6. Rollback luồng: tắt L9, khôi phục JSON L2 trước release. Không hạ backend về image trước FE-43 tùy tiện: cảnh báo mất cột ở mục 9f vẫn áp dụng. Tác vụ REVIEW phải đối chiếu lịch sử gửi trước resolve, không xóa checkpoint để gửi lại.
+
+Kết quả local: 350 test backend PASS; n8n 2.42.4 cô lập + DB thật + SMTP giả đã đạt các ca chính và lỗi SMTP/Error workflow. Gemini và sub-workflow thông báo dùng fixture; chưa nghiệm thu Gemini/Telegram thật, UI FE-56 tích hợp hoặc VPS. Chi tiết: [FE-45](fe-45-cham-khach-theo-bac.md), [luồng 9](luong/luong-9-follow-up-bac.md).
+
+## 9i. Củng cố 12 workflow lõi và gỡ tích hợp marketing (`harden-core-n8n-workflows`)
+
+Bản nâng cấp này chốt hệ thống còn đúng **12 workflow n8n lõi** (`error-workflow`, `thong-bao-nhan-vien`, `luong-5-theo-doi-phan-hoi`, `L1`, `L1b`, `L2`, `L3`, `L4`, `L5`, `L6`, `L6b`, `L9`), gỡ bỏ toàn bộ tích hợp marketing/Mautic và bổ sung cơ chế bảo vệ gửi/đối soát/phễu chuẩn.
+
+### 1. Bước tắt hoàn toàn marketing/Mautic
+
+1. **Sao lưu trước khi đụng hệ thống:** chạy `/root/realestate-backup.sh` và xuất riêng bản sao các workflow n8n hiện hành.
+2. **Tắt và xoá L7/L8 trên n8n:** vào giao diện n8n (hoặc CLI), tắt và gỡ hai workflow `luong7Realestat0` (L7) và `luong8Realestat0` (L8); xoá credential `mautic_api_credential` sau khi xác nhận không còn workflow nào tham chiếu.
+3. **Dừng stack Mautic và gỡ khỏi lệnh Compose:**
+   ```bash
+   docker stop realestate-mautic-web realestate-mautic-db realestate-mautic-cron realestate-mautic-worker 2>/dev/null || true
+   ```
+   Cập nhật alias `DC` trên server bỏ `-f docker-compose.mautic.yml`:
+   ```bash
+   DC() { docker compose -p realestate-ai-agent -f docker-compose.prod.yml -f docker-compose.server.yml --env-file .env "$@"; }
+   ```
+4. **Dọn biến môi trường marketing:** gỡ `N8N_LEAD_CHANGED_URL`, `MAUTIC_URL`, `MAUTIC_API_USER`, `MAUTIC_API_PASSWORD`, `MAUTIC_WEBHOOK_SECRET`, `MAUTIC_DB_*`, `MAUTIC_MYSQL_ROOT_PASSWORD`, `NEXT_PUBLIC_MAUTIC_URL` khỏi `.env` trên server; tạo mới `LADDER_LINK_SECRET` (ngẫu nhiên ≥32 byte, khác `WEBHOOK_SECRET`).
+5. **Chạy script nâng cấp SQL cộng thêm (idempotent, giữ nguyên dữ liệu lịch sử):**
+   ```bash
+   docker cp backend/sql/harden-core-n8n.sql realestate-db:/tmp/harden-core-n8n.sql
+   docker exec realestate-db psql -U realestate -d realestate -v ON_ERROR_STOP=1 -f /tmp/harden-core-n8n.sql
+   ```
+   Script tạo cột quyền nhận thư L9 (mặc định `care_email_consent = false` ngay cả với hồ sơ cũ từng có `consent_marketing = true`), tạo bảng `viewing_reschedule_tasks`, `delivery_actions`, `feedback_outbox_events` và dừng an toàn các tác vụ marketing cũ còn dang dở (`WARM_NUDGE`/`HOT_NUDGE`/`COLD_NURTURE`) mà **không xoá** các bản ghi `COMPLETED`/`REVIEW` lịch sử.
+
+### 2. Thứ tự triển khai và import 12 workflow (sub-workflow trước)
+
+1. Deploy `backend` và `web` trước (đảm bảo API mới như `/api/viewings/:id/l1b-prepare`, `/api/contracts/:id/l3-state`, `/api/feedback/:id/l5-ack`, `/api/delivery-actions/*`, `/api/reports/funnel-metrics`, trang `/duyet-thu/[token]` đã sẵn sàng). Chạy lại `backend/sql/harden-core-n8n.sql` một lần nữa sau deploy để đối chiếu bảng tổng hợp.
+2. Import và publish **3 workflow con trước** (để ID và đích gọi có sẵn):
+   1. `error-workflow.json` (`errorWfRealestat`)
+   2. `thong-bao-nhan-vien.json` (`thongBaoNhanVien`)
+   3. `luong-5-theo-doi-phan-hoi.json` (`feedbackWorkNotifications`)
+3. Import và publish **8 workflow nghiệp vụ lõi**:
+   4. `luong-1-dat-lich.json` (`prt5invo7qugQx74`)
+   5. `luong-1b-chot-lich-thu-cong.json` (`luong1bRealestat`)
+   6. `luong-2-follow-up.json` (`luong2Realestat0`)
+   7. `luong-3-hop-dong.json` (`luong3Realestat0`)
+   8. `luong-4-bao-cao.json` (`luong4Realestat0`). Trước khi import: chạy `backend/sql/ra-soat-v050.sql` rồi chạy lại `backend/sql/readonly-role.sql`, vì báo cáo đọc thêm ba cột huỷ hợp đồng
+   9. `luong-5-cam-nhan.json` (`luong5Realestat0`)
+   10. `luong-6-telegram-agent.json` (`luong6Realestat0`)
+   11. `luong-6b-nap-tri-thuc.json` (`luong6bRagNap001`)
+4. Import **riêng** `luong-9-follow-up-bac.json` (`luong9FollowupLadder`) ở trạng thái **tắt** cho tới khi hoàn tất kiểm tra kênh thật bên dưới.
+5. Chạy `docker restart realestate-n8n` và kiểm tra `docker exec realestate-n8n n8n list:workflow --active=true` chỉ còn đúng danh mục lõi (không có L7/L8).
+
+### 3. Điều kiện bắt buộc trước khi mở kênh thật và bật L9
+
+- Đã cấu hình đúng `PUBLIC_WEB_URL`, `WEBHOOK_SECRET`, `LADDER_LINK_SECRET` và kiểm tra tất cả credential n8n (`SMTP`, `Gemini`, `Header Auth`, `Postgres`, `Postgres readonly`).
+- Chạy thử luồng đặt lịch → duyệt L1b → điểm danh → phản hồi L5/L5b → hợp đồng L3 → báo cáo L4 trên tài khoản test nội bộ (`nhadn2457+test...@gmail.com`) và xác nhận mỗi mốc chỉ gửi đúng 1 email, `delivery_actions` có `status = 'COMPLETED'` kèm biên nhận SMTP.
+- Với L9: kiểm tra link `/duyet-thu/[token]` ở màn hình 375px cho các trạng thái còn hiệu lực, hết hiệu lực, thiếu quyền nhận thư L9, và tự rút quyền ở `/lich/[token]`. Chỉ publish L9 sau khi xác nhận thư thử đến đúng hộp thư test và không phát sinh gửi khi rút quyền.
+
+### 4. Đối soát trước khi rollback và quy trình phục hồi
+
+- **Không xoá hàng trong `delivery_actions`, `followup_tasks` hay `feedback_outbox_events` khi có sự cố.**
+- Trước bất kỳ thao tác rollback workflow hoặc hạ phiên bản nào:
+  1. Kiểm tra `GET /api/delivery-actions/review`, `GET /api/followups/review` và truy vấn `SELECT * FROM feedback_outbox_events WHERE status IN ('PENDING','FAILED','DISPATCHED')`.
+  2. Đối chiếu nhật ký SMTP/Telegram thực tế với các dòng ở trạng thái `REVIEW`/`CLAIMED` quá hạn và dùng endpoint `/resolve` để đánh dấu `SENT` (đã gửi ngoài thực tế) hoặc `FAILED_BEFORE_SEND` (chưa gửi).
+  3. Tắt L9 và L2 trước khi import lại JSON workflow cũ từ thư mục sao lưu `$B` (mục 5).
+  4. Không hạ image backend về trước bản có `leads.care_email_consent` khi `synchronize: true` đang bật vì TypeORM có thể xoá cột/bảng mới; nếu bắt buộc quay lại bản cũ, phải xuất dump riêng các bảng mới hoặc phục hồi toàn bộ DB từ bản sao lưu bước 1 (`pg_restore`).
+
+## 9j. Giá thoả thuận và nền lưu file đã ký (FE-48, bản `v0.5.0`)
+
+Phát hành cùng lô `v0.5.0`, **sau FE-43** (cần cột `agreed_price` và các cột `signed_file_*`, mục 9f). FE-48 đổi: backend nhận giá thoả thuận, luồng 3 soạn hợp đồng theo giá thoả thuận, web có ô giá và khối "Bản lưu trữ", backend có thư mục lưu file đã ký. Việc dựng PDF và gọi lưu từ luồng 3 là FE-49 (mục 9i).
+
+Không có biến `.env` mới. `docker-compose.prod.yml` đã thêm volume `contract_files` gắn vào `/app/storage/contracts` và biến `CONTRACT_ARCHIVE_DIR` cho container backend; volume tự được tạo khi `up`, tên trên server là `realestate-ai-agent_contract_files` (theo `-p realestate-ai-agent`).
+
+1. Sao lưu tay một lần: `/root/realestate-backup.sh`. Đã chạy `fe-43-journey.sql` ở mục 9f.
+2. Merge PR release, chờ job Deploy xanh.
+3. Kiểm volume có và ghi được (người dùng chạy Node trong container là root, nên ghi được ngay):
+
+   ```bash
+   docker volume ls | grep contract_files
+   docker exec realestate-backend sh -c 'touch /app/storage/contracts/.ghi-thu && rm /app/storage/contracts/.ghi-thu && echo ghi-duoc'
+   ```
+
+4. Import lại luồng 3 (có đổi cách soạn hợp đồng) rồi publish và restart n8n, theo `import_wf` ở mục 5:
+
+   ```bash
+   import_wf luong-3-hop-dong.json luong3Realestat0
+   docker restart realestate-n8n
+   ```
+
+5. Kiểm tra: lập một hợp đồng thử có giá thoả thuận (ví dụ niêm yết 3 tỷ, thoả thuận 2,85 tỷ); văn bản hợp đồng ở trang chi tiết có hai dòng "Giá thoả thuận" và "Giá niêm yết (đối chiếu)"; trang ký của khách hiện giá thoả thuận. Hợp đồng không nhập giá thoả thuận soạn như trước.
+
+**Sao lưu volume `contract_files`.** Script `/root/realestate-backup.sh` hiện **chưa** sao lưu thư mục này (script chỉ gồm database, dữ liệu n8n, cấu hình và `.env`). Thêm dòng sau vào script, hoặc chạy tay trước mỗi lần phát hành khi đã có hợp đồng được lưu (từ FE-49):
+
+```bash
+B=/root/backups/realestate/$(date +%Y%m%d-%H%M); mkdir -p "$B"
+docker run --rm -v realestate-ai-agent_contract_files:/data:ro -v "$B":/out alpine tar czf /out/contract_files.tgz -C /data .
+```
+
+Mất volume là mất các file PDF đã ký. Hợp đồng vẫn còn trong database, và quản lý dựng lại bản lưu bằng nút "Lưu lại bản đã ký" (FE-49), nhưng không phải lúc nào PDF dựng lại cũng trùng từng byte với bản gốc (cùng dữ liệu và cùng phiên bản backend thì trùng; đổi phiên bản `pdfkit` hay phông thì mã băm mới khác). Mã băm mới luôn được ghi cùng mã băm cũ trong lịch sử.
+
+**Quay về bản cũ.** Cảnh báo ở mục 9f giữ nguyên: backend trước FE-43 xoá `agreed_price` và các cột `signed_file_*` vì `synchronize: true`, nên giá thoả thuận đã nhập sẽ mất. Muốn quay về phải chép riêng các cột đó trước. Nếu quay về thì import lại bản cũ của `luong-3-hop-dong.json`, vì bản mới đọc cột `c.agreed_price` và sẽ lỗi khi cột không còn. Ưu tiên sửa tiến lên (hotfix).
+
+## 9k. Tự lưu bản đã ký thành PDF (FE-49, bản `v0.5.0`)
+
+Phát hành cùng FE-48 (cần volume và biến ở mục 9j). Ảnh backend mới có thêm thư mục `assets/fonts` (phông Noto Sans) và thư viện `pdfkit`; không có biến `.env` hay SQL mới. Luồng 3 có thêm ba node (43 node): lưu bản đã ký **trước** hai thư sau ký.
+
+1. Sau khi Deploy xanh và mục 9j xong, import lại luồng 3 (nếu chưa làm ở bước 4 của 9j với bản có FE-49):
+
+   ```bash
+   import_wf luong-3-hop-dong.json luong3Realestat0
+   docker restart realestate-n8n
+   ```
+
+   Hợp đồng đang chờ khách ký lúc import vẫn chạy theo bản cũ của luồng (n8n giữ định nghĩa lúc bắt đầu), nên ký xong sẽ **không** được tự lưu: quản lý bấm "Lưu lại bản đã ký" cho hợp đồng đó.
+2. Kiểm tra bằng một hợp đồng thử: lập, duyệt, mở link ký và ký. Trang chi tiết hợp đồng hiện khối "Bản lưu trữ" với mã băm và "Khớp"; nút "Tải bản đã ký (PDF)" mở được file, có đủ dấu tiếng Việt và chữ ký. Trên server: `docker exec realestate-backend ls -l /app/storage/contracts` thấy `HD-<mã>.pdf`, và `sha256sum` của file khớp mã băm trên trang.
+3. Hợp đồng đã ký từ trước FE-49: vào trang chi tiết, bấm "Lưu lại bản đã ký" (chỉ quản lý). Làm từng hợp đồng.
+4. Kiểm đường lỗi (tuỳ chọn, trên bản sao): tạm đổi quyền thư mục lưu thành chỉ đọc rồi ký một hợp đồng thử: khách và nhân viên vẫn nhận thư, lần chạy luồng 3 kết thúc lỗi ở `Dừng vì lưu lỗi` và quản lý nhận email `[LỖI] luong-3-hop-dong`. Trả quyền rồi bấm "Lưu lại bản đã ký". Khi SMTP hỏng thì email của Error workflow cũng không gửi được (cùng SMTP), báo lỗi lúc đó dựa vào Telegram của FE-50.
+
+Hoàn tác: import lại bản trước của `luong-3-hop-dong.json` (mất bước lưu tự động, các bản đã lưu vẫn còn). Các node mới nằm trong luồng 3, nên không có thay đổi cơ sở dữ liệu cần hoàn tác.
+
+## 9l. Thư mời hẹn lại FE-46 (chờ nghiệm thu)
+
+1. Tạm dừng L2, sao lưu dữ liệu và workflow hiện tại. Sau nền 9i, chạy [fe-46-rebook-invite.sql](../backend/sql/fe-46-rebook-invite.sql) trước khi cập nhật backend. Kiểm tra `viewings.no_show_at` có kiểu `timestamptz` và cho phép NULL. Giữ nguyên NULL cho lịch cũ.
+2. Cập nhật backend và web, import [L2](../n8n-workflows/luong-2-follow-up.json) ở trạng thái tắt. Kiểm tra credential, URL web và nhánh gọi L5b.
+3. Chạy [bộ thử L2](luong/luong-2-follow-up.md) với PostgreSQL cô lập và SMTP thử. Kiểm tra chống gửi trùng, đổi lịch sau claim và lỗi SMTP. Chỉ bật một bản L2 sau nghiệm thu.
 
 ## 10. Sự cố thường gặp
 

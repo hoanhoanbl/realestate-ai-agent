@@ -2,6 +2,24 @@ import { Injectable, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 
+export interface StaffNotification {
+  assigneeId: number | null | undefined;
+  leadId?: number;
+  title: string;
+  message?: string;
+  note?: string;
+  fields?: { icon?: string; label: string; value: string }[];
+  actions?: { label: string; url: string }[];
+}
+
+export interface CustomerNotification {
+  to: string;
+  name: string;
+  subject: string;
+  lines: string[];
+  action?: { label: string; url: string };
+}
+
 // Gọi n8n từ backend. Dùng chung cho mọi luồng cần backend chủ động gọi n8n.
 @Injectable()
 export class N8nService {
@@ -42,6 +60,26 @@ export class N8nService {
         this.logger.warn(`Lần chạy n8n chưa tới bước chờ, thử lại lần ${attempt + 1}: ${message}`);
         await new Promise((r) => setTimeout(r, 2000));
       }
+    }
+  }
+
+  // Báo riêng cho người phụ trách (assigneeId; null/0 = báo quản lý). Gọi SAU khi đã commit.
+  // Không ném lỗi: việc nghiệp vụ đã xong, chỉ ghi log và trả false nếu n8n không nhận.
+  async notifyStaff(input: StaffNotification): Promise<boolean> {
+    return this.tryWebhook('staff-notify', { ...input, assigneeId: input.assigneeId ?? 0 });
+  }
+
+  // Thư báo khách ngắn (chữ thuần, n8n thoát HTML). Trả false khi n8n không nhận, để nơi gọi báo sale gọi điện.
+  async notifyCustomer(input: CustomerNotification): Promise<boolean> {
+    return this.tryWebhook('customer-notify', { ...input });
+  }
+
+  private async tryWebhook(path: string, payload: Record<string, unknown>): Promise<boolean> {
+    try {
+      await this.callWebhook(path, payload);
+      return true;
+    } catch {
+      return false; // callWebhook đã ghi log
     }
   }
 

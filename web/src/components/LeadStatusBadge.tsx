@@ -31,13 +31,16 @@ const CONFIG: Record<LeadStatus, { label: string; style: string }> = {
   },
 };
 
-export default function LeadStatusBadge({ status }: { status: LeadStatus }) {
+// Nhãn gọn cho cột hẹp của bảng
+const SHORT: Partial<Record<LeadStatus, string>> = { NEW: "Mới, chờ duyệt", DEPOSIT: "Làm hợp đồng", SIGNED: "Đã ký cọc" };
+
+export default function LeadStatusBadge({ status, short = false }: { status: LeadStatus; short?: boolean }) {
   const cfg = CONFIG[status] ?? CONFIG.NEW;
   return (
     <span
-      className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${cfg.style}`}
+      className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${cfg.style}`}
     >
-      {cfg.label}
+      {(short && SHORT[status]) || cfg.label}
     </span>
   );
 }

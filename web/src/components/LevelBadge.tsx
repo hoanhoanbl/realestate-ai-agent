@@ -9,7 +9,7 @@ const STYLES: Record<Level, string> = {
 export default function LevelBadge({ level }: { level: Level | null }) {
   if (!level) {
     return (
-      <span className="inline-block rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500 ring-1 ring-slate-200">
+      <span className="inline-block rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200">
         Chưa chấm
       </span>
     );

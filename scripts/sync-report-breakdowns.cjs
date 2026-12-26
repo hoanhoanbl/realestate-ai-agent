@@ -20,9 +20,10 @@ fetch.parameters = {
   options:{timeout:30000},
 };
 fetch.credentials = structuredClone(save.credentials);
-fetch.position = [previous.position[0] + 240, previous.position[1] - 220];
+fetch.position = [previous.position[0] - 380, previous.position[1] - 220];
 const edge = target => ({ main:[[{node:target,type:'main',index:0}]] });
-w.connections[previous.name] = edge(name); w.connections[name] = edge('Tính phễu và cảnh báo');
+w.connections[previous.name] = edge(name);
+w.connections[name] = edge(node('Phễu và hợp đồng chuẩn') ? 'Phễu và hợp đồng chuẩn' : 'Tính phễu và cảnh báo');
 const calc = node('Tính phễu và cảnh báo');
 let code=calc.parameters.jsCode.replace('const prev = $input.first().json;',"const prev = $('Số liệu tuần trước').first().json;");
 if (!code.includes('const breakdowns =')) code=code.replace('const period =',"const breakdowns = $('Hiệu suất sale và căn nhà').first().json;\nif (breakdowns.version !== 1 || !Array.isArray(breakdowns.sales) || !Array.isArray(breakdowns.properties)) throw new Error('Thống kê sale/căn nhà không hợp lệ');\nconst period =");

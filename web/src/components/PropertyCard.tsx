@@ -16,8 +16,9 @@ export default function PropertyCard({ property: p, priority = false }: { proper
     >
       <div className="relative">
         <PropertyImage property={p} priority={priority} className="aspect-[3/2]" />
+        {/* Góc dưới trái: góc trên đã có loại nhà và 360° */}
         {p.status === "RESERVED" && (
-          <span className="absolute left-3 top-3 rounded-full bg-amber-500 px-2.5 py-1 text-xs font-semibold text-white shadow">
+          <span className="absolute bottom-3 left-3 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900 shadow ring-1 ring-amber-300">
             Đã có người đặt cọc
           </span>
         )}

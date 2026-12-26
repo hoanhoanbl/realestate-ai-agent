@@ -10,6 +10,26 @@ describe('FE-33: số điện thoại và hạn phản hồi', () => {
       expect(normalizePhone(value)).toBe('0901234567');
     }
   });
+  it.each([
+    ['84905123456', '0905123456'],
+    ['0084905123456', '0905123456'],
+    ['+840905123456', '0905123456'],
+    ['+84 0905 123 456', '0905123456'],
+    ['0084 0905.123.456', '0905123456'],
+    ['840905123456', '0905123456'],
+    ['842838221234', '02838221234'], // số bàn TP.HCM
+    // Không phải mã quốc gia: giữ nguyên
+    ['0841234567', '0841234567'], // đầu số di động 084
+    ['841234567', '841234567'],
+    ['8412345678', '8412345678'],
+    ['02838221234', '02838221234'],
+    ['38221234', '38221234'],
+    ['85212345678', '85212345678'],
+    ['123456789012345', '123456789012345'],
+  ])('%s chuẩn hoá thành %s và chuẩn hoá lại không đổi', (value, expected) => {
+    expect(normalizePhone(value)).toBe(expected);
+    expect(normalizePhone(expected)).toBe(expected);
+  });
   it('không biến chuỗi tuỳ ý hoặc nhiều dấu + thành số điện thoại hợp lệ', () => {
     for (const value of ['', 'abc0901234567', '090+1234567', '123']) {
       expect(() => normalizePhone(value)).toThrow(BadRequestException);

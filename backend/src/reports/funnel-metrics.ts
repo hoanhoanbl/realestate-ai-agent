@@ -138,12 +138,9 @@ export function buildFunnelMetrics(
       if (inPeriod(e.createdAt)) approvedInPeriod.add(e.leadId);
       checkCohort(e.leadId, e.createdAt, cohortApproved);
     }
-    if (e.type === 'STATUS_CHANGED' && (e.note ?? '').includes('-> VIEWED')) {
-      if (inPeriod(e.createdAt)) viewedInPeriod.add(e.leadId);
-      checkCohort(e.leadId, e.createdAt, cohortViewed);
-    }
   }
 
+  // "Đã xem nhà" chỉ là buổi có đến, tính theo giờ hẹn. Sự kiện "-> VIEWED" còn sinh ra khi khách huỷ buổi sau.
   for (const v of input.viewings) {
     if (v.status === 'ATTENDED' && v.viewingTime && v.viewingTime <= asOf) {
       if (inPeriod(v.viewingTime)) viewedInPeriod.add(v.leadId);
@@ -159,7 +156,8 @@ export function buildFunnelMetrics(
     }
     checkCohort(c.leadId, c.createdAt, cohortContractCreated);
 
-    if (c.status === 'SIGNED' && c.signedAt && c.signedAt <= asOf) {
+    // Tính theo ngày ký: hợp đồng huỷ sau ký vẫn là một lần ký của kỳ đó
+    if (c.signedAt && c.signedAt <= asOf) {
       if (inPeriod(c.signedAt)) {
         if (!contractsSignedIds.has(c.id)) {
           contractsSignedIds.add(c.id);

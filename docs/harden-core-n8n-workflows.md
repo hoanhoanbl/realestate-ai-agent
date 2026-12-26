@@ -28,6 +28,8 @@
 
 ## 3. Kết quả nghiệm thu sau tích hợp (mục 7.1 & 7.2)
 
+> Cập nhật 25/12/2026: L1b không còn đổi trạng thái khách. Backend ghi `CONFIRMED` và `APPROVED` khi nhân viên bấm Duyệt, trước khi gọi n8n; `l1b-finalize` chỉ bù `VIEWING_CONFIRMATION_SENT`, `l1b-fail` ghi lỗi gửi và trả nội dung báo sale gọi khách. Các số liệu dưới đây là của lần nghiệm thu 21/12. Xem [luồng 1b](luong/luong-1b-chot-lich-thu-cong.md).
+
 - **Danh mục workflow n8n:** giữ đúng **12 workflow lõi** (`error-workflow`, `thong-bao-nhan-vien`, `luong-5-theo-doi-phan-hoi`, `L1`, `L1b`, `L2`, `L3`, `L4`, `L5`, `L6`, `L6b`, `L9`); toàn bộ 12 JSON hợp lệ, ID duy nhất, không có liên kết node hỏng. Đã gỡ bỏ hoàn toàn `L7`, `L8`, Compose/Caddy/env/UI/API marketing/Mautic; giữ nguyên cột và enum lịch sử trong database.
 - **Backend (`backend/`):**
   - `npm run lint`: 0 lỗi, 0 cảnh báo.

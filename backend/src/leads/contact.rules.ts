@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
 import type { AuthUser } from '../auth/auth.types';
 import { MANUAL_LOST_REASONS } from './lead.constants';
 
@@ -12,10 +13,26 @@ export const CONTACT_ATTEMPT_LABELS: Record<ContactAttemptResult, string> = {
   WRONG_NUMBER: 'Sai số điện thoại',
 };
 
+// Liên hệ chỉ có giá trị trong phiên phụ trách hiện tại (từ assigned_at): đổi sale hoặc mở lại khách thì người nhận
+// phải liên hệ lại. leads.contacted_at giữ lần đầu tiên để xem lịch sử. Buổi xem có đến cũng là đã liên hệ được.
+// Biểu thức SQL dùng trong câu truy vấn có bảng leads mang bí danh l.
+export const SESSION_CONTACT_SQL = `(SELECT max(c.at) FROM (
+ SELECT l.contacted_at AS at
+ UNION ALL SELECT ce.created_at FROM lead_events ce WHERE ce.lead_id=l.id AND ce.type='CONTACTED'
+ UNION ALL SELECT cv.viewing_time FROM viewings cv WHERE cv.lead_id=l.id AND cv.status='ATTENDED'
+ ) c WHERE l.assigned_at IS NULL OR c.at>=l.assigned_at)`;
+
+export async function sessionContactedAt(m: Pick<EntityManager, 'query'>, leadId: number): Promise<Date | null> {
+  const [row] = await m.query<{ at: Date | null }[]>(`SELECT ${SESSION_CONTACT_SQL} AS at FROM leads l WHERE l.id=$1`, [leadId]);
+  return row?.at ?? null;
+}
+
 export interface ContactSnapshot {
   status: string;
   assignedUserId: number | null;
   contactedAt: Date | null;
+  // Lần liên hệ được trong phiên phụ trách hiện tại; null = người đang phụ trách chưa liên hệ được
+  sessionContactedAt: Date | null;
   firstResponseAt: Date | null;
 }
 
@@ -50,7 +67,7 @@ export function planContactMark(lead: ContactSnapshot, actor: AuthUser, now: Dat
       ...(!lead.contactedAt ? { contactedAt: now } : {}),
       ...(!lead.firstResponseAt ? { firstResponseAt: now } : {}),
     },
-    event: lead.contactedAt ? null : {
+    event: lead.sessionContactedAt ? null : {
       type: 'CONTACTED', actorUserId: actor.id, note: 'Nhân viên ghi nhận đã liên hệ được với khách',
     },
   };

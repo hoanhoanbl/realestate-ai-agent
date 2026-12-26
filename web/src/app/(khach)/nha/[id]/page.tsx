@@ -5,7 +5,7 @@ import { Suspense, useEffect, useState } from "react";
 import BookingForm from "@/components/BookingForm";
 import PropertyMedia from "@/components/PropertyMedia";
 import { BasicInfoSection, LocationSection, TagListSection } from "@/components/PropertySections";
-import { BackLink, Alert, CARD, Skeleton } from "@/components/ui";
+import { Alert, BackLink, Badge, CARD, Skeleton } from "@/components/ui";
 import { ApiError, formatVnd, getProperty, type Property } from "@/lib/api";
 import { bedroomsLabel, cityOf, formatBillion, formatNumber } from "@/lib/property";
 import { TELEGRAM_BOT_URL } from "@/lib/site";
@@ -92,7 +92,10 @@ function PropertyDetail() {
         {/* min-w-0: dải ảnh nhỏ cuộn ngang không được đẩy cột rộng ra trên điện thoại */}
         <div className="min-w-0 lg:col-span-3">
           <PropertyMedia property={property} />
-          <h1 className="mt-5 text-2xl font-bold text-slate-900">{property.name}</h1>
+          <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className="text-2xl font-bold text-slate-900">{property.name}</h1>
+            {property.status === "SOLD" && <Badge tone="red">Đã bán</Badge>}
+          </div>
           <p className="mt-1 text-slate-600">{property.address}</p>
 
           <dl className={`mt-5 grid grid-cols-2 gap-4 p-5 text-sm sm:grid-cols-4 ${CARD}`}>
@@ -162,7 +165,9 @@ function PropertyDetail() {
             <Alert tone="warning">
               {property.status === "RESERVED"
                 ? "Căn này đã có người đặt cọc nên tạm ngừng nhận lịch xem. Anh/chị có thể xem các căn khác."
-                : "Căn này hiện không nhận đặt lịch xem."}
+                : property.status === "SOLD"
+                  ? "Căn này đã bán nên không nhận lịch xem nữa. Mời anh/chị xem các căn khác ở trang chủ."
+                  : "Căn này hiện không nhận đặt lịch xem."}
             </Alert>
           )}
           <a

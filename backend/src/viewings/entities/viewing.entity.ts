@@ -30,6 +30,10 @@ export class Viewing {
   @Column({ default: 'NEW' })
   status: string;
 
+  // Lúc tạo buổi xem. Buổi có trước cột này để trống. Dùng để biết luồng 1 đã chấm điểm quá lâu chưa.
+  @Column({ name: 'created_at', type: 'timestamptz', nullable: true, default: () => 'now()' })
+  createdAt?: Date | null;
+
   // Link cho khách tự huỷ / xin đổi lịch (/lich/<token>). Lịch cũ trước khi có cột này thì để trống.
   @Index({ unique: true })
   @Column({ name: 'manage_token', type: 'varchar', length: 64, nullable: true })

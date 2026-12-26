@@ -105,3 +105,10 @@ if (require.main === module) {
   }
   console.log('PASS: FE-35 người nhận theo sale phụ trách, kênh thiếu, dự phòng quản lý, cách gọi cũ và kết quả từng kênh.');
 }
+
+// Thư báo khách: backend chỉ được coi là "đã gửi" sau khi email thật sự đi (webhook trả lời ở node cuối)
+{
+  const wf = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'n8n-workflows', 'backend-gui-thong-bao.json'), 'utf8'));
+  const hook = wf.nodes.find((n) => n.name === 'Backend báo khách');
+  require('node:assert').strictEqual(hook.parameters.responseMode, 'lastNode');
+}

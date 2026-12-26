@@ -43,6 +43,8 @@ export default function PropertiesAdminPage() {
   const session = useSession();
   const [items, setItems] = useState<Property[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
   // null = đóng popup, "new" = thêm mới, còn lại là căn đang sửa
   const [editing, setEditing] = useState<Property | "new" | null>(null);
@@ -81,43 +83,77 @@ export default function PropertiesAdminPage() {
 
   // Đổi trạng thái căn. RESERVED do hợp đồng cọc quyết định nên không có nút; backend báo lỗi nếu còn hợp đồng.
   async function changeStatus(p: Property, next: PropertyStatus) {
+    const open = p.openViewings ?? 0;
     const question = {
-      HIDDEN: { title: "Ẩn căn này khỏi trang khách?", description: `${p.name}. Các lịch xem đã đặt vẫn giữ nguyên.`, confirmLabel: "Ẩn căn", icon: "eyeOff" as const },
-      SOLD: { title: "Đánh dấu đã bán?", description: `${p.name}. Căn sẽ không còn hiện ở trang khách.`, confirmLabel: "Đã bán", icon: "check" as const, tone: "green" as const },
+      HIDDEN: {
+        title: "Ẩn căn này khỏi trang khách?",
+        description: p.name,
+        note: open > 0 ? `Căn còn ${open} lịch xem đang chờ. Ẩn căn không huỷ các lịch này, hãy báo khách nếu không cho xem nữa.` : undefined,
+        confirmLabel: "Ẩn căn",
+        icon: "eyeOff" as const,
+      },
+      SOLD: {
+        title: "Đánh dấu đã bán?",
+        description: `${p.name}. Căn sẽ không còn trong danh sách ở trang khách.`,
+        note: open > 0 ? `${open} lịch xem đang chờ của khách khác sẽ bị huỷ, khách có email được báo ngay.` : undefined,
+        confirmLabel: "Đã bán",
+        icon: "check" as const,
+        tone: "green" as const,
+      },
       AVAILABLE: null,
       RESERVED: null,
     }[next];
     if (question && !(await ask(question))) return;
     setError(null);
+    setMessage(null);
+    setBusyId(p.id);
     try {
-      await updateProperty(p.id, { status: next });
+      const { cancelledViewings = 0 } = await updateProperty(p.id, { status: next });
+      setMessage(
+        next === "HIDDEN"
+          ? `Đã ẩn ${p.name}.`
+          : next === "SOLD"
+            ? `Đã đánh dấu ${p.name} là đã bán.${cancelledViewings > 0 ? ` Đã huỷ ${cancelledViewings} lịch xem của khách khác.` : ""}`
+            : `${p.name} đã hiện lại ở trang khách.`,
+      );
       reload();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Thao tác thất bại.");
+    } finally {
+      setBusyId(null);
     }
   }
 
   // Nút thao tác của một căn: dùng chung cho thẻ (điện thoại) và bảng (máy tính)
   const rowActions = (p: Property) => (
-    <span className="inline-flex items-center gap-1.5">
+    <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
       {p.status === "AVAILABLE" && (
-        <button type="button" className={rowActionClass()} aria-label={`Ẩn ${p.name}`} onClick={() => changeStatus(p, "HIDDEN")}>
+        <button type="button" className={rowActionClass()} disabled={busyId !== null} aria-label={`Ẩn ${p.name}`} onClick={() => changeStatus(p, "HIDDEN")}>
           Ẩn
         </button>
       )}
       {p.status === "HIDDEN" && (
-        <button type="button" className={rowActionClass()} aria-label={`Hiện lại ${p.name}`} onClick={() => changeStatus(p, "AVAILABLE")}>
+        <button type="button" className={rowActionClass()} disabled={busyId !== null} aria-label={`Hiện lại ${p.name}`} onClick={() => changeStatus(p, "AVAILABLE")}>
           Hiện lại
         </button>
       )}
       {p.status === "RESERVED" && (
-        <button type="button" className={rowActionClass()} aria-label={`Đánh dấu đã bán ${p.name}`} onClick={() => changeStatus(p, "SOLD")}>
+        <button
+          type="button"
+          className={`${rowActionClass()} disabled:cursor-not-allowed disabled:opacity-60`}
+          disabled={busyId !== null || !!p.sellBlockedReason}
+          aria-label={`Đánh dấu đã bán ${p.name}`}
+          onClick={() => changeStatus(p, "SOLD")}
+        >
           Đã bán
         </button>
       )}
       <button type="button" className={rowActionClass("main")} aria-label={`Sửa ${p.name}`} onClick={() => setEditing(p)}>
         Sửa
       </button>
+      {p.status === "RESERVED" && p.sellBlockedReason && (
+        <span className="w-full max-w-64 whitespace-normal text-right text-xs text-slate-600">Chưa bán được: {p.sellBlockedReason}.</span>
+      )}
     </span>
   );
 
@@ -161,8 +197,17 @@ export default function PropertiesAdminPage() {
       />
 
       {error && <Alert className="mt-4">{error}</Alert>}
+      {message && <Alert tone="success" className="mt-4">{message}</Alert>}
 
-      <PropertyFormModal target={editing} onClose={() => setEditing(null)} onSaved={reload} />
+      <PropertyFormModal
+        target={editing}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setError(null);
+          setMessage(editing === "new" ? "Đã thêm căn nhà." : "Đã lưu thông tin căn nhà.");
+          reload();
+        }}
+      />
       {dialog}
 
       <DataTable

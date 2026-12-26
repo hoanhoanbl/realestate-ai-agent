@@ -99,7 +99,6 @@ const LOST_NOTE_PATTERN = /-> LOST:\s*([A-Z_]+)/;
 // Vietnamese letters do not follow JavaScript's ASCII word-boundary rules.
 const wholeTerm = (terms: string) =>
   new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}])(?:${terms})(?![\p{L}\p{M}\p{N}])`, 'u');
-const ASSIGNMENT_CLOCK_SKEW_MS = 3000;
 const REASONS: Record<string, RegExp> = {
   PRICE: wholeTerm('giá|gia cao|đắt|dat qua|ngân sách|ngan sach|chi phí|chi phi'),
   LOCATION: wholeTerm('vị trí|vi tri|khu vực|khu vuc|xa|đường|duong|di chuyển|di chuyen'),
@@ -108,6 +107,63 @@ const REASONS: Record<string, RegExp> = {
     wholeTerm('xuống cấp|xuong cap|ẩm|am moc|hư|hu hong|sửa chữa|sua chua|tình trạng|tinh trang'),
   LEGAL: wholeTerm('pháp lý|phap ly|sổ đỏ|so do|sổ hồng|so hong|giấy tờ|giay to'),
 };
+interface Session {
+  at: Date;
+  id: number | null;
+}
+// leads.assigned_at ghi theo đồng hồ của backend, sự kiện giao khách theo đồng hồ của DB: cùng một lần giao
+// lệch nhau vài mili giây. Hai mốc cùng người cách nhau dưới 5 giây là một phiên.
+const SAME_SESSION_MS = 5000;
+
+function assignmentSessions(input: BreakdownInput) {
+  const history = new Map<number, Session[]>();
+  let unparsedAssignments = 0;
+  const events = [...input.assignments].sort(
+    (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id,
+  );
+  for (const e of events) {
+    const rows = history.get(e.leadId) ?? [];
+    const last = rows.at(-1);
+    let id: number | null;
+    if (e.type === 'LEAD_REOPENED') {
+      // Mở lại khách mà không đổi sale: người đang giữ bắt đầu phiên mới
+      id = last?.id ?? null;
+    } else {
+      // Compatibility with FE-33's immutable assignment notes. Never parse arbitrary customer notes.
+      const pattern =
+        e.type === 'LEAD_REASSIGNED'
+          ? /^(?:\d+|chưa có) -> (\d+) \(/
+          : /^(?:(?:\d+|chưa có) -> )?(\d+) \(/;
+      const match = pattern.exec(e.note ?? '');
+      id =
+        match && Number.isSafeInteger(Number(match[1]))
+          ? Number(match[1])
+          : null;
+      if (id === null) unparsedAssignments++;
+    }
+    const repeated =
+      last?.id === id && +e.createdAt - +last.at <= SAME_SESSION_MS;
+    if (!repeated) rows.push({ at: e.createdAt, id });
+    history.set(e.leadId, rows);
+  }
+  for (const l of input.leads) {
+    if (!l.assignedAt) continue;
+    const rows = history.get(l.id) ?? [];
+    const near = rows.filter(
+      (r) => Math.abs(+r.at - +l.assignedAt!) <= SAME_SESSION_MS,
+    );
+    if (!near.some((r) => r.id === l.assignedUserId)) {
+      // assigned_at biết chắc người đang giữ: điền cho sự kiện không đọc được, không thì là phiên chưa có sự kiện
+      const unknown = near.find((r) => r.id === null);
+      if (unknown) unknown.id = l.assignedUserId;
+      else rows.push({ at: l.assignedAt, id: l.assignedUserId });
+    }
+    rows.sort((a, b) => +a.at - +b.at);
+    history.set(l.id, rows);
+  }
+  return { history, unparsedAssignments };
+}
+
 export function buildReportBreakdowns(
   input: BreakdownInput,
   from: Date,
@@ -118,44 +174,7 @@ export function buildReportBreakdowns(
     date !== null && date >= from && date < to && date <= asOf;
   const users = new Map(input.users.map((u) => [u.id, u]));
   const leads = new Map(input.leads.map((l) => [l.id, l]));
-  const history = new Map<
-    number,
-    { at: Date; id: number | null; sequence: number }[]
-  >();
-  let unparsedAssignments = 0;
-  for (const e of input.assignments) {
-    // Compatibility with FE-33's immutable assignment notes. Never parse arbitrary customer notes.
-    const pattern =
-      e.type === 'LEAD_REASSIGNED'
-        ? /^(?:\d+|chưa có) -> (\d+) \(/
-        : /^(?:(?:\d+|chưa có) -> )?(\d+) \(/;
-    const match = pattern.exec(e.note ?? '');
-    const id =
-      match && Number.isSafeInteger(Number(match[1])) ? Number(match[1]) : null;
-    if (id === null) unparsedAssignments++;
-    const rows = history.get(e.leadId) ?? [];
-    rows.push({ at: e.createdAt, id, sequence: e.id });
-    history.set(e.leadId, rows);
-  }
-  for (const l of input.leads) {
-    const rows = history.get(l.id) ?? [];
-    if (l.assignedAt) {
-      // Only reconcile the current snapshot with the latest logged assignment.
-      // Separate assignment events, including rapid transfers, stay separate.
-      const latest = rows.reduce<(typeof rows)[number] | undefined>((prev, row) =>
-        !prev || row.at > prev.at || (+row.at === +prev.at && row.sequence > prev.sequence) ? row : prev, undefined);
-      if (latest && latest.id === l.assignedUserId &&
-          Math.abs(+latest.at - +l.assignedAt) <= ASSIGNMENT_CLOCK_SKEW_MS) {
-        latest.at = l.assignedAt;
-      } else {
-        rows.push({ at: l.assignedAt, id: l.assignedUserId, sequence: -1 });
-      }
-    }
-    rows.sort(
-      (a, b) => a.at.getTime() - b.at.getTime() || a.sequence - b.sequence,
-    );
-    history.set(l.id, rows);
-  }
+  const { history, unparsedAssignments } = assignmentSessions(input);
   const ownerAt = (leadId: number, date: Date) => {
     const rows = history.get(leadId) ?? [];
     let id: number | null = null;
@@ -362,10 +381,7 @@ function computeCareMetrics(
   from: Date,
   to: Date,
   asOf: Date,
-  assignmentHistory: Map<
-    number,
-    { at: Date; id: number | null; sequence: number }[]
-  >,
+  assignmentHistory: Map<number, Session[]>,
 ): CareMetrics {
   const effectiveTo = asOf < to ? asOf : to;
   const inPeriod = (date: Date | null) =>
@@ -415,22 +431,20 @@ function computeCareMetrics(
   let unknownSessions = 0;
   let totalMinutes = 0;
 
+  // Dữ liệu cũ không có sự kiện CONTACTED đi kèm: buổi xem có đến tính là đã liên hệ được.
+  // Khách đã có sự kiện CONTACTED thì chỉ tính sự kiện (điểm danh "Có đến" tự ghi CONTACTED).
+  const attendedByLead = new Map<number, Date[]>();
+  for (const v of input.viewings) {
+    if (v.status !== 'ATTENDED' || !v.viewingTime || v.viewingTime > asOf) continue;
+    attendedByLead.set(v.leadId, [...(attendedByLead.get(v.leadId) ?? []), v.viewingTime]);
+  }
+  const firstContact = (leadId: number, start: Date | null, end: Date) => {
+    const inSession = (c: Date) => (start === null || c >= start) && c < end;
+    return (contactedByLead.get(leadId) ?? attendedByLead.get(leadId))?.find(inSession);
+  };
+
   for (const [leadId, rows] of assignmentHistory) {
-    // Deduplicate identical (timestamp, assignee) pairs caused by combining lead.assignedAt with its event row.
-    const sessions: { at: Date; id: number | null }[] = [];
-    for (const row of rows) {
-      if (row.at > asOf) break;
-      const last = sessions[sessions.length - 1];
-      if (
-        last &&
-        last.at.getTime() === row.at.getTime() &&
-        last.id === row.id
-      ) {
-        continue;
-      }
-      sessions.push({ at: row.at, id: row.id });
-    }
-    const contacts = contactedByLead.get(leadId) ?? [];
+    const sessions = rows.filter((row) => row.at <= asOf);
     for (let i = 0; i < sessions.length; i++) {
       const session = sessions[i];
       if (!inPeriod(session.at)) continue;
@@ -443,12 +457,10 @@ function computeCareMetrics(
         i + 1 < sessions.length && sessions[i + 1].at < effectiveTo
           ? sessions[i + 1].at
           : effectiveTo;
-      const firstContact = contacts.find(
-        (c) => c >= session.at && c < nextStart,
-      );
-      if (firstContact) {
+      const contact = firstContact(leadId, session.at, nextStart);
+      if (contact) {
         contactedSessions++;
-        totalMinutes += (firstContact.getTime() - session.at.getTime()) / 60000;
+        totalMinutes += (contact.getTime() - session.at.getTime()) / 60000;
       } else {
         unreachedSessions++;
       }
@@ -458,7 +470,6 @@ function computeCareMetrics(
   const unreachedAfterDay7Leads = new Set<number>();
   for (const task of ladderDay7Tasks) {
     if (!inPeriod(task.completedAt)) continue;
-    const contacts = contactedByLead.get(task.leadId) ?? [];
     // Find the session start active when step 7 completed so a prior session's contact does not hide it.
     const rows = assignmentHistory.get(task.leadId) ?? [];
     let sessionStart: Date | null = null;
@@ -470,10 +481,8 @@ function computeCareMetrics(
       }
       sessionStart = row.at;
     }
-    const contactedInSession = contacts.some(
-      (c) => c < sessionEnd && (sessionStart === null || c >= sessionStart),
-    );
-    if (!contactedInSession) unreachedAfterDay7Leads.add(task.leadId);
+    if (!firstContact(task.leadId, sessionStart, sessionEnd))
+      unreachedAfterDay7Leads.add(task.leadId);
   }
 
   const lostByReason: Record<string, number> = {};

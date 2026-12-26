@@ -68,6 +68,12 @@ export const LEAD_EVENT_TYPES = [
   'CARE_EMAIL_CONSENT_REVOKED',
   'LADDER_BLOCKED',
   'RESCHEDULE_TASK_RESOLVED',
+  // Rà soát trước v0.5.0: sửa thông tin khách, thư chốt lịch không gửi được, huỷ hợp đồng sau ký, sale bỏ qua thư L9
+  'LEAD_UPDATED',
+  'VIEWING_CONFIRMATION_FAILED',
+  'CONTRACT_CANCELLED',
+  'PROPERTY_REOPENED',
+  'LADDER_SKIPPED',
 ];
 
 // Sự kiện tính là "có hoạt động" cho bộ đếm im lặng của luồng 9 (design D3). Là danh sách cho phép:
@@ -143,6 +149,12 @@ export function maskEmailAddress(email: string | null | undefined): string | nul
   if (!local || !domain) return null;
   const shown = local.length <= 2 ? local[0] : local.slice(0, 2);
   return `${shown}***@${domain}`;
+}
+
+// 0905123456 -> 0905***456
+export function maskPhone(phone: string | null | undefined): string | null {
+  const digits = String(phone ?? '').replace(/\D/g, '');
+  return digits.length < 8 ? null : `${digits.slice(0, 4)}***${digits.slice(-3)}`;
 }
 
 export function hasValidCareEmailConsent(input: {

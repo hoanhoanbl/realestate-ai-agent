@@ -1,4 +1,4 @@
-import { clearSession, getToken, type SessionUser } from "@/lib/auth";
+import { clearSession, getToken, loginPath, type SessionUser } from "@/lib/auth";
 
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8081/api";
@@ -18,6 +18,8 @@ export const FEEDBACK_WORK_OUTCOMES: Record<string, string> = {
 };
 export interface FeedbackWorkInput {
   version: number; outcome: string; note: string; complete?: boolean; nextDueAt?: string; propertyId?: number; viewingTime?: string;
+  // Chỉ gửi khi outcome là NOT_BUYING
+  lostReason?: LostReason;
 }
 export interface FeedbackAlertReview { id: number; workId: number; kind: string; state: string; error: string | null }
 export function getFeedbackWork(filter = "OPEN", leadId?: number): Promise<FeedbackWork[]> {
@@ -128,6 +130,9 @@ export interface Property {
   features?: string[] | null;
   furniture?: string[] | null;
   nearby?: NearbyPlace[] | null;
+  // Chỉ danh sách quản trị trả: số lịch xem đang chờ, và lý do chưa đánh dấu "Đã bán" được (null = được)
+  openViewings?: number;
+  sellBlockedReason?: string | null;
 }
 
 export interface PanoramaRoom {
@@ -191,6 +196,8 @@ export interface LeadEvent {
 
 // GET /leads/:id trả thêm viewing và property (null nếu khách chưa có lịch)
 export type LeadDetail = Lead & {
+  // Lần liên hệ được trong phiên của người đang phụ trách; null khi phiên này chưa liên hệ được (FE-44)
+  sessionContactedAt: string | null;
   assignedUser: { id: number; name: string; email: string; role: "SALE" | "MANAGER"; telegramChatId: string | null; acceptingLeads: boolean } | null;
   viewing: Viewing | null;
   property: Property | null;
@@ -198,6 +205,12 @@ export type LeadDetail = Lead & {
   otherBookings: OtherBooking[];
   // Mọi buổi xem của khách, mới nhất trước (FE-34)
   viewings: ViewingHistoryItem[];
+  // Nút Duyệt còn phải chờ AI chấm điểm (hết hiệu lực sau 10 phút)
+  approvalBlocked: boolean;
+  // Thư chốt lịch / báo giờ mới cho giờ hẹn hiện tại; null là chưa có kết quả
+  confirmationMail: "SENT" | "FAILED" | null;
+  // Khách đang xin đổi giờ mà chưa ai xử lý
+  rescheduleRequest: { note: string | null; dueAt: string; requestedAt: string } | null;
 };
 
 export interface ViewingHistoryItem {
@@ -223,7 +236,8 @@ export const EVENT_LABELS: Record<string, string> = {
   LEAD_CREATED: "Tiếp nhận khách",
   LEAD_ASSIGNED: "Gán người phụ trách",
   LEAD_REASSIGNED: "Chuyển người phụ trách",
-  LEAD_REOPENED: "Khách quay lại",
+  LEAD_REOPENED: "Mở lại khách",
+  LEAD_UPDATED: "Sửa thông tin khách",
   NOTE_ADDED: "Ghi chú",
   RESPONSE_OVERDUE: "Quá hạn phản hồi",
   AI_SCORED: "AI chấm điểm",
@@ -252,6 +266,7 @@ export const EVENT_LABELS: Record<string, string> = {
   CONTRACT_SIGNED: "Khách ký hợp đồng",
   CONTRACT_REJECTED: "Hợp đồng bị từ chối",
   CONTRACT_EXPIRED: "Hợp đồng hết hạn",
+  CONTRACT_CANCELLED: "Huỷ hợp đồng đã ký",
   FOLLOWUP_FAILED: "Follow-up bị lỗi",
   STATUS_CHANGED: "Đổi trạng thái",
   VIEWING_NO_SHOW: "Khách không đến xem",
@@ -262,16 +277,19 @@ export const EVENT_LABELS: Record<string, string> = {
   DEPOSIT_RECEIVED: "Đã nhận tiền cọc",
   PROPERTY_RESERVED: "Căn chuyển sang giữ cọc",
   PROPERTY_SOLD: "Căn đã bán",
+  PROPERTY_REOPENED: "Căn mở bán lại",
   CONTACTED: "Đã liên hệ được khách",
   CONTACT_ATTEMPTED: "Đã gọi, chưa liên hệ được",
   LADDER_STEP_SENT: "Đã nhắc theo bậc follow-up",
   LADDER_APPROVED: "Nhân viên duyệt thư gửi khách",
+  LADDER_SKIPPED: "Nhân viên bỏ qua lời nhắc",
   LEAD_STALE_CLOSED: "Đóng khách im lặng quá 14 ngày",
   REBOOK_INVITE_SENT: "Đã mời khách hẹn xem lại",
   REBOOK_INVITE_SKIPPED: "Không gửi thư mời hẹn lại",
   CONTRACT_PRICE_AGREED: "Ghi giá thoả thuận",
   CONTRACT_ARCHIVED: "Lưu bản hợp đồng đã ký",
   VIEWING_CONFIRMATION_SENT: "Đã gửi thư xác nhận lịch",
+  VIEWING_CONFIRMATION_FAILED: "Chưa gửi được thư xác nhận lịch",
   CARE_EMAIL_CONSENT_GRANTED: "Khách cấp quyền nhận email chăm sóc",
   CARE_EMAIL_CONSENT_REVOKED: "Khách rút quyền nhận email chăm sóc",
   LADDER_BLOCKED: "Chặn gửi thư chăm sóc L9",
@@ -296,9 +314,10 @@ export interface CreateViewingInput {
   website?: string;
 }
 
+// Đường công khai: chỉ trả mã, không trả thông tin khách
 export interface CreateViewingResult {
-  viewing: Viewing;
-  lead: Lead;
+  viewing: Pick<Viewing, "id" | "viewingTime">;
+  lead: Pick<Lead, "id">;
 }
 
 export interface Stats {
@@ -337,30 +356,33 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     );
   }
 
-  if (!res.ok) {
-    // Token hết hạn: xoá phiên và đưa về trang đăng nhập
-    if (res.status === 401 && token) {
-      clearSession();
-      if (!window.location.pathname.startsWith("/admin/login")) {
-        // tải lại cả trang để xoá sạch dữ liệu của phiên cũ
-        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        window.location.href = "/admin/login";
-      }
-    }
-    let message = `Lỗi ${res.status}`;
-    try {
-      const body = await res.json();
-      const detail = Array.isArray(body.message)
-        ? body.message.join("; ")
-        : body.message;
-      if (detail) message = detail;
-    } catch {
-      // giữ thông báo mặc định
-    }
-    throw new ApiError(message, res.status);
-  }
+  if (!res.ok) await throwApiError(res, token);
 
   return (await res.json()) as T;
+}
+
+// Dùng chung cho mọi lời gọi có kèm token, kể cả tải file
+async function throwApiError(res: Response, token: string | null): Promise<never> {
+  // Token hết hạn: xoá phiên và đưa về trang đăng nhập. Bỏ qua nếu token đã được thay (vừa đổi mật khẩu)
+  if (res.status === 401 && token && getToken() === token) {
+    const current = window.location.pathname + window.location.search;
+    clearSession();
+    if (!window.location.pathname.startsWith("/admin/login")) {
+      // tải lại cả trang để xoá sạch dữ liệu của phiên cũ
+      window.location.href = loginPath(current);
+    }
+  }
+  let message = `Lỗi ${res.status}`;
+  try {
+    const body = await res.json();
+    const detail = Array.isArray(body.message)
+      ? body.message.join("; ")
+      : body.message;
+    if (detail) message = detail;
+  } catch {
+    // giữ thông báo mặc định
+  }
+  throw new ApiError(message, res.status);
 }
 
 export function getProperties(): Promise<Property[]> {
@@ -408,8 +430,9 @@ export function createProperty(input: PropertyInput): Promise<Property> {
   });
 }
 
-export function updateProperty(id: number, input: Partial<PropertyInput>): Promise<Property> {
-  return request<Property>(`/properties/${id}`, {
+// cancelledViewings: số lịch xem đã huỷ khi chuyển sang "Đã bán"
+export function updateProperty(id: number, input: Partial<PropertyInput>): Promise<Property & { cancelledViewings?: number }> {
+  return request(`/properties/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -467,7 +490,16 @@ export async function getLeadFeedback(leadId: number): Promise<Feedback | null> 
 
 // ---- Hợp đồng đặt cọc ----
 
-export type ContractStatus = "DRAFTING" | "PENDING_APPROVAL" | "SENT" | "SIGNED" | "REJECTED" | "EXPIRED";
+export type ContractStatus = "DRAFTING" | "PENDING_APPROVAL" | "SENT" | "SIGNED" | "REJECTED" | "EXPIRED" | "CANCELLED";
+
+// Cách xử lý tiền cọc khi huỷ hợp đồng đã ký (Điều 4)
+export type ContractSettlement = "NOT_RECEIVED" | "FORFEITED" | "REFUNDED" | "COMPENSATED";
+export const SETTLEMENT_LABELS: Record<ContractSettlement, string> = {
+  NOT_RECEIVED: "Chưa nhận cọc",
+  FORFEITED: "Khách mất cọc",
+  REFUNDED: "Hoàn cọc cho khách",
+  COMPENSATED: "Hoàn cọc và bồi thường",
+};
 
 export interface ContractRow {
   id: number;
@@ -514,6 +546,15 @@ export interface ContractDetail {
   // Bản lưu trữ PDF đã ký (FE-48); null là chưa lưu. Backend không trả đường dẫn file.
   archive?: ContractArchive | null;
   expiresAt: string | null;
+  // Hạn quản lý duyệt, và ngày hết giữ căn (30 ngày từ lúc tạo hợp đồng)
+  approvalDueAt: string | null;
+  holdUntil: string | null;
+  // Chỉ có khi quản lý huỷ hợp đồng đã ký
+  cancelledAt: string | null;
+  cancelledBy: string | null;
+  cancelReason: string | null;
+  settlement: ContractSettlement | null;
+  refundAmount: string | number | null;
   createdAt: string;
   signUrl: string | null;
   lead: { id: number; name: string; email: string | null; phone: string } | null;
@@ -558,16 +599,7 @@ export async function downloadSignedFile(id: number): Promise<{ blob: Blob; file
   } catch {
     throw new ApiError(`Không kết nối được backend (${API_URL}). Hãy kiểm tra backend đã chạy chưa.`, 0);
   }
-  if (!res.ok) {
-    let message = `Lỗi ${res.status}`;
-    try {
-      const body = await res.json();
-      if (body.message) message = Array.isArray(body.message) ? body.message.join("; ") : body.message;
-    } catch {
-      // giữ thông báo mặc định
-    }
-    throw new ApiError(message, res.status);
-  }
+  if (!res.ok) await throwApiError(res, token);
   const fileName = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `HD-${id}.pdf`;
   return { blob: await res.blob(), fileName, verified: res.headers.get("X-Archive-Verified") === "true" };
 }
@@ -600,15 +632,28 @@ export function retryContractArchive(id: number): Promise<ArchiveRetryResult> {
   return request<ArchiveRetryResult>(`/contracts/${id}/archive-retry`, { method: "POST" });
 }
 
-export function approveContract(id: number): Promise<{ ok: true }> {
+// emailSent=false: chưa gửi được thư cho khách, quản lý phải tự gửi link ký
+export function approveContract(id: number): Promise<{ ok: true; emailSent: boolean; signUrl: string | null }> {
   return request(`/contracts/${id}/approve`, { method: "POST" });
 }
 
-export function rejectContract(id: number, reason: string): Promise<{ ok: true }> {
+// Chờ duyệt thì là từ chối; đã gửi khách thì là rút lại (emailSent: đã báo khách bằng email chưa)
+export function rejectContract(id: number, reason: string): Promise<{ ok: true; emailSent?: boolean }> {
   return request(`/contracts/${id}/reject`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ reason }),
+  });
+}
+
+export function cancelSignedContract(
+  id: number,
+  body: { settlement: ContractSettlement; refundAmount?: number; reason: string },
+): Promise<ContractDetail> {
+  return request<ContractDetail>(`/contracts/${id}/cancel-signed`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
 }
 
@@ -630,8 +675,9 @@ export interface SignInfo {
   approvedBy: string | null;
   signedAt: string | null;
   signerName: string | null;
-  // Chỉ có khi hợp đồng đã ký
+  // Chỉ có khi hợp đồng đã ký (kể cả đã huỷ sau khi ký)
   signature: string | null;
+  cancelledAt: string | null;
 }
 
 export function getSignInfo(token: string): Promise<SignInfo> {
@@ -759,11 +805,28 @@ export function reassignLead(id: number, assignedUserId: number, note?: string):
   return request(`/leads/${id}/assignee`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignedUserId, note }) });
 }
 
+// Chỉ gửi ô đã đổi. Số điện thoại: chỉ quản lý.
+export interface UpdateLeadInput {
+  name?: string;
+  phone?: string;
+  email?: string | null;
+  budget?: number | null;
+  needs?: string | null;
+}
+
+export function updateLeadInfo(id: number, input: UpdateLeadInput): Promise<Lead> {
+  return request(`/leads/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+}
+
+export function reopenLead(id: number, input: { note?: string; assignedUserId?: number }): Promise<Lead> {
+  return request(`/leads/${id}/reopen`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+}
+
 export function addLeadNote(id: number, note: string): Promise<LeadEvent> {
   return request(`/leads/${id}/notes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) });
 }
 
-export type AssigneeOption = Pick<UserAccount, "id" | "name" | "role" | "acceptingLeads">;
+export type AssigneeOption = Pick<UserAccount, "id" | "name" | "role" | "acceptingLeads" | "active">;
 export type UserRoutingInfo = Pick<UserAccount, "id" | "name" | "email" | "role" | "acceptingLeads" | "telegramChatId">;
 export function getMyRouting(): Promise<UserRoutingInfo> {
   return request("/users/me/routing");
@@ -858,6 +921,8 @@ export interface Funnel {
   total: number;
   byStatus: Record<LeadStatus, number>;
   conversionRate: number;
+  // Khách từng ký, kể cả hợp đồng sau đó bị huỷ
+  signedLeads: number;
   pendingApproval: number;
   failedAutomation: number;
   viewingsToday: number;
@@ -906,8 +971,66 @@ export function getSchedule(): Promise<ScheduleRow[]> {
   return request<ScheduleRow[]>("/viewings/schedule");
 }
 
-export function approveLead(id: number): Promise<{ via: "resume" | "manual" }> {
+// Thư báo khách sau khi lịch đã lưu. SENDING: đang gửi. NO_EMAIL, FAILED: khách không nhận được thư, nhân viên phải gọi báo.
+export type VisitMail = "SENDING" | "NO_EMAIL" | "FAILED";
+
+// Kết quả một thao tác để hiện cho nhân viên; call = còn phải gọi điện báo khách
+export interface ActionResult {
+  text: string;
+  call?: boolean;
+}
+export function withMail(done: string, mail: VisitMail | null | undefined, sending: string): ActionResult {
+  if (mail === "NO_EMAIL") return { text: `${done} Khách không có email, hãy gọi điện báo khách.`, call: true };
+  if (mail === "FAILED") return { text: `${done} Chưa gửi được thư, hãy gọi điện báo khách.`, call: true };
+  return { text: mail === "SENDING" ? `${done} ${sending}` : done };
+}
+
+// Duyệt là chốt lịch ngay, không phụ thuộc thư gửi được hay không
+export function approveLead(id: number): Promise<{ ok: true; mail: VisitMail }> {
   return request(`/leads/${id}/approve`, { method: "POST" });
+}
+
+// Nhân viên đặt lịch hộ khách, lịch được chốt luôn
+export function bookViewing(leadId: number, propertyId: number, viewingTime: string): Promise<{ viewing: Viewing; mail: VisitMail }> {
+  return request(`/leads/${leadId}/viewings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ propertyId, viewingTime }),
+  });
+}
+
+// Khách đồng ý giữ giờ cũ: đóng yêu cầu đổi giờ và báo khách lịch không đổi
+export function keepViewingTime(viewingId: number): Promise<{ mail: VisitMail | null }> {
+  return request(`/viewings/${viewingId}/reschedule-task/resolve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ note: "Khách đồng ý giữ giờ cũ" }),
+  });
+}
+
+// Lần gửi chưa rõ kết quả, chờ quản lý đối soát (chỉ quản lý)
+export interface DeliveryReview {
+  id: number;
+  workflow: "L1B" | "L2" | "L3" | "L5" | "L9";
+  actionType: string;
+  entityType: string;
+  entityId: number;
+  leadId: number | null;
+  leadName: string | null;
+  recipientMasked: string | null;
+  reason: string | null;
+  attemptedAt: string;
+  metadata: { viewingTime?: string } | null;
+}
+export function getDeliveryReview(): Promise<DeliveryReview[]> {
+  return request("/delivery-actions/review");
+}
+export function resolveDelivery(id: number, resolution: "delivered" | "not-delivered", note: string): Promise<unknown> {
+  return request(`/delivery-actions/review/${id}/resolve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ resolution, note }),
+  });
 }
 
 export const CONTACT_ATTEMPT_OPTIONS = [
@@ -918,7 +1041,7 @@ export const CONTACT_ATTEMPT_OPTIONS = [
 ] as const;
 export type ContactAttemptResult = (typeof CONTACT_ATTEMPT_OPTIONS)[number]["value"];
 
-export function markLeadContacted(id: number): Promise<Lead & { contactedAt: string }> {
+export function markLeadContacted(id: number): Promise<Lead & { sessionContactedAt: string }> {
   return request(`/leads/${id}/contacted`, { method: "POST" });
 }
 
@@ -948,18 +1071,21 @@ export function recordAttendance(
     | { outcome: "ATTENDED"; note?: string }
     | { outcome: "NO_SHOW"; next: "CLOSE"; note?: string }
     | { outcome: "NO_SHOW"; next: "RESCHEDULE"; viewingTime: string; note?: string },
-): Promise<Lead> {
-  return request<Lead>(`/viewings/${viewingId}/attendance`, {
+): Promise<Lead & { mail?: VisitMail | null }> {
+  return request(`/viewings/${viewingId}/attendance`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 }
 
-// Được ghi nhận buổi xem từ 30 phút trước giờ hẹn (giống backend)
+// "Khách có đến" ghi được từ 30 phút trước giờ hẹn; "không đến" chỉ từ đúng giờ hẹn (giống backend)
 export const ATTENDANCE_GRACE_MS = 30 * 60 * 1000;
 export function viewingStarted(iso: string): boolean {
   return Date.now() >= new Date(iso).getTime() - ATTENDANCE_GRACE_MS;
+}
+export function viewingDue(iso: string): boolean {
+  return Date.now() >= new Date(iso).getTime();
 }
 
 // ---- Việc cần làm trên trang Tổng quan ----
@@ -979,6 +1105,11 @@ export interface TaskRow {
   assigneeName?: string | null;
   dueAt?: string;
   requestCount?: number;
+  propertyStatus?: PropertyStatus;
+  cancelledAt?: string;
+  contractId?: number;
+  signedAt?: string | null;
+  holdUntil?: string | null;
 }
 
 export interface Tasks {
@@ -987,6 +1118,10 @@ export interface Tasks {
   notInterested: TaskRow[];
   reservedBackups: TaskRow[];
   customerRequests: TaskRow[];
+  customerCancelled: TaskRow[];
+  depositUnconfirmed: TaskRow[];
+  // Chỉ quản lý nhận được dữ liệu; sale luôn nhận mảng rỗng
+  holdExpired: TaskRow[];
 }
 
 export function getTasks(): Promise<Tasks> {
@@ -995,7 +1130,6 @@ export function getTasks(): Promise<Tasks> {
 
 // ---- Khách tự quản lý lịch qua link /lich/<token> ----
 export interface ManageBookingInfo {
-  leadName: string;
   propertyName: string | null;
   propertyAddress: string | null;
   viewingTime: string | null;
@@ -1053,7 +1187,7 @@ export function getStaffLink(token: string): Promise<StaffLinkInfo> {
   return request<StaffLinkInfo>(`/viewings/staff-links/${encodeURIComponent(token)}`);
 }
 
-export function confirmStaffLink(token: string): Promise<{ ok: true; action: "approve" | "reschedule"; already?: true }> {
+export function confirmStaffLink(token: string): Promise<{ ok: true; action: "approve" | "reschedule"; already?: true; mail?: VisitMail }> {
   return request(`/viewings/staff-links/${encodeURIComponent(token)}/confirm`, { method: "POST" });
 }
 
@@ -1080,6 +1214,9 @@ export interface LadderLinkInfo {
   suggestion: { action: LadderSuggestionAction; reason: string; emailDraft: string | null };
   // true khi state là OPEN, không có refusal và suggestion.action khác WAIT.
   canSend: boolean;
+  // Đã duyệt nhưng lần gửi trước chưa tới được n8n: gửi lại đúng approvedText, không sửa được nữa
+  retryPending: boolean;
+  approvedText: string | null;
 }
 
 export type LadderDecision = "SEND" | "SKIP";
@@ -1103,8 +1240,8 @@ export function confirmLadderLink(
   });
 }
 
-export function rescheduleViewing(viewingId: number, viewingTime: string): Promise<Viewing> {
-  return request<Viewing>(`/viewings/${viewingId}`, {
+export function rescheduleViewing(viewingId: number, viewingTime: string): Promise<Viewing & { mail: VisitMail | null }> {
+  return request(`/viewings/${viewingId}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ viewingTime }),
@@ -1148,6 +1285,8 @@ export interface UserAccount {
   role: "MANAGER" | "SALE";
   telegramChatId: string | null;
   acceptingLeads: boolean;
+  // false = quản lý đã khoá tài khoản
+  active: boolean;
   lastAssignedAt: string | null;
   createdAt: string;
 }
@@ -1167,6 +1306,18 @@ export function createUser(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
+}
+
+export function setUserActive(id: number, active: boolean): Promise<{ id: number; active: boolean; acceptingLeads: boolean; openLeads: number }> {
+  return request(`/users/${id}/active`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active }) });
+}
+
+export function resetUserPassword(id: number, password: string): Promise<{ id: number }> {
+  return request(`/users/${id}/password`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+}
+
+export function changeMyPassword(currentPassword: string, newPassword: string): Promise<{ accessToken: string; user: SessionUser }> {
+  return request("/users/me/password", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ currentPassword, newPassword }) });
 }
 
 // Nhãn nguồn khách cho hiển thị

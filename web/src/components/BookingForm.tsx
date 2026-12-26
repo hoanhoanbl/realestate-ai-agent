@@ -8,10 +8,10 @@ import {
   createViewing,
   formatVnd,
   getViewingSlots,
-  type Lead,
   type Property,
   type ViewingSlots,
 } from "@/lib/api";
+import { normalizePhoneInput } from "@/lib/customer";
 import { dayLabel, formatDate, formatTime } from "@/lib/time";
 
 interface FormState {
@@ -40,21 +40,25 @@ const EMPTY_FORM: FormState = {
 const INPUT =
   "w-full min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 
-function validate(form: FormState): string | null {
-  if (!form.name.trim()) return "Vui lòng nhập họ tên.";
+// id của ô trên trang, để gắn lỗi và đưa con trỏ tới đúng ô
+type Problem = { field: "name" | "email" | "phone" | "budget" | "viewingTime" | "consentData" | null; text: string };
+const ERROR_ID = "booking-error";
+
+function validate(form: FormState): Problem | null {
+  if (!form.name.trim()) return { field: "name", text: "Vui lòng nhập họ tên." };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-    return "Email không đúng định dạng.";
+    return { field: "email", text: "Email không đúng định dạng." };
   }
-  if (!/^[0-9+\s.-]{8,15}$/.test(form.phone.trim())) {
-    return "Số điện thoại không hợp lệ (8 đến 15 chữ số).";
+  if (!normalizePhoneInput(form.phone.trim())) {
+    return { field: "phone", text: "Số điện thoại không hợp lệ (8 đến 15 chữ số)." };
   }
   const budget = Number(form.budget);
   if (form.budget === "" || !Number.isInteger(budget) || budget < 0) {
-    return "Ngân sách phải là số nguyên không âm (đơn vị VND).";
+    return { field: "budget", text: "Ngân sách phải là số nguyên không âm (đơn vị VND)." };
   }
-  if (!form.viewingTime) return "Vui lòng chọn ngày và khung giờ xem nhà.";
+  if (!form.viewingTime) return { field: "viewingTime", text: "Vui lòng chọn ngày và khung giờ xem nhà." };
   if (!form.consentData) {
-    return "Vui lòng xác nhận đồng ý cho phép xử lý dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP.";
+    return { field: "consentData", text: "Vui lòng xác nhận đồng ý cho phép xử lý dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP." };
   }
   return null;
 }
@@ -66,8 +70,10 @@ export default function BookingForm({ property }: { property: Property }) {
 
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<Lead | null>(null);
+  const [error, setError] = useState<Problem | null>(null);
+  const invalid = (field: Problem["field"]) =>
+    error?.field === field ? { "aria-invalid": true, "aria-describedby": ERROR_ID } : {};
+  const [created, setCreated] = useState<{ id: number; name: string; phone: string } | null>(null);
   // Ô bẫy bot: ẩn với người dùng, bot tự điền thì backend từ chối
   const [website, setWebsite] = useState("");
 
@@ -112,6 +118,7 @@ export default function BookingForm({ property }: { property: Property }) {
     const problem = validate(form);
     if (problem) {
       setError(problem);
+      if (problem.field) document.getElementById(problem.field)?.focus();
       return;
     }
 
@@ -129,9 +136,10 @@ export default function BookingForm({ property }: { property: Property }) {
         careEmailConsent: form.careEmailConsent,
         website: website || undefined,
       });
-      setCreated(result.lead);
+      // Máy chủ chỉ trả mã; phần còn lại là điều khách vừa gõ
+      setCreated({ id: result.lead.id, name: form.name.trim(), phone: form.phone.trim() });
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Gửi yêu cầu thất bại.");
+      setError({ field: null, text: e instanceof Error ? e.message : "Gửi yêu cầu thất bại." });
       // Khung vừa bị đặt hoặc giờ không còn hợp lệ: tải lại để khách chọn khung khác
       if (e instanceof ApiError && (e.status === 400 || e.status === 409)) void loadSlots();
     } finally {
@@ -142,16 +150,19 @@ export default function BookingForm({ property }: { property: Property }) {
   if (created) {
     return (
       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6">
-        <h2 className="text-xl font-bold text-emerald-800">Đã nhận yêu cầu xem nhà</h2>
+        {/* Form biến mất sau khi gửi: đưa con trỏ tới tiêu đề để trình đọc màn hình đọc kết quả */}
+        <h2 ref={(el) => el?.focus()} tabIndex={-1} className="text-xl font-bold text-emerald-800 outline-none">Đã nhận yêu cầu xem nhà</h2>
         <p className="mt-3 text-emerald-900">
-          Cảm ơn <b>{created.name}</b>. Chúng tôi sẽ gửi email tới <b>{created.email}</b> và
-          nhân viên sẽ liên hệ xác nhận lịch xem <b>{property.name}</b>.
+          Cảm ơn <b>{created.name}</b>. Nhân viên sẽ liên hệ số <b>{created.phone}</b> để xác nhận lịch xem <b>{property.name}</b>.
+        </p>
+        <p className="mt-1 text-sm text-emerald-800">
+          Chúng tôi cũng gửi email về yêu cầu này. Nếu số điện thoại đã từng đăng ký, email đi tới địa chỉ đã đăng ký trước đó.
         </p>
         <p className="mt-1 text-sm text-emerald-800">Mã yêu cầu: #{created.id}</p>
         <div className="mt-5 flex flex-wrap gap-3">
           <Link
             href="/"
-            className="rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-700"
+            className="rounded-lg bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800"
           >
             Xem căn khác
           </Link>
@@ -189,6 +200,7 @@ export default function BookingForm({ property }: { property: Property }) {
         </label>
         <input
           id="name"
+          {...invalid("name")}
           className={INPUT}
           value={form.name}
           onChange={(e) => update("name", e.target.value)}
@@ -203,6 +215,7 @@ export default function BookingForm({ property }: { property: Property }) {
           </label>
           <input
             id="email"
+            {...invalid("email")}
             type="email"
             className={INPUT}
             value={form.email}
@@ -216,6 +229,7 @@ export default function BookingForm({ property }: { property: Property }) {
           </label>
           <input
             id="phone"
+            {...invalid("phone")}
             type="tel"
             className={INPUT}
             value={form.phone}
@@ -231,6 +245,7 @@ export default function BookingForm({ property }: { property: Property }) {
         </label>
         <input
           id="budget"
+          {...invalid("budget")}
           type="number"
           min={0}
           step={1}
@@ -258,10 +273,10 @@ export default function BookingForm({ property }: { property: Property }) {
         />
       </div>
 
-      <fieldset className="min-w-0">
+      <fieldset id="viewingTime" tabIndex={-1} className="min-w-0" {...invalid("viewingTime")}>
         <legend className="mb-1 block text-sm font-medium">Giờ xem nhà</legend>
         {slotsError && (
-          <p className="text-sm text-red-700">
+          <p role="alert" className="text-sm text-red-700">
             {slotsError}{" "}
             <button type="button" onClick={() => void loadSlots()} className="font-medium underline">
               Tải lại
@@ -338,6 +353,7 @@ export default function BookingForm({ property }: { property: Property }) {
         <div className="flex items-start gap-2.5">
           <input
             id="consentData"
+            {...invalid("consentData")}
             type="checkbox"
             checked={form.consentData}
             onChange={(e) => update("consentData", e.target.checked)}
@@ -378,10 +394,11 @@ export default function BookingForm({ property }: { property: Property }) {
 
       {error && (
         <p
+          id={ERROR_ID}
           role="alert"
           className="rounded-lg bg-red-50 p-3 text-sm text-red-700 ring-1 ring-red-200"
         >
-          {error}
+          {error.text}
         </p>
       )}
 

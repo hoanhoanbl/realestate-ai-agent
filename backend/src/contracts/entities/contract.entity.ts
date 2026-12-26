@@ -2,14 +2,26 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, Update
 
 // Hợp đồng đặt cọc. Vòng đời:
 // DRAFTING (chờ n8n soạn) -> PENDING_APPROVAL (chờ quản lý duyệt) -> SENT (đã gửi khách ký) -> SIGNED
-//                                         \-> REJECTED                      \-> EXPIRED
-export const CONTRACT_STATUSES = ['DRAFTING', 'PENDING_APPROVAL', 'SENT', 'SIGNED', 'REJECTED', 'EXPIRED'];
+//                                         \-> REJECTED                      \-> EXPIRED / REJECTED (quản lý rút lại)
+// SIGNED -> CANCELLED: quản lý huỷ sau ký (bản đã ký và chữ ký vẫn giữ), kèm cách xử lý tiền cọc
+export const CONTRACT_STATUSES = ['DRAFTING', 'PENDING_APPROVAL', 'SENT', 'SIGNED', 'REJECTED', 'EXPIRED', 'CANCELLED'];
+// Đã kết thúc: không khoá căn, không khoá khách. Mọi câu SQL/điều kiện "hợp đồng đang mở" phải loại đủ các trạng thái này.
+export const CLOSED_CONTRACT_STATUSES = ['REJECTED', 'EXPIRED', 'CANCELLED'];
+// Đã có chữ ký của khách: xem lại, tải và lưu trữ bản ký được. CANCELLED chỉ đi từ SIGNED
+export const SIGNED_CONTRACT_STATUSES = ['SIGNED', 'CANCELLED'];
+export const CONTRACT_SETTLEMENTS = ['NOT_RECEIVED', 'FORFEITED', 'REFUNDED', 'COMPENSATED'] as const;
+export type ContractSettlement = (typeof CONTRACT_SETTLEMENTS)[number];
 // Hợp đồng còn hiệu lực: mỗi căn chỉ được có một hợp đồng ở các trạng thái này
 export const ACTIVE_CONTRACT_STATUSES = ['DRAFTING', 'PENDING_APPROVAL', 'SENT', 'SIGNED'];
 export const ACTIVE_CONTRACT_INDEX = 'uq_contracts_active_property';
+export const ACTIVE_CONTRACT_LEAD_INDEX = 'uq_contracts_active_lead';
 
 @Entity('contracts')
 @Index(ACTIVE_CONTRACT_INDEX, ['propertyId'], {
+  unique: true,
+  where: `status IN ('DRAFTING', 'PENDING_APPROVAL', 'SENT', 'SIGNED')`,
+})
+@Index(ACTIVE_CONTRACT_LEAD_INDEX, ['leadId'], {
   unique: true,
   where: `status IN ('DRAFTING', 'PENDING_APPROVAL', 'SENT', 'SIGNED')`,
 })
@@ -97,6 +109,30 @@ export class Contract {
 
   @Column({ name: 'signed_file_stored_at', type: 'timestamptz', nullable: true })
   signedFileStoredAt: Date | null;
+
+  // Hạn duyệt: 48 giờ kể từ lúc có bản nháp. Quá hạn thì luồng 3 (hoặc lượt quét của backend) mới được đóng hợp đồng
+  @Column({ name: 'approval_due_at', type: 'timestamptz', nullable: true })
+  approvalDueAt: Date | null;
+
+  // Hạn giữ chỗ theo Điều 3 của hợp đồng: 30 ngày kể từ ngày lập
+  @Column({ name: 'hold_until', type: 'timestamptz', nullable: true })
+  holdUntil: Date | null;
+
+  // Huỷ sau ký (chỉ quản lý). settlement: tiền cọc xử lý ra sao; refundAmount: số tiền đã trả lại khách
+  @Column({ name: 'cancelled_at', type: 'timestamptz', nullable: true })
+  cancelledAt: Date | null;
+
+  @Column({ name: 'cancelled_by', type: 'varchar', length: 100, nullable: true })
+  cancelledBy: string | null;
+
+  @Column({ name: 'cancel_reason', type: 'text', nullable: true })
+  cancelReason: string | null;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  settlement: ContractSettlement | null;
+
+  @Column({ name: 'refund_amount', type: 'bigint', nullable: true })
+  refundAmount: number | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

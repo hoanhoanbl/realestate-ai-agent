@@ -65,6 +65,8 @@ export interface ReportMetrics {
     cohortSize: number;
     matureLeads: number;
     statusLabel: string;
+    // Kỳ của nhóm khách ("07/12 - 13/12/2026"): tuần trước kỳ báo cáo. Báo cáo cũ không có
+    period?: string;
     approved: CohortStep;
     viewed: CohortStep;
     contractCreated: CohortStep;
@@ -95,6 +97,8 @@ export const METRIC_ROWS: { key: string; label: string; bad?: boolean; optional?
   { key: "deposits", label: "Lập hợp đồng cọc" },
   { key: "signed", label: "Hợp đồng đã ký" },
   { key: "deposits_confirmed", label: "Xác nhận thu cọc", optional: true },
+  { key: "contracts_cancelled", label: "Hợp đồng huỷ sau ký", bad: true, optional: true },
+  { key: "contracts_refunded", label: "Trong đó có hoàn tiền", bad: true, optional: true },
   { key: "lost", label: "Không mua", bad: true },
   { key: "expired", label: "Quá hạn không xử lý", bad: true, optional: true },
 ];

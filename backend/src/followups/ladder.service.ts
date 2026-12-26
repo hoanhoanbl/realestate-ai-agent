@@ -5,13 +5,14 @@ import { FollowupTask, type DeliveryEvidence, type FollowupResult, type LadderSu
 import { ActionDoneDto, AdminResolveFollowupDto, ClaimFollowupDto, FailFollowupDto, ResolveFollowupDto } from './followup.dto';
 import { ConfirmLadderDto, SaveLadderSuggestionDto } from './ladder.dto';
 import { isLadderDue, type LadderDue, type LadderSnapshot } from './ladder-policy';
-import { LADDER_DUE_SQL, LADDER_SNAPSHOT_SQL } from './ladder-sql';
+import { CLOSED_CONTRACTS_SQL, LADDER_DUE_SQL, LADDER_SNAPSHOT_SQL } from './ladder-sql';
 import { Lead } from '../leads/entities/lead.entity';
 import { LeadEvent } from '../leads/entities/lead-event.entity';
 import { LEAD_ACTIVITY_EVENT_TYPES, hasValidCareEmailConsent, maskEmailAddress } from '../leads/lead.constants';
 import { N8nService } from '../n8n/n8n.service';
 import { LeadsService } from '../leads/leads.service';
 import type { AuthUser } from '../auth/auth.types';
+import { User } from '../users/entities/user.entity';
 
 const lease = 30 * 60_000;
 const LINK_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -99,7 +100,7 @@ export class LadderService {
        AND p.result->'approval'->>'decision'='SEND' AND p.result->'suggestion'->>'action' IS DISTINCT FROM 'WAIT'
        AND p.result->>'assigneeId' IS NOT DISTINCT FROM l.assigned_user_id::text
        AND date_trunc('milliseconds',(p.result->>'assignedAt')::timestamptz) IS NOT DISTINCT FROM date_trunc('milliseconds',l.assigned_at)
-       AND NOT EXISTS(SELECT 1 FROM contracts c WHERE c.lead_id=l.id AND c.status NOT IN ('REJECTED','EXPIRED'))
+       AND NOT EXISTS(SELECT 1 FROM contracts c WHERE c.lead_id=l.id AND c.status NOT IN (${CLOSED_CONTRACTS_SQL}))
        AND NOT EXISTS(SELECT 1 FROM followup_tasks n WHERE n.lead_id=l.id AND n.type IN ('LADDER_REACH','LADDER_QUIET','LADDER_STALE') AND n.id>p.id)))
       ORDER BY t.id LIMIT 50`);
   }
@@ -137,6 +138,9 @@ export class LadderService {
     if (['LOST', 'SIGNED', 'DEPOSIT'].includes(s.status)) {
       return { valid: false, code: 'LEAD_CLOSED', reason: 'Hồ sơ đã đóng hoặc đã sang bước đặt cọc/ký hợp đồng.' };
     }
+    if (s.assigned_user_id && (await m.existsBy(User, { id: s.assigned_user_id, active: false }))) {
+      return { valid: false, code: 'ASSIGNEE_CHANGED', reason: 'Tài khoản người phụ trách đã bị khoá.' };
+    }
     const r = resultOf(task);
     if (
       r.assigneeId !== s.assigned_user_id ||
@@ -159,7 +163,7 @@ export class LadderService {
       if (s.contacted_at !== null) {
         return { valid: false, code: 'ALREADY_CONTACTED', reason: 'Khách đã được ghi nhận liên hệ thành công.' };
       }
-      if (!['CONSULTING', 'NEW'].includes(s.status)) {
+      if (!['CONSULTING', 'NEW', 'VIEWED'].includes(s.status)) {
         return { valid: false, code: 'VIEWING_CONFIRMED', reason: 'Khách đã chốt lịch xem hoặc đã chuyển giai đoạn.' };
       }
       if (new Date(s.reach_anchor).getTime() !== task.viewingTime.getTime()) {
@@ -618,6 +622,9 @@ export class LadderService {
       step: this.candidate(task).step,
       propertyName: s.property_name,
       suggestion,
+      // Lần trước đã duyệt nhưng chưa chuyển được sang n8n: chỉ gửi lại đúng nội dung này hoặc bỏ qua
+      retryPending: state === 'OPEN' && retryPending,
+      approvedText: state === 'OPEN' && retryPending ? (approval?.text ?? null) : null,
       canSend: state === 'OPEN' && !ref && suggestion.action !== 'WAIT',
     };
   }
@@ -667,7 +674,8 @@ export class LadderService {
       if (!previous || cancelPending) {
         const savedEvent = await m.getRepository(LeadEvent).save({
           leadId: task.leadId,
-          type: 'LADDER_APPROVED',
+          // Bỏ qua không phải là chăm khách: LADDER_SKIPPED không đặt lại đồng hồ im lặng
+          type: decision === 'SEND' ? 'LADDER_APPROVED' : 'LADDER_SKIPPED',
           actorUserId: s.assigned_user_id,
           note: `L9 ${task.taskKey}: ${decision}${cancelPending ? ' - Huỷ thư chưa bắt đầu gửi' : ''}, link gửi cho ${s.assignee_name ?? 'quản lý'}${approval.text ? ': ' + approval.text : ''}`,
         });

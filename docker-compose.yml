@@ -33,6 +33,9 @@ services:
       BACKEND_URL: http://backend:8081
       WEBHOOK_SECRET: ${WEBHOOK_SECRET}
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:3000}
+      # Hop thu nhan canh bao. De trong thi dung dia chi mac dinh trong workflow
+      MANAGER_EMAIL: ${MANAGER_EMAIL:-}
+      STAFF_EMAIL: ${STAFF_EMAIL:-}
       # Bot Telegram bao nhan vien (sub-workflow thong-bao-nhan-vien). De trong thi chi gui email
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_SALE_CHAT_ID: ${TELEGRAM_SALE_CHAT_ID:-}
@@ -63,6 +66,8 @@ services:
       SEED_USER_PASSWORD: ${SEED_USER_PASSWORD}
       BOOKING_RATE_LIMIT: ${BOOKING_RATE_LIMIT:-5}
       BOOKING_RATE_TTL_MS: ${BOOKING_RATE_TTL_MS:-600000}
+      LOGIN_RATE_LIMIT: ${LOGIN_RATE_LIMIT:-10}
+      LOGIN_RATE_TTL_MS: ${LOGIN_RATE_TTL_MS:-600000}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       # FE-48: thu muc luu ban hop dong da ky (PDF + ma bam). Nam tren volume contract_files, nho sao luu
       CONTRACT_ARCHIVE_DIR: /app/storage/contracts

@@ -22,6 +22,14 @@ function decodeSignature(dataUrl: string | null | undefined): Buffer | null {
   return bytes.length > PNG_MAGIC.length && bytes.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC) ? bytes : null;
 }
 
+// Kiểm đầu vào khi khách ký: đúng PNG, có khối IHDR với kích thước hợp lý và có dữ liệu ảnh
+export function isDrawablePng(dataUrl: unknown): boolean {
+  const png = typeof dataUrl === 'string' ? decodeSignature(dataUrl) : null;
+  if (!png || png.length < 45 || png.toString('latin1', 12, 16) !== 'IHDR') return false;
+  const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  return width > 0 && height > 0 && width <= 4000 && height <= 4000 && png.includes('IDAT', 33, 'latin1');
+}
+
 const vnd = (n: number | string) => `${Number(n).toLocaleString('vi-VN')} đồng`;
 
 // Giờ ký theo giờ Việt Nam, không phụ thuộc múi giờ của máy chạy backend

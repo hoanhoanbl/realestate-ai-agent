@@ -17,10 +17,10 @@ ALTER TABLE lead_events ADD COLUMN IF NOT EXISTS actor_user_id integer;
 ALTER TABLE chat_logs ADD COLUMN IF NOT EXISTS lead_id integer;
 
 UPDATE leads
-SET phone_normalized = regexp_replace(regexp_replace(phone, '[[:space:].()\-]', '', 'g'), '^\+84', '0')
+SET phone_normalized = regexp_replace(regexp_replace(phone, '[[:space:].()\-]', '', 'g'), '^(?:\+84|0084|84(?=0?[1-9][0-9]{8,9}$))0?', '0')
 WHERE phone_normalized IS NULL
   AND phone ~ '^[+0-9[:space:].()\-]+$'
-  AND regexp_replace(regexp_replace(phone, '[[:space:].()\-]', '', 'g'), '^\+84', '0') ~ '^[0-9]{8,15}$';
+  AND regexp_replace(regexp_replace(phone, '[[:space:].()\-]', '', 'g'), '^(?:\+84|0084|84(?=0?[1-9][0-9]{8,9}$))0?', '0') ~ '^[0-9]{8,15}$';
 CREATE INDEX IF NOT EXISTS idx_leads_phone_normalized ON leads(phone_normalized);
 CREATE INDEX IF NOT EXISTS idx_leads_assigned_user ON leads(assigned_user_id);
 COMMIT;

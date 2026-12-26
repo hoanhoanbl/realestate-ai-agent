@@ -10,6 +10,7 @@ import { Lead } from '../leads/entities/lead.entity';
 import { LeadEvent } from '../leads/entities/lead-event.entity';
 import { Property } from '../properties/entities/property.entity';
 import { Viewing } from '../viewings/entities/viewing.entity';
+import { ViewingRescheduleTask } from '../viewings/entities/viewing-reschedule-task.entity';
 import { Contract, ACTIVE_CONTRACT_STATUSES } from '../contracts/entities/contract.entity';
 import { User } from '../users/entities/user.entity';
 import { addWorkingHours } from '../leads/intake-rules';
@@ -90,6 +91,10 @@ export class FeedbackWorkService {
       const work = await repo.findOneOrFail({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (work.version !== dto.version || work.status === 'COMPLETED') throw new ConflictException('Việc đã thay đổi; tải lại trước khi ghi kết quả');
       if (['SIGNED', 'LOST'].includes(lead.status)) throw new ConflictException('Khách đã đóng hoặc đã ký');
+      if (!lead.firstResponseAt) {
+        lead.firstResponseAt = new Date();
+        await m.getRepository(Lead).update(lead.id, { firstResponseAt: lead.firstResponseAt });
+      }
       let nextViewing: Viewing | null = null;
       const oldStatus = lead.status;
       if (['NOT_BUYING', 'NEXT_VIEWING'].includes(dto.outcome)) {
@@ -119,11 +124,17 @@ export class FeedbackWorkService {
       }
       if (dto.outcome === 'NOT_BUYING') {
         await m.getRepository(Viewing).update({ leadId: lead.id, status: 'NEW' }, { status: 'CANCELLED' });
-        lead.status = 'LOST'; lead.lostReason = 'NOT_INTERESTED'; lead.approvalUrl = null;
+        if (m.connection?.hasMetadata?.(ViewingRescheduleTask)) {
+          await m.getRepository(ViewingRescheduleTask).update(
+            { leadId: lead.id, status: 'OPEN' },
+            { status: 'CANCELLED', resolvedAt: new Date(), resolvedBy: user.name, resolutionNote: 'Khách không mua' },
+          );
+        }
+        lead.status = 'LOST'; lead.lostReason = dto.lostReason ?? 'NOT_INTERESTED'; lead.approvalUrl = null;
         await m.getRepository(Lead).save(lead);
       }
       if (lead.status !== oldStatus) await m.getRepository(LeadEvent).save({ leadId: lead.id, type: 'STATUS_CHANGED',
-        actorUserId: user.id, note: `${oldStatus} -> ${lead.status}: Theo dõi phản hồi #${work.feedbackId} (bởi ${user.name})` });
+        actorUserId: user.id, note: `${oldStatus} -> ${lead.status}: ${lead.status === 'LOST' ? `${lead.lostReason} - ` : ''}Theo dõi phản hồi #${work.feedbackId} (bởi ${user.name})` });
       work.status = decision.completes ? 'COMPLETED' : 'IN_PROGRESS';
       work.completedAt = decision.completes ? new Date() : null;
       work.version++;

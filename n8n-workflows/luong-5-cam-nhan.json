@@ -43,13 +43,13 @@
             {
               "id": "f3",
               "name": "staffEmail",
-              "value": "nhadn2457+nhanvien@gmail.com",
+              "value": "={{ $env.STAFF_EMAIL || 'nhadn2457+nhanvien@gmail.com' }}",
               "type": "string"
             },
             {
               "id": "f4",
               "name": "managerEmail",
-              "value": "nhadn2457+quanly@gmail.com",
+              "value": "={{ $env.MANAGER_EMAIL || 'nhadn2457+quanly@gmail.com' }}",
               "type": "string"
             }
           ]

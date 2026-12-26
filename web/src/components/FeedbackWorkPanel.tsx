@@ -84,10 +84,11 @@ export default function FeedbackWorkPanel({ leadId, ownerId, onChanged }: { lead
   }, [allowed, leadId, revision, session?.user.id]);
 
   if (!allowed) return null;
-  if (error) return <p role="alert" className="text-sm text-red-700">{error}</p>;
-  if (!rows?.length) return null;
+  if (!rows?.length) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null;
   return (
     <div className="grid gap-2">
+      {/* Lỗi tải lại chỉ báo thêm, không gỡ danh sách: sale có thể đang gõ dở trong hộp thoại */}
+      {error && <p role="alert" className="text-sm text-red-700">Chưa cập nhật được danh sách: {error}</p>}
       {rows.map((w) => (
         <WorkCard
           key={`${w.id}:${w.version}`}

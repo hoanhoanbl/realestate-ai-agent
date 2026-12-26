@@ -12,14 +12,16 @@ const get = (name) => {
 };
 
 const SAVE = 'Lưu bản đã ký';
-const MAILS = ['Email xác nhận đã ký', 'Email báo đã ký'];
-const CHECK = 'Báo lỗi lưu trữ?';
-const STOP = 'Dừng vì lưu lỗi';
+const READ = 'Đọc hợp đồng đã ký';
+const HAS_MAIL = 'Khách có email?';
+const MAILS = ['Email xác nhận đã ký', 'Báo sale đã ký', 'Email báo đã ký'];
+const SUMMARY = 'Tổng kết sau ký';
+const CHECK = 'Có lỗi sau ký?';
+const STOP = 'Dừng vì lỗi sau ký';
 const SIGNED_IFS = ['Đã ký lần 1?', 'Đã ký lần 2?'];
-// Chống gửi lặp (harden-core-n8n-workflows): ghi dấu trước hai thư, hoàn tất sau thư cuối.
-const BEGIN = 'Ghi dấu xác nhận ký L3';
-const GUARD = 'Chưa gửi xác nhận ký?';
-const DONE = 'Hoàn tất xác nhận ký L3';
+// Chống gửi lặp: thư khách và tin nội bộ có khoá riêng, mỗi bên ghi dấu trước khi gửi và ghi kết quả sau khi gửi.
+const CUSTOMER = { begin: 'Ghi dấu xác nhận ký L3', guard: 'Chưa gửi xác nhận ký?', done: 'Hoàn tất xác nhận ký L3', fail: 'Ghi lỗi thư xác nhận' };
+const STAFF = { begin: 'Ghi dấu báo đã ký', guard: 'Chưa báo đã ký?', draft: 'Soạn báo đã ký', done: 'Hoàn tất báo đã ký', fail: 'Ghi lỗi báo đã ký' };
 
 // Cạnh của đồ thị: tên node -> các node đứng ngay sau (mọi đầu ra)
 const next = (name) =>
@@ -52,10 +54,13 @@ assert.equal(save.onError, 'continueRegularOutput', 'Lưu lỗi thì luồng v�
 for (const ifName of SIGNED_IFS) {
   assert.deepEqual(outputTargets(ifName, 0), [SAVE], `${ifName} (đã ký) phải đi vào "${SAVE}"`);
 }
-assert.deepEqual(outputTargets(SAVE, 0), [BEGIN], `"${SAVE}" phải nối tới "${BEGIN}"`);
-assert.deepEqual(outputTargets(BEGIN, 0), [GUARD]);
-assert.deepEqual(outputTargets(GUARD, 0), [MAILS[0]], 'Chưa gửi thì mới gửi thư xác nhận');
-assert.deepEqual(outputTargets(GUARD, 1), [CHECK], 'Đã gửi rồi vẫn phải báo nếu lưu lỗi');
+assert.deepEqual(outputTargets(SAVE, 0), [READ]);
+assert.deepEqual(outputTargets(READ, 0), [HAS_MAIL]);
+assert.deepEqual(outputTargets(HAS_MAIL, 0), [CUSTOMER.begin]);
+assert.deepEqual(outputTargets(HAS_MAIL, 1), [STAFF.begin], 'Khách không có email vẫn phải báo sale');
+assert.deepEqual(outputTargets(CUSTOMER.begin, 0), [CUSTOMER.guard]);
+assert.deepEqual(outputTargets(CUSTOMER.guard, 0), [MAILS[0]], 'Chưa gửi thì mới gửi thư xác nhận');
+assert.deepEqual(outputTargets(CUSTOMER.guard, 1), [STAFF.begin], 'Đã gửi khách rồi vẫn xét phần báo sale');
 const signedStarts = SIGNED_IFS.flatMap((n) => outputTargets(n, 0));
 const withoutSave = reach(signedStarts, SAVE);
 for (const mail of MAILS) {
@@ -65,24 +70,30 @@ for (const mail of MAILS) {
 const withSave = reach(signedStarts, null);
 for (const mail of MAILS) assert(withSave.has(mail), `"${mail}" không còn được nối vào luồng`);
 
-// 3. Thứ tự thư: xác nhận rồi báo sale, sau đó mới kiểm lỗi lưu
-assert.deepEqual(outputTargets(MAILS[0], 0), [MAILS[1]]);
-assert.deepEqual(outputTargets(MAILS[1], 0), [DONE]);
-assert.deepEqual(outputTargets(DONE, 0), [CHECK]);
+// 3. Gửi xong ghi /complete, gửi lỗi ghi /fail; lỗi thư khách không chặn việc báo sale
+assert.deepEqual(outputTargets(MAILS[0], 0), [CUSTOMER.done]);
+assert.deepEqual(outputTargets(MAILS[0], 1), [CUSTOMER.fail]);
+for (const n of [CUSTOMER.done, CUSTOMER.fail]) assert.deepEqual(outputTargets(n, 0), [STAFF.begin]);
+assert.deepEqual(outputTargets(STAFF.guard, 0), [STAFF.draft]);
+assert.deepEqual(outputTargets(STAFF.guard, 1), [SUMMARY]);
+assert.deepEqual(outputTargets(STAFF.draft, 0), [MAILS[1]]);
+for (const n of [MAILS[1], MAILS[2], 'Sale đã nhận?']) assert.deepEqual(outputTargets(n, 1), [STAFF.fail], `${n} lỗi phải ghi /fail`);
+assert.deepEqual(outputTargets(MAILS[2], 0), [STAFF.done]);
+for (const n of [STAFF.done, STAFF.fail]) assert.deepEqual(outputTargets(n, 0), [SUMMARY]);
+const keys = [CUSTOMER.begin, STAFF.begin].map((n) => /actionKey: '([A-Z0-9_]+):'/.exec(get(n).parameters.jsonBody)?.[1]);
+assert.deepEqual(keys, ['L3_SIGNED_CONFIRM', 'L3_SIGNED_STAFF'], 'Hai khoá riêng, trùng với backend (contracts.service.ts finishSigned)');
 
-// 4. Kiểm lỗi lưu: lưu hỏng thì dừng ở trạng thái lỗi (Stop and Error), lưu tốt thì kết thúc
-assert.deepEqual(outputTargets(CHECK, 0), [STOP], 'Lưu lỗi phải tới node dừng vì lỗi');
-assert.deepEqual(outputTargets(CHECK, 1), [], 'Lưu tốt thì kết thúc bình thường');
+// 4. Có lỗi thì dừng ở trạng thái lỗi (Stop and Error), không thì kết thúc
+assert.deepEqual(outputTargets(SUMMARY, 0), [CHECK]);
+assert.deepEqual(outputTargets(CHECK, 0), [STOP], 'Lỗi sau ký phải tới node dừng vì lỗi');
+assert.deepEqual(outputTargets(CHECK, 1), [], 'Không lỗi thì kết thúc bình thường');
 assert.equal(get(STOP).type, 'n8n-nodes-base.stopAndError');
-assert(get(STOP).parameters.errorMessage.includes('Lưu lại bản đã ký'), 'Thông báo lỗi phải chỉ cách xử lý cho quản lý');
-const cond = get(CHECK).parameters.conditions.conditions[0].leftValue;
-assert(cond.includes(`$('${SAVE}')`) && cond.includes('.ok !== true'), 'Điều kiện phải coi mọi kết quả khác ok:true là lỗi');
+const summary = get(SUMMARY).parameters.jsCode;
+assert(summary.includes('Lưu lại bản đã ký'), 'Thông báo lỗi phải chỉ cách xử lý cho quản lý');
+assert(summary.includes(`$('${SAVE}')`) && summary.includes('.ok !== true'), 'Phải coi mọi kết quả khác ok:true là lưu lỗi');
 
-// 5. Nhánh hết hạn không lưu gì; hai thư sau ký không bật continueOnFail (lỗi thư phải làm execution lỗi)
-assert(!reach(outputTargets('Đã ký lần 2?', 1), null).has(SAVE), 'Nhánh hết hạn không được gọi lưu trữ');
-for (const mail of MAILS) {
-  assert(get(mail).onError === undefined && !get(mail).continueOnFail, `"${mail}" không được nuốt lỗi`);
-}
+// 5. Nhánh hết hạn không lưu gì
+assert(!reach(outputTargets('Việc tiếp theo lần 2', 0), null).has(SAVE), 'Nhánh hết hạn không được gọi lưu trữ');
 
 // 6. Luồng này dùng Error workflow để báo quản lý
 assert(wf.settings.errorWorkflow, 'Thiếu errorWorkflow trong settings');

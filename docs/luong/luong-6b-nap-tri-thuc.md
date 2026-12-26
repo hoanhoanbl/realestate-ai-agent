@@ -44,7 +44,7 @@ Chạy tay / Mỗi đêm 2h
 - `Gom tài liệu` đổi mỗi căn và mỗi tài liệu thành một mục có `text`, `source`, `ref`, `title`, `category`. Với căn nhà, `text` gồm mã, tên, loại (tiếng Việt), địa chỉ, giá (đổi ra tỷ), diện tích, trạng thái ("đã có người đặt cọc, không nhận lịch xem" hoặc "đang bán") và mô tả. `source` là `property` với căn nhà (`ref` là mã căn) và `kb` với tài liệu (`ref` là `slug`). Không có căn nào lẫn tài liệu nào thì luồng báo lỗi.
 
 **2. Embedding và lưu pgvector.**
-`Cắt đoạn` cắt nội dung (đoạn chồng nhau 150 ký tự), `Nạp tài liệu` gắn metadata `source`, `ref`, `title`, `category` và `batch`, `Gemini Embedding` tạo embedding, `Lưu vào pgvector` ghi vào `rag_chunks`. `batch` là mã lần chạy (`$execution.id`).
+`Cắt đoạn` cắt nội dung (đoạn chồng nhau 150 ký tự), `Nạp tài liệu` gắn metadata `source`, `ref`, `title`, `category` và `batch`, `Gemini Embedding` tạo embedding bằng mô hình ghim sẵn `models/gemini-embedding-001` (phải trùng mô hình ở luồng 6, đổi thì đổi cả hai rồi nạp lại), `Lưu vào pgvector` ghi vào `rag_chunks`. `batch` là mã lần chạy (`$execution.id`).
 
 **3. Dọn bản cũ và thống kê.**
 `Xoá bản cũ` xoá các đoạn có `batch` khác lần chạy này, **sau khi** nạp xong. Vì vậy nếu lỗi giữa chừng thì bản cũ vẫn còn và bot không bị trống tri thức. `Thống kê` trả số đoạn và số tài liệu theo `source`.

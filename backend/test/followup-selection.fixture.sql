@@ -123,6 +123,29 @@ DO $$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM selected_tasks WHERE lead_id=53 AND type='STAFF_NUDGE') OR EXISTS(SELECT 1 FROM selected_tasks WHERE lead_id=53 AND type='EXPIRE_LEAD') THEN RAISE EXCEPTION 'Boundary time mismatch'; END IF;
 END $$;
 
+-- Nhóm 4: hỏi cảm nhận theo buổi đã xem gần nhất, thư chốt lịch lỗi hoặc đang gửi, khách không có email, phiên phụ trách mới
+INSERT INTO leads(id,name,email,status,created_at) SELECT id,'Test',CASE WHEN id=74 THEN ' ' ELSE 'test@example.invalid' END,
+ CASE WHEN id=70 THEN 'VIEWED' WHEN id=75 THEN 'CONSULTING' ELSE 'CONFIRMED' END,now()-interval '9 days' FROM generate_series(70,76) id;
+INSERT INTO viewings(id,lead_id,property_id,viewing_time,status) VALUES
+ (700,70,1,now()-interval '8 days','ATTENDED'),(701,70,1,now()-interval '2 days','ATTENDED'),(702,70,1,now()-interval '1 day','CANCELLED'),
+ (71,71,1,now()+interval '5 hours','NEW'),(72,72,1,now()+interval '5 hours','NEW'),
+ (76,76,1,now()+interval '5 hours','NEW'),(73,73,1,now()-interval '3 hours','NEW'),(74,74,1,now()+interval '5 hours','NEW');
+INSERT INTO lead_events VALUES
+ (71,'STATUS_CHANGED','NEW -> CONFIRMED: Duyệt lịch',now()-interval '40 minutes'),(71,'VIEWING_CONFIRMATION_FAILED','viewing=71;reason=SMTP',now()-interval '39 minutes'),
+ (72,'STATUS_CHANGED','NEW -> CONFIRMED: Duyệt lịch',now()-interval '1 minute'),
+ (76,'STATUS_CHANGED','CONSULTING -> CONFIRMED: Sale đặt lịch hộ khách',now()-interval '1 minute'),
+ (73,'VIEWING_CONFIRMATION_FAILED','viewing=73;reason=SMTP',now()-interval '4 hours');
+UPDATE leads SET assigned_at=now()-interval '3 hours',response_due_at=now()-interval '1 hour' WHERE id=75;
+INSERT INTO followup_tasks VALUES(75,'STAFF_NUDGE',0,now()-interval '5 days','COMPLETED',now(),now(),'STAFF_NUDGE:75:0:old-session');
+DO $$ BEGIN
+ IF (SELECT array_agg(viewing_id) FROM selected_tasks WHERE lead_id=70 AND type='FEEDBACK')<>ARRAY[701] THEN RAISE EXCEPTION 'Feedback must use the latest attended viewing even when a later viewing was cancelled'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM selected_tasks WHERE lead_id=71 AND type='REMINDER') THEN RAISE EXCEPTION 'Failed confirmation must still get the reminder'; END IF;
+ IF EXISTS(SELECT 1 FROM selected_tasks WHERE lead_id IN (72,76)) THEN RAISE EXCEPTION 'Confirmation still being sent: reminder must wait for the next scan'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM selected_tasks WHERE lead_id=73 AND type='ATTENDANCE_CHECK') THEN RAISE EXCEPTION 'Failed confirmation must still get the attendance check'; END IF;
+ IF EXISTS(SELECT 1 FROM selected_tasks WHERE lead_id=74) THEN RAISE EXCEPTION 'Customer without email must not be selected for a mail'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM selected_tasks WHERE lead_id=75 AND type='STAFF_NUDGE') THEN RAISE EXCEPTION 'A new assignment session must be nudged again'; END IF;
+END $$;
+
 TRUNCATE pg_temp.leads,pg_temp.viewings,pg_temp.viewing_reschedule_tasks,pg_temp.lead_events,pg_temp.feedbacks,pg_temp.followup_tasks;
 DO $$ BEGIN
  IF (SELECT count(*) FROM selected_tasks WHERE type='NO_TASKS' AND lead_id IS NULL) <> 1 THEN RAISE EXCEPTION 'Empty selection must produce exactly one NO_TASKS row'; END IF;

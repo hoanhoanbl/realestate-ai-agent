@@ -27,13 +27,13 @@ Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
         v
  Buổi xem "Chờ xem", lead NEW ---- quá giờ hẹn, chưa ai duyệt ----> LOST (EXPIRED)
         |
-   sale Duyệt (L1b gửi thư chốt lịch + link /lich)
+   sale Duyệt: chốt ngay (rồi L1b gửi thư chốt lịch + link /lich)
         v
  Lead CONFIRMED --- khách huỷ qua /lich ---> buổi xem "Đã huỷ", lead về CONSULTING/VIEWED
         |
    L2 nhắc lịch trong 24 giờ trước giờ hẹn
         v
-   Tới giờ hẹn: sale điểm danh (từ 30 phút trước)
+   Tới giờ hẹn: sale điểm danh ("có đến" từ 30 phút trước)
         |                         |                         |
      có đến                 không đến, hẹn lại       không đến, không hẹn lại
         v                         v                         v
@@ -55,7 +55,9 @@ Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
 | Nút Duyệt / Đổi giờ trong thông báo dùng được | Tới giờ hẹn | Link do backend cấp, kiểm tra lại lúc bấm |
 | Nhắc lịch cho khách | Trong vòng 24 giờ trước giờ hẹn, một lần cho mỗi giờ hẹn | Luồng 2 (chạy mỗi giờ) |
 | Bỏ nhắc lịch khi thư chốt lịch vừa gửi | Thư chốt lịch hoặc thư báo giờ mới gửi khi giờ hẹn còn **dưới 24 giờ** thì không gửi nhắc nữa (FE-54); ngoài ra chặn nhắc khi căn đã `SOLD`, lịch đã huỷ/đổi giờ hoặc có yêu cầu đổi giờ đang mở (`viewing_reschedule_tasks.status = 'OPEN'`) **[Đang chạy]** | `followup-policy.ts`, `followup-sql.ts`, `viewing-reschedule-task.entity.ts` |
-| Được điểm danh | Từ 30 phút trước giờ hẹn | `ATTENDANCE_GRACE_MS` trong `viewing-time.ts` |
+| Được ghi "Khách có đến" | Từ 30 phút trước giờ hẹn | `ATTENDANCE_GRACE_MS` trong `viewing-time.ts` |
+| Được ghi "Khách không đến" | Từ đúng giờ hẹn | `assertViewingDue` (cùng file) |
+| Chờ AI chấm điểm trước khi duyệt | Tối đa 10 phút kể từ lúc khách đặt buổi xem đó | `backend/src/leads/automation-gate.ts` |
 | Nhắc sale điểm danh | 2 giờ sau giờ hẹn | Luồng 2 |
 | Báo quản lý khi vẫn chưa điểm danh | 24 giờ sau lời nhắc | Luồng 2 |
 | Bấm "xin đổi lịch" nhiều lần chỉ ghi một yêu cầu | Trong 10 phút | `backend/src/viewings/viewings.service.ts` |
@@ -106,7 +108,7 @@ Backend kiểm tra theo thứ tự dưới đây, trong một transaction có kh
 | Đặt trước ít nhất 3 giờ làm việc (khách, bot) | "Cần đặt trước ít nhất 3 giờ làm việc. Khung sớm nhất còn đặt được: …" |
 | Không quá 14 ngày tới (khách, bot) | "Chỉ nhận đặt lịch trong vòng 14 ngày tới" |
 | Không có lịch đang chờ nào của căn đó cách giờ chọn dưới 60 phút. "Đang chờ" = buổi xem "Chờ xem" của lead "Mới" hoặc "Đã chốt lịch" | "Khung giờ này đã có khách hẹn xem căn này (lúc …). Vui lòng chọn giờ cách ít nhất 60 phút." |
-| Khách (cùng số điện thoại) chưa có buổi xem nào đang mở, và không đang làm hợp đồng cọc | "Bạn đang có lịch xem lúc …. Nếu cần đổi giờ, hãy dùng link trong email xác nhận hoặc liên hệ nhân viên." hoặc "Bạn đang làm hợp đồng đặt cọc với chúng tôi. Vui lòng liên hệ nhân viên để đặt thêm lịch xem." |
+| Khách (cùng số điện thoại) chưa có buổi xem nào đang mở, và không đang làm hợp đồng cọc | "Số điện thoại này đang có lịch hoặc hồ sơ đang xử lý; nhân viên sẽ liên hệ với anh/chị." Cùng một câu cho mọi trường hợp, vì ai cũng gõ được số của người khác |
 
 Giờ sai quy tắc trả mã 400; trùng lịch và khách đã có lịch trả 409; giới hạn đặt lịch trả 429. Trợ lý AI nhận lý do từ backend và nói lại cho khách.
 
@@ -131,10 +133,9 @@ Mỗi khách có **tối đa một buổi xem đang mở**; buổi đã xem, kh�
 | "Đang tư vấn" | Được. Buổi xem mới gắn vào lead này, lead sang "Mới" |
 | "Đã xem nhà" | Được. Lead về "Mới" (buổi cũ vẫn "Khách đã đến") |
 | "Không mua" | Được. Mở lại lead, xoá lý do đóng, buổi xem mới |
-| "Mới", "Đã chốt lịch" | 409, báo giờ của buổi đang có |
-| "Đang làm hợp đồng cọc", "Đã ký hợp đồng cọc" | 409, báo liên hệ nhân viên |
+| "Mới", "Đã chốt lịch", "Đang làm hợp đồng cọc", "Đã ký hợp đồng cọc" | 409, một câu chung, không nêu giờ hay hợp đồng |
 
-Giữ nguyên người phụ trách, nguồn, tên và đồng ý nhận tin của lead cũ; email, ngân sách, nhu cầu còn thiếu thì lấy từ form.
+Giữ người phụ trách nếu còn nhận khách, không thì chia lần lượt ([00-tiep-nhan.md](00-tiep-nhan.md) mục 4); hạn phản hồi 2 giờ làm việc luôn tính lại. Giữ nguyên nguồn, tên và đồng ý nhận tin của lead cũ; email, ngân sách, nhu cầu còn thiếu thì lấy từ form.
 
 ### 1.6. Chống trùng lịch theo sale **[Đang chạy]**
 
@@ -174,20 +175,33 @@ Ví dụ với sale An:
 
 ### 2.1. Duyệt
 
-- Sale bấm **Duyệt** trong thông báo hoặc trên trang chi tiết lead. Cả hai đường đều đi qua luồng 1b.
-- Chỉ duyệt được lead "Mới" và AI đã chấm xong. Chưa xong: "AI chưa chấm điểm xong, chưa duyệt được".
+- Sale bấm **Duyệt** trong thông báo hoặc trên trang chi tiết lead. **Bấm là chốt ngay**: lead "Đã chốt lịch" trước, thư cho khách gửi sau.
+- Chỉ duyệt được lead "Mới" có buổi xem đang mở. AI chưa chấm xong thì chờ, nhưng **tối đa 10 phút**; quá 10 phút (n8n hỏng, AI treo) thì vẫn duyệt được.
+- Không duyệt được khi đã tới giờ hẹn, hoặc căn "Đã bán" hay "Đã ẩn". Căn "Đang giữ cọc" vẫn duyệt được vì khách là khách dự phòng (mục 3.3); trang khách nhắc sale báo trước cho khách.
 - Sale phụ trách đang bận ở căn khác trong vòng 90 phút thì không duyệt được (mục 1.6).
-- Duyệt xong: lead "Đã chốt lịch", khách nhận **thư chốt lịch** có giờ xem và **link quản lý lịch** `/lich/<mã>`.
-- Nút trong thông báo dùng được **tới giờ hẹn**. Trang xác nhận từ chối khi khách đã huỷ, lịch đã duyệt, khách đã có buổi xem mới hơn, hoặc đã tới giờ hẹn.
+- Khách nhận **thư chốt lịch** có giờ xem và **link quản lý lịch** `/lich/<mã>`.
+- **Khách không có email, hoặc thư gửi lỗi: lịch vẫn được chốt** và sale phụ trách nhận thông báo "hãy gọi khách", kèm số điện thoại. Lịch sử ghi "Chưa gửi được thư xác nhận lịch". Hệ thống không tự gửi lại thư; khách có email vẫn nhận thư nhắc lịch trước giờ hẹn.
+- Mất kết nối giữa lúc gửi (không rõ thư đã đi chưa): lần gửi nằm ở trang **Cần đối soát** (`/admin/can-doi-soat`, chỉ quản lý). Quản lý kiểm tra hộp thư rồi ghi "đã gửi" hoặc "chưa gửi".
+- Nút trong thông báo dùng được **tới giờ hẹn**. Trang xác nhận từ chối khi khách đã huỷ, lịch đã duyệt, khách đã có buổi xem mới hơn, đã tới giờ hẹn, hoặc **khách đã chuyển sang người phụ trách khác** (người mới dùng trang khách hoặc link được cấp cho mình). Link phát trước bản này không ghi người phụ trách nên vẫn dùng được tới giờ hẹn.
 
 ### 2.2. Đổi giờ
 
 - Sale bấm **Đổi giờ** trong thông báo: hệ thống ghi "Nhân viên yêu cầu đổi giờ", sale liên hệ khách rồi đặt giờ mới trên web admin.
 - Đổi được khi lead "Mới" hoặc "Đã chốt lịch" và buổi xem còn "Chờ xem". Giờ mới qua kiểm tra cách 60 phút như lúc đặt, và qua cả kiểm tra lịch của sale (mục 1.6).
 - Lead "Đã chốt lịch": khách nhận thư báo giờ mới (luồng 1b). Lead "Mới": chưa gửi gì, khách nhận giờ mới trong thư chốt lịch khi được duyệt.
-- Giờ cũ và người đổi được ghi vào nhật ký. Đổi giờ thành công mà gửi thư lỗi: giờ mới vẫn được lưu, sale tự báo khách.
+- Giờ cũ và người đổi được ghi vào nhật ký. Mỗi lần đổi giờ khách nhận đúng một thư, kể cả khi đổi qua lại về giờ cũ. Gửi thư lỗi hoặc khách không có email: giờ mới vẫn được lưu, sale được báo gọi khách.
 
-### 2.3. Không ai duyệt
+- Sale đã gọi và khách **đồng ý giữ giờ cũ**: bấm **Đã xử lý (giữ giờ cũ)** trên trang khách. Yêu cầu đổi giờ được đóng, khách nhận thư báo lịch không đổi.
+
+### 2.3. Sale đặt lịch hộ khách
+
+Khách "Đang tư vấn" hoặc "Đã xem nhà" muốn xem nhà (gọi điện, nhắn Zalo): sale bấm **Đặt lịch xem** trên trang khách, chọn căn và giờ.
+
+- Lịch **được chốt luôn**, không cần duyệt lại; khách nhận thư chốt lịch như mục 2.1. Tính là phản hồi đầu tiên của sale.
+- Chỉ người phụ trách và quản lý đặt được. Căn phải "Đang bán"; giờ theo quy tắc của nhân viên (mục 1.1), qua kiểm tra trùng căn 60 phút và trùng lịch sale 90 phút.
+- Không đặt được khi khách đang có buổi xem mở, đang làm hợp đồng cọc, đã ký, hoặc đã đóng (mở lại khách trước).
+
+### 2.4. Không ai duyệt
 
 | Khi nào | Hệ thống làm |
 |---|---|
@@ -213,7 +227,7 @@ Lead "Đã chốt lịch" có giờ xem trong 24 giờ tới và khách có emai
 |---|---|
 | Biết thư đã gửi bằng gì | Sự kiện `VIEWING_CONFIRMATION_SENT` ("Đã gửi thư xác nhận lịch"). Luồng 1b ghi sự kiện này **sau khi gửi thư chốt lịch hoặc thư báo giờ mới thành công** (FE-50 **[Đang chạy]**; luồng 1 không ghi vì thư "đã nhận yêu cầu" chưa chốt lịch), ghi chú dạng `viewing=<mã buổi xem>;time=<giờ hẹn ISO UTC>` |
 | Vì sao không dựa vào "Nhân viên duyệt lịch" hay "Đổi giờ xem nhà" | Hai sự kiện này ghi **trước** khi gọi n8n: thư có thể chưa đi hoặc gửi lỗi, khách sẽ không nhận được cả thư chốt lẫn lời nhắc |
-| Thư chốt gửi lỗi | Không có sự kiện, nên khách vẫn nhận lời nhắc như hiện tại |
+| Thư chốt gửi lỗi | Có sự kiện `VIEWING_CONFIRMATION_FAILED`, không có `VIEWING_CONFIRMATION_SENT`, nên khách vẫn nhận lời nhắc như hiện tại |
 | Đổi giờ sau khi đã có sự kiện | Sự kiện cũ ghi giờ cũ nên không còn khớp. Giờ mới được xét lại theo thư báo giờ mới |
 
 ### 3.2. Link quản lý lịch
@@ -222,8 +236,8 @@ Link `/lich/<mã>` gửi kèm thư chốt lịch và thư báo giờ mới. Khá
 
 | Nút | Kết quả |
 |---|---|
-| Huỷ lịch | Buổi xem "Đã huỷ". Lead **không bị đóng**: về "Đã xem nhà" nếu khách từng đến một buổi khác, không thì "Đang tư vấn". Nút duyệt đang chờ bị vô hiệu |
-| Xin đổi lịch (kèm ghi chú) | Ghi "Khách xin đổi lịch", hiện trong việc cần làm của nhân viên. Khách không tự chọn giờ; sale gọi lại và đổi giờ như mục 2.2 |
+| Huỷ lịch | Buổi xem "Đã huỷ". Lead **không bị đóng**: về "Đã xem nhà" nếu khách từng đến một buổi khác, không thì "Đang tư vấn". Nút duyệt đang chờ bị vô hiệu. **Sale phụ trách được báo ngay** |
+| Xin đổi lịch (kèm ghi chú) | Ghi "Khách xin đổi lịch", **báo ngay sale phụ trách** kèm ghi chú, và hiện trong việc cần làm. Khách không tự chọn giờ; sale gọi lại và đổi giờ như mục 2.2 |
 
 Link chỉ dùng được khi lead "Mới" hoặc "Đã chốt lịch", buổi xem còn "Chờ xem" và **chưa tới giờ hẹn**. Ngoài ra khách thấy: "Lịch này không còn thay đổi được. Vui lòng liên hệ nhân viên nếu cần hỗ trợ."
 
@@ -238,7 +252,7 @@ Căn chuyển "Đang giữ cọc" thì không nhận lịch mới. Khách khác 
 Sau giờ hẹn, sale ghi nhận khách có đến hay không trên trang chi tiết lead.
 
 - Chỉ điểm danh được lead "Đã chốt lịch" có buổi xem "Chờ xem".
-- Chỉ bấm được **từ 30 phút trước giờ hẹn**. Sớm hơn: "Chưa đến giờ hẹn, chưa ghi nhận được khách có đến hay không".
+- **"Khách có đến"** bấm được từ 30 phút trước giờ hẹn (khách tới sớm). **"Khách không đến"** chỉ bấm được **từ đúng giờ hẹn**, kể cả khi hẹn lại giờ khác.
 - Đã điểm danh rồi: "Buổi xem này đã được ghi nhận rồi".
 
 | Sale chọn | Buổi xem | Lead | Việc tiếp theo |

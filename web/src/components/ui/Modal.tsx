@@ -1,5 +1,6 @@
 "use client";
 
+import { describe } from "@/components/ui/Field";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Icon, { type IconName } from "./Icon";
@@ -310,7 +311,7 @@ export function ModalField({
       </label>
       <div className={icon ? "adm-modal-icon" : undefined}>
         {icon && <Icon name={icon} className="h-[18px] w-[18px]" />}
-        {children}
+        {error ? describe(children, `${id}-error`, true) : hint ? describe(children, `${id}-hint`) : children}
       </div>
       {error ? (
         <p id={`${id}-error`} className="mt-1 text-xs font-medium text-red-700">

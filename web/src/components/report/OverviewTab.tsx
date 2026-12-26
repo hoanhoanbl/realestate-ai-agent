@@ -19,6 +19,7 @@ export default function OverviewTab({ detail }: { detail: ReportDetail }) {
   const delta = (key: string) => num(m.cur[key]) - num(m.prev[key]);
   const rows = METRIC_ROWS.filter((r) => !r.optional || m.cur[r.key] != null);
   const signedAmount = num(m.cur.signed_amount);
+  const refund = num(m.cur.refund_amount);
   return (
     <>
       <div className="pg-tiles rp-tiles">
@@ -40,10 +41,12 @@ export default function OverviewTab({ detail }: { detail: ReportDetail }) {
             <CompareLegend />
           </PanelTitle>
           <CompareBars rows={rows.map((r) => ({ label: r.label, current: num(m.cur[r.key]), previous: num(m.prev[r.key]), bad: r.bad }))} />
+          {refund > 0 && <p className="mt-3 text-sm text-slate-700">Đã hoàn cho khách của hợp đồng huỷ: <b className="text-slate-900">{formatVnd(refund)}</b></p>}
         </section>
         <div className="rp-col">
           <section aria-label="Phễu chuyển đổi" className="adm-panel pg-card flex-1">
             <PanelTitle icon="filter" title={m.cohort ? "Phễu chuyển đổi 7 ngày" : "Phễu chuyển đổi"} />
+            {m.cohort?.period && <p className="-mt-1 mb-2 text-xs text-slate-600">Khách mới của tuần trước ({m.cohort.period}), vì khách tuần này chưa đủ 7 ngày theo dõi.</p>}
             <Funnel m={m} />
           </section>
           <Sources sources={m.sources} />
@@ -58,7 +61,7 @@ export default function OverviewTab({ detail }: { detail: ReportDetail }) {
   );
 }
 
-// Tỉ lệ tính trên cùng nhóm khách mới trong kỳ, theo dõi 7 ngày. Chưa đủ 7 ngày thì không hiện tỉ lệ sớm
+// Tỉ lệ tính trên nhóm khách mới của tuần trước, theo dõi 7 ngày. Chưa đủ 7 ngày thì không hiện tỉ lệ sớm
 function Funnel({ m }: { m: ReportMetrics }) {
   const c = m.cohort;
   if (!c) {

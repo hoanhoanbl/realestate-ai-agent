@@ -82,25 +82,36 @@ function ReportsContent() {
     );
   }
 
+  // Bỏ số liệu và lỗi của tuần trước đó, để không đọc nhầm số tuần cũ dưới tên tuần mới
+  function select(id: number) {
+    if (id === selectedId) return;
+    setDetail(null);
+    setError(null);
+    setSelectedId(id);
+  }
+
   async function runNow() {
     setRunning(true);
     setNotice(null);
+    setError(null);
     try {
       await runReportNow();
       setNotice("Đã nhờ n8n tạo báo cáo. AI cần khoảng 30 đến 60 giây, trang sẽ tự cập nhật.");
       // thăm dò vài lần cho tới khi báo cáo mới xuất hiện
       const before = list?.[0]?.id ?? 0;
-      for (let i = 0; i < 12; i++) {
+      let created = false;
+      for (let i = 0; i < 12 && !created; i++) {
         await new Promise((r) => setTimeout(r, 5000));
         const rows = await getReports();
         if ((rows[0]?.id ?? 0) > before) {
+          created = true;
           setList(rows);
-          setSelectedId(rows[0].id);
-          setNotice(null);
-          break;
+          select(rows[0].id);
         }
       }
+      setNotice(created ? null : "Chưa thấy báo cáo mới sau 1 phút. AI có thể đang chậm: tải lại trang sau vài phút, nếu vẫn chưa có thì kiểm tra luồng 4 trong n8n.");
     } catch (e: unknown) {
+      setNotice(null);
       setError(e instanceof Error ? e.message : "Không tạo được báo cáo.");
     } finally {
       setRunning(false);
@@ -114,7 +125,7 @@ function ReportsContent() {
       <div className="pg pg-min">
         {list !== null && list.length === 0 && selectedId === null && <h1 className="sr-only">Báo cáo kinh doanh</h1>}
         {selectedId !== null && list !== null && (
-          <ReportHero list={list} selectedId={selectedId} detail={detail} tab={tab} running={running} onSelect={setSelectedId} onTab={setTab} onRun={() => void runNow()} />
+          <ReportHero list={list} selectedId={selectedId} detail={detail} tab={tab} running={running} onSelect={select} onTab={setTab} onRun={() => void runNow()} />
         )}
         {notice && <Alert tone="info">{notice}</Alert>}
         {error && <Alert>{error}</Alert>}

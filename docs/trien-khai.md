@@ -521,6 +521,7 @@ Code và JSON L9 mới chỉ nghiệm thu local. Chưa thực hiện bước nà
 2. Deploy backend có API ladder và kiểm tra `PUBLIC_WEB_URL`, `WEBHOOK_SECRET`. Tạo `LADDER_LINK_SECRET` riêng ngẫu nhiên >=32 byte, khác WEBHOOK_SECRET; Compose local/prod chỉ truyền key này vào backend. Không đưa key thật vào repo; env example để trống. Có thể tạo mỗi key bằng `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` rồi điền riêng tại môi trường triển khai. Nếu dùng WEBHOOK_SECRET mẫu đã công khai thì thay key webhook và credential Header Auth của n8n. Không thêm SQL/schema mới cho FE-45. Token ladder cũ bị vô hiệu; link mới có hạn 7 ngày, cấp lại qua API secret khi cần.
 3. Import `luong-9-follow-up-bac.json` ở trạng thái **tắt**. Chọn lại Header Auth, Gemini, SMTP, sub-workflow `thongBaoNhanVien` và Error workflow `errorWfRealestat` nếu ID trên server khác repo.
 4. Import L2 với selector FE-45 (hoặc bản FE-46 đã tích hợp). Bản FE-45 giữ nguyên các node và connection khác, gồm lời gọi worker phản hồi; chỉ loại HOT_NUDGE/WARM_NUDGE/COLD_NURTURE và checkpoint L9 khỏi SQL chọn việc. Không bật L9 khi L2 cũ vẫn chọn lead im lặng.
+   Khách cũ đã im hơn 14 ngày **không** bị đóng khi vừa bật L9: lượt đầu chỉ nhắc im lặng (tối đa 50 việc mỗi giờ), sớm nhất 7 ngày sau lời nhắc mới đóng `STALE`.
 5. Kiểm thử bằng lead demo/hộp thư test: các bậc, QUIET, STALE, FE-56 chỉnh thư/hai tab, rút consent, SMTP hỏng, REVIEW/resolve và khôi phục ACTION_DONE. Sau đó mới publish L9. Lịch là 08h–20h giờ Việt Nam.
 6. Rollback luồng: tắt L9, khôi phục JSON L2 trước release. Không hạ backend về image trước FE-43 tùy tiện: cảnh báo mất cột ở mục 9f vẫn áp dụng. Tác vụ REVIEW phải đối chiếu lịch sử gửi trước resolve, không xóa checkpoint để gửi lại.
 
@@ -562,7 +563,7 @@ Bản nâng cấp này chốt hệ thống còn đúng **12 workflow n8n lõi** 
    5. `luong-1b-chot-lich-thu-cong.json` (`luong1bRealestat`)
    6. `luong-2-follow-up.json` (`luong2Realestat0`)
    7. `luong-3-hop-dong.json` (`luong3Realestat0`)
-   8. `luong-4-bao-cao.json` (`luong4Realestat0`)
+   8. `luong-4-bao-cao.json` (`luong4Realestat0`). Trước khi import: chạy `backend/sql/ra-soat-v050.sql` rồi chạy lại `backend/sql/readonly-role.sql`, vì báo cáo đọc thêm ba cột huỷ hợp đồng
    9. `luong-5-cam-nhan.json` (`luong5Realestat0`)
    10. `luong-6-telegram-agent.json` (`luong6Realestat0`)
    11. `luong-6b-nap-tri-thuc.json` (`luong6bRagNap001`)
@@ -572,7 +573,7 @@ Bản nâng cấp này chốt hệ thống còn đúng **12 workflow n8n lõi** 
 ### 3. Điều kiện bắt buộc trước khi mở kênh thật và bật L9
 
 - Đã cấu hình đúng `PUBLIC_WEB_URL`, `WEBHOOK_SECRET`, `LADDER_LINK_SECRET` và kiểm tra tất cả credential n8n (`SMTP`, `Gemini`, `Header Auth`, `Postgres`, `Postgres readonly`).
-- Chạy thử luồng đặt lịch → duyệt L1b → điểm danh → phản hồi L5/L5b → hợp đồng L3 → báo cáo L4 trên tài khoản test nội bộ (`nhadn2457+test...@gmail.com`) và xác nhận mỗi mốc chỉ gửi đúng 1 email, `delivery_actions` có `status = 'SENT'` kèm biên nhận SMTP.
+- Chạy thử luồng đặt lịch → duyệt L1b → điểm danh → phản hồi L5/L5b → hợp đồng L3 → báo cáo L4 trên tài khoản test nội bộ (`nhadn2457+test...@gmail.com`) và xác nhận mỗi mốc chỉ gửi đúng 1 email, `delivery_actions` có `status = 'COMPLETED'` kèm biên nhận SMTP.
 - Với L9: kiểm tra link `/duyet-thu/[token]` ở màn hình 375px cho các trạng thái còn hiệu lực, hết hiệu lực, thiếu quyền nhận thư L9, và tự rút quyền ở `/lich/[token]`. Chỉ publish L9 sau khi xác nhận thư thử đến đúng hộp thư test và không phát sinh gửi khi rút quyền.
 
 ### 4. Đối soát trước khi rollback và quy trình phục hồi

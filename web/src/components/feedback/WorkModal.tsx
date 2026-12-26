@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { REASONS } from "@/components/LeadActionModals";
 import SlotPicker from "@/components/SlotPicker";
 import { ChoiceTiles, Modal, MODAL_INPUT, ModalField, ModalForm, type IconName } from "@/components/ui";
-import { FEEDBACK_WORK_OUTCOMES, getProperties, recordFeedbackWork, type FeedbackWork, type Property } from "@/lib/api";
+import { FEEDBACK_WORK_OUTCOMES, getProperties, LOST_REASON_LABELS, recordFeedbackWork, type FeedbackWork, type LostReason, type Property } from "@/lib/api";
 
 const message = (e: unknown) => e instanceof Error ? e.message : "Không xử lý được yêu cầu";
 const vnIso = (value: string) => {
@@ -22,6 +23,7 @@ function WorkForm({ work, initial, onClose, onSaved }: { work: FeedbackWork; ini
   const [due, setDue] = useState("");
   const [property, setProperty] = useState("");
   const [time, setTime] = useState("");
+  const [reason, setReason] = useState<LostReason | "">("");
   const [properties, setProperties] = useState<Property[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +41,7 @@ function WorkForm({ work, initial, onClose, onSaved }: { work: FeedbackWork; ini
       await recordFeedbackWork(work.id, { version: work.version, outcome, note,
         ...(outcome === "CONTACTED" ? { complete } : {}),
         ...(needsDate ? { nextDueAt: vnIso(due) } : {}),
+        ...(outcome === "NOT_BUYING" && reason ? { lostReason: reason } : {}),
         ...(outcome === "NEXT_VIEWING" ? { propertyId: Number(property), viewingTime: time } : {}) });
       onClose(); onSaved();
     } catch (e) { setError(message(e)); setBusy(false); }
@@ -70,7 +73,14 @@ function WorkForm({ work, initial, onClose, onSaved }: { work: FeedbackWork; ini
         <SlotPicker propertyId={property ? Number(property) : null} value={time} onChange={setTime} />
         <p className="text-xs text-slate-600">Lưu sẽ tạo lịch chờ duyệt, kiểm tra trùng giờ và lịch đang mở của khách. Sau đó xử lý lịch theo luồng đặt lịch hiện có.</p>
       </>}
-      {outcome === "NOT_BUYING" && <p className="rounded-xl bg-rose-50 px-3 py-2.5 text-[13px] text-rose-700">Lưu sẽ đóng khách với lý do không còn nhu cầu và hủy lịch đang chờ. Hợp đồng còn hiệu lực phải được xử lý trước.</p>}
+      {outcome === "NOT_BUYING" && <>
+        <ModalField id="fw-reason" label="Lý do không mua" required>
+          <select id="fw-reason" className={MODAL_INPUT} required value={reason} onChange={e => setReason(e.target.value as LostReason | "")}>
+            <option value="">Chọn lý do</option>{REASONS.map(r => <option key={r} value={r}>{LOST_REASON_LABELS[r]}</option>)}
+          </select>
+        </ModalField>
+        <p className="rounded-xl bg-rose-50 px-3 py-2.5 text-[13px] text-rose-700">Lưu sẽ đóng hồ sơ khách với lý do này, hủy lịch đang chờ và yêu cầu đổi giờ còn mở. Hợp đồng còn hiệu lực phải được xử lý trước.</p>
+      </>}
     </ModalForm>
   );
 }

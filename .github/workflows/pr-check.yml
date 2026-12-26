@@ -59,6 +59,20 @@ jobs:
     name: Backend test
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Test cần PostgreSQL thật chỉ nhận đúng địa chỉ localhost:55433/fe33_test (chốt an toàn trong từng file test)
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: fe33_test
+        ports:
+          - 55433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fe33_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -71,6 +85,8 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npm test
+        env:
+          FE33_TEST_DATABASE_URL: postgres://postgres:local-test-only@127.0.0.1:55433/fe33_test
 
   web:
     name: Web lint + build
@@ -129,3 +145,15 @@ jobs:
           }
           process.exit(bad ? 1 : 0);
           EOF
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Script *-runtime.cjs cần Docker và database nên chạy tay
+      - name: Kiem tra logic luong n8n
+        run: |
+          fail=0
+          for f in scripts/check-*.cjs; do
+            case "$f" in *-runtime.cjs) continue ;; esac
+            echo "== $f"; node "$f" || { echo "::error file=$f::Khong dat"; fail=1; }
+          done
+          exit $fail

@@ -6,6 +6,9 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import SignaturePad, { type SignaturePadHandle } from "@/components/SignaturePad";
 import { ApiError, formatDateTime, formatVnd, getSignInfo, submitSignature, type SignInfo } from "@/lib/api";
 
+type Field = "name" | "signature" | "agree" | "form";
+const ERROR_ID = "sign-error";
+
 // useParams() cần nằm trong Suspense vì `token` chỉ biết lúc người dùng mở trang
 export default function SignPage() {
   return (
@@ -26,7 +29,7 @@ function SignContent() {
   const [signerName, setSignerName] = useState("");
   const [agree, setAgree] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ field: Field; text: string } | null>(null);
   const [done, setDone] = useState(false);
 
   useEffect(() => {
@@ -48,16 +51,21 @@ function SignContent() {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    if (!signerName.trim()) return setError("Vui lòng nhập họ tên đầy đủ.");
+    const form = event.currentTarget;
+    const fail = (field: Field, text: string, focusId?: string) => {
+      setError({ field, text });
+      if (focusId) form.querySelector<HTMLElement>(`#${focusId}`)?.focus();
+    };
+    if (!signerName.trim()) return fail("name", "Vui lòng nhập họ tên đầy đủ.", "signer");
     const signature = padRef.current?.toDataUrl();
-    if (!signature) return setError("Vui lòng ký vào ô chữ ký.");
-    if (!agree) return setError("Vui lòng tick xác nhận đã đọc và đồng ý.");
+    if (!signature) return fail("signature", "Vui lòng ký vào ô chữ ký, hoặc gõ tên làm chữ ký.");
+    if (!agree) return fail("agree", "Vui lòng đánh dấu xác nhận đã đọc và đồng ý.", "agree");
     setSubmitting(true);
     try {
       await submitSignature(token, { signerName: signerName.trim(), signature, agree: true });
       setDone(true);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Ký thất bại.");
+      fail("form", e instanceof Error ? e.message : "Ký thất bại.");
     } finally {
       setSubmitting(false);
     }
@@ -102,12 +110,16 @@ function SignContent() {
   }
   if (!info) return <p className="text-slate-500">Đang tải...</p>;
 
-  if (done) return notice("emerald", "Đã ký thành công", "Cảm ơn anh/chị. Chúng tôi đã gửi email xác nhận, nhân viên sẽ liên hệ hướng dẫn bước tiếp theo.", true);
+  if (done) return notice("emerald", "Đã ký thành công", "Cảm ơn anh/chị. Anh/chị xem lại và in bản hợp đồng bằng nút bên dưới, nhân viên sẽ liên hệ hướng dẫn bước tiếp theo.", true);
   if (info.status === "SIGNED") {
     return notice("emerald", "Hợp đồng này đã được ký", info.signedAt ? `Ký bởi ${info.signerName} lúc ${formatDateTime(info.signedAt)}.` : undefined, true);
   }
+  if (info.status === "CANCELLED") {
+    return notice("amber", "Hợp đồng này đã huỷ", `Hợp đồng đã huỷ${info.cancelledAt ? ` lúc ${formatDateTime(info.cancelledAt)}` : ""} và không còn hiệu lực. Anh/chị vẫn xem lại được bản đã ký.`, true);
+  }
+  if (info.status === "REJECTED") return notice("amber", "Hợp đồng đã được rút lại", "Hợp đồng này không còn hiệu lực. Vui lòng liên hệ nhân viên để biết thêm.");
   if (info.status === "EXPIRED") return notice("amber", "Liên kết đã hết hạn", "Vui lòng liên hệ nhân viên để được gửi hợp đồng mới.");
-  if (info.status !== "SENT") return notice("slate", "Hợp đồng chưa sẵn sàng để ký", "Hợp đồng này không còn hiệu lực. Vui lòng liên hệ nhân viên.");
+  if (info.status !== "SENT") return notice("slate", "Hợp đồng chưa sẵn sàng để ký", "Vui lòng liên hệ nhân viên phụ trách để được hỗ trợ.");
 
   return (
     <section className={box}>
@@ -123,7 +135,8 @@ function SignContent() {
         {info.expiresAt && <>, liên kết có hiệu lực đến {formatDateTime(info.expiresAt)}</>}.
       </p>
 
-      <div className="mt-5 max-h-96 overflow-y-auto rounded-xl border border-slate-200 bg-white p-5">
+      {/* tabIndex: vùng cuộn phải cuộn được bằng bàn phím */}
+      <div tabIndex={0} role="group" aria-label="Nội dung hợp đồng, cuộn để đọc" className="mt-5 max-h-96 overflow-y-auto rounded-xl border border-slate-200 bg-white p-5">
         <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-800">{info.content}</pre>
       </div>
 
@@ -137,6 +150,9 @@ function SignContent() {
             value={signerName}
             onChange={(e) => setSignerName(e.target.value)}
             autoComplete="name"
+            required
+            aria-invalid={error?.field === "name"}
+            aria-describedby={error?.field === "name" ? ERROR_ID : undefined}
             className="w-full min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
           />
         </div>
@@ -148,25 +164,32 @@ function SignContent() {
               Xoá, ký lại
             </button>
           </div>
-          <SignaturePad ref={padRef} />
-          <p className="mt-1 text-xs text-slate-500">Dùng chuột hoặc ngón tay để ký.</p>
+          <SignaturePad ref={padRef} name={signerName} errorId={error?.field === "signature" ? ERROR_ID : undefined} />
         </div>
 
         <label className="flex items-start gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1" />
+          <input
+            id="agree"
+            type="checkbox"
+            checked={agree}
+            onChange={(e) => setAgree(e.target.checked)}
+            aria-invalid={error?.field === "agree"}
+            aria-describedby={error?.field === "agree" ? ERROR_ID : undefined}
+            className="mt-1"
+          />
           Tôi đã đọc kỹ toàn bộ nội dung hợp đồng và đồng ý ký.
         </label>
 
         {error && (
-          <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 ring-1 ring-red-200">
-            {error}
+          <p id={ERROR_ID} role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 ring-1 ring-red-200">
+            {error.text}
           </p>
         )}
 
         <button
           type="submit"
           disabled={submitting}
-          className="w-full rounded-lg bg-emerald-600 px-4 py-3 font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="w-full rounded-lg bg-emerald-700 px-4 py-3 font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? "Đang gửi..." : "Ký hợp đồng"}
         </button>

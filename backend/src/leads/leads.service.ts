@@ -1,5 +1,4 @@
 import {
-  BadGatewayException,
   BadRequestException,
   Injectable,
   Logger,
@@ -15,11 +14,13 @@ import { Property } from '../properties/entities/property.entity';
 import { N8nService } from '../n8n/n8n.service';
 import type { AuthUser } from '../auth/auth.types';
 import { assertViewingStarted } from '../viewings/viewing-time';
-import { NORMALIZED_PHONE_SQL } from './intake-rules';
+import { NORMALIZED_PHONE_SQL, phoneKey } from './intake-rules';
 import { User } from '../users/entities/user.entity';
 import { closeFeedbackWork } from '../feedback/feedback-work.lifecycle';
-import { manualLostReason, planContactAttempt, planContactMark } from './contact.rules';
-import { assertSaleFreeForApproval } from '../viewings/booking-rules';
+import { manualLostReason, planContactAttempt, planContactMark, sessionContactedAt } from './contact.rules';
+import { confirmViewing } from '../viewings/confirm-viewing';
+import { sendVisitMail, type VisitMail } from '../viewings/visit-mail';
+import { visitState } from '../viewings/visit-state';
 import { assertLeadAccess, ownerScope } from './lead-access';
 
 // Khách đang DEPOSIT có hợp đồng còn hiệu lực và căn đang "Đang giữ cọc". Đóng lead lúc này thì hợp đồng
@@ -107,7 +108,7 @@ export class LeadsService {
           AND ($3::int IS NULL OR l.assigned_user_id = $3)
         ORDER BY l.created_at DESC
         LIMIT 20`,
-      [lead.phoneNormalized ?? lead.phone.replace(/[\s.()-]/g, '').replace(/^\+84/, '0'), lead.id, ownerScope(user)],
+      [phoneKey(lead.phoneNormalized ?? lead.phone), lead.id, ownerScope(user)],
     );
     const owner = lead.assignedUserId ? await this.leadRepository.manager.findOne(User, { where: { id: lead.assignedUserId } }) : null;
     const assignedUser = owner ? { id: owner.id, name: owner.name, email: owner.email,
@@ -130,7 +131,9 @@ export class LeadsService {
         ORDER BY v.id DESC`,
       [id],
     );
-    return { ...lead, viewing, property, otherBookings, assignedUser, viewings };
+    const visit = await visitState(this.leadRepository.manager, lead, viewing);
+    return { ...lead, sessionContactedAt: await sessionContactedAt(this.leadRepository.manager, id),
+      viewing, property, otherBookings, assignedUser, viewings, ...visit };
   }
 
   async updateAiResult(
@@ -147,7 +150,8 @@ export class LeadsService {
   ): Promise<Lead> {
     const { approvalUrl, ...scores } = data;
     // Ghi riêng cột AI; không save bản ghi cũ có thể đè trạng thái LOST vừa được L2 đóng.
-    await this.leadRepository.update(id, { ...scores, automationStatus: 'COMPLETED' });
+    // Chấm được điểm nhưng thư cho khách không gửi được thì vẫn là FAILED (giữ automation_error luồng 1 vừa ghi).
+    await this.leadRepository.update(id, { ...scores, automationStatus: data.emailSent === false ? 'FAILED' : 'COMPLETED' });
     if (approvalUrl !== undefined) await this.leadRepository.update({ id, status: 'NEW' }, { approvalUrl });
     return this.findOne(id);
   }
@@ -180,6 +184,9 @@ export class LeadsService {
       if (oldStatus === data.status) return { saved: lead, changed: false };
       if (oldStatus === 'LOST') throw new BadRequestException('Khách đã đóng, không dùng lại thao tác duyệt cũ. Hãy tạo lịch mới.');
       assertNotLosingDeposit(oldStatus, data.status);
+      if (data.status === 'CONFIRMED' && !(await em.getRepository(Viewing).findOne({ where: { leadId: id, status: 'NEW' } }))) {
+        throw new BadRequestException('Khách chưa có lịch xem đang chờ, không chuyển sang "Đã chốt lịch" được');
+      }
       lead.status = data.status;
       // Callback duyệt qua email/Telegram cũng là thao tác đầu tiên, không chỉ nút trên web.
       if (oldStatus === 'NEW' && data.status === 'CONFIRMED' && !lead.firstResponseAt) {
@@ -202,14 +209,6 @@ export class LeadsService {
       return { saved, changed: true };
     });
     return result.saved;
-  }
-
-  // Một buổi xem kết thúc mà khách chưa đến (khách huỷ, không đến): chỉ buổi xem đó kết thúc, lead không bị đóng.
-  // Lead về trạng thái gốc: VIEWED nếu có buổi xem khác đã đến, không thì CONSULTING (sale tiếp tục chăm).
-  // Đóng lead là thao tác riêng của nhân viên ("Mất khách").
-  async restoreBaseStatus(id: number, note: string): Promise<Lead> {
-    const attended = await this.viewingRepository.countBy({ leadId: id, status: 'ATTENDED' });
-    return this.updateStatus(id, { status: attended > 0 ? 'VIEWED' : 'CONSULTING', note });
   }
 
   async addEvent(
@@ -240,81 +239,43 @@ export class LeadsService {
     });
   }
 
-  // Nhân viên bấm Duyệt trên web admin / app. n8n vẫn là nơi xử lý: gửi email chốt lịch, đổi trạng thái, ghi log.
-  async approve(id: number, user: AuthUser): Promise<{ via: 'resume' | 'manual' }> {
-    const lead = await this.leadRepository
-      .createQueryBuilder('l')
-      .addSelect('l.approvalUrl')
-      .where('l.id = :id', { id })
-      .getOne();
-    if (!lead) throw new NotFoundException(`Lead with id ${id} not found`);
-    assertLeadAccess(lead, user);
-    if (lead.status !== 'NEW') {
-      throw new BadRequestException('Chỉ duyệt được khách đang ở trạng thái NEW');
-    }
-    if (lead.automationStatus === 'PENDING') {
-      throw new BadRequestException('AI chưa chấm điểm xong, chưa duyệt được');
-    }
-    // FE-53: sale phụ trách bận ở căn khác trong 90 phút thì chặn trước khi gọi n8n, kể cả quản lý duyệt thay
-    await assertSaleFreeForApproval(this.leadRepository.manager, id);
-
-    // Cách 1: bấm link duyệt của lần chạy n8n đang chờ (giống nút trong email)
-    if (lead.approvalUrl) {
-      try {
-        await this.n8nService.resume(lead.approvalUrl, 'approve');
-        await this.recordFirstResponse(id, user);
-        return { via: 'resume' };
-      } catch (err: any) {
-        const status = err?.response?.status;
-        // Link đã hết hạn / đã dùng thì chuyển sang cách 2. Lỗi khác (vd. 500) thì báo lên, không gửi trùng.
-        if (![401, 403, 404, 409, 410].includes(status)) {
-          throw new BadGatewayException(`n8n báo lỗi khi duyệt: ${err?.message ?? status}`);
-        }
-      }
-    }
-
-    // Cách 2: luồng chốt lịch thủ công của n8n (gắn với đúng buổi xem đang mở)
-    const openViewing = await this.viewingRepository.findOne({
-      where: { leadId: id, status: 'NEW' },
-      order: { id: 'DESC' },
+  // Nhân viên bấm Duyệt trên web admin. Lịch được chốt ngay ở đây, rồi luồng 1b gửi thư cho khách:
+  // thư lỗi hay khách không có email thì lịch vẫn chốt, `mail` cho biết sale có phải gọi báo khách không.
+  async approve(id: number, user: AuthUser): Promise<{ ok: true; mail: VisitMail }> {
+    const { lead, viewing } = await confirmViewing(this.leadRepository.manager, { leadId: id, user });
+    const mail = await sendVisitMail(this.leadRepository.manager, this.n8nService, {
+      event: 'approved', leadId: id, email: lead.email, viewingId: viewing.id, viewingTime: viewing.viewingTime, by: user.name,
     });
-    try {
-      await this.n8nService.callWebhook('viewing-admin-action', {
-        event: 'approved',
-        leadId: id,
-        ...(openViewing ? { viewingId: openViewing.id } : {}),
-        by: user.name,
-      });
-    } catch {
-      throw new BadGatewayException('Không gọi được n8n để chốt lịch');
-    }
-    await this.recordFirstResponse(id, user);
-    return { via: 'manual' };
+    return { ok: true, mail };
   }
 
-  markContacted(id: number, user: AuthUser): Promise<Lead> {
+  markContacted(id: number, user: AuthUser): Promise<Lead & { sessionContactedAt: Date | null }> {
     return this.saveContact(id, user, { kind: 'mark' });
   }
 
-  recordContactAttempt(id: number, result: unknown, user: AuthUser): Promise<Lead> {
+  recordContactAttempt(id: number, result: unknown, user: AuthUser): Promise<Lead & { sessionContactedAt: Date | null }> {
     return this.saveContact(id, user, { kind: 'attempt', result });
   }
 
-  private async saveContact(id: number, user: AuthUser, action: { kind: 'mark' } | { kind: 'attempt'; result: unknown }): Promise<Lead> {
-    const result = await this.leadRepository.manager.transaction(async em => {
+  private saveContact(
+    id: number, user: AuthUser, action: { kind: 'mark' } | { kind: 'attempt'; result: unknown },
+  ): Promise<Lead & { sessionContactedAt: Date | null }> {
+    return this.leadRepository.manager.transaction(async em => {
       const repo = em.getRepository(Lead);
       const lead = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!lead) throw new NotFoundException(`Lead with id ${id} not found`);
+      const contactedAt = await sessionContactedAt(em, id);
       const now = new Date();
-      const plan = action.kind === 'mark' ? planContactMark(lead, user, now) : planContactAttempt(lead, user, action.result, now);
+      const snapshot = { ...lead, sessionContactedAt: contactedAt };
+      const plan = action.kind === 'mark' ? planContactMark(snapshot, user, now) : planContactAttempt(snapshot, user, action.result, now);
       if (Object.keys(plan.patch).length) {
         Object.assign(lead, plan.patch);
         await repo.save(lead);
       }
-      if (plan.event) await em.getRepository(LeadEvent).save({ leadId: id, ...plan.event });
-      return { saved: lead, changed: Object.keys(plan.patch).length > 0 || plan.event !== null };
+      // createdAt ghi theo đồng hồ của backend như assigned_at, để so được "liên hệ sau khi nhận khách"
+      if (plan.event) await em.getRepository(LeadEvent).save({ leadId: id, ...plan.event, createdAt: now });
+      return { ...lead, sessionContactedAt: plan.event?.type === 'CONTACTED' ? now : contactedAt };
     });
-    return result.saved;
   }
 
   // Nhân viên tự đặt VIEWED hoặc đóng LOST bằng một lý do thủ công.
@@ -372,9 +333,9 @@ export class LeadsService {
       assertViewingStarted(currentViewing.viewingTime);
       const now = new Date();
       currentViewing.status = 'ATTENDED'; current.status = 'VIEWED';
-      if (!current.contactedAt) {
-        current.contactedAt = now;
-        await em.getRepository(LeadEvent).save({ leadId: current.id, type: 'CONTACTED', actorUserId: user.id,
+      if (!(await sessionContactedAt(em, current.id))) {
+        current.contactedAt ??= now;
+        await em.getRepository(LeadEvent).save({ leadId: current.id, type: 'CONTACTED', actorUserId: user.id, createdAt: now,
           note: `Đã liên hệ được khi điểm danh có đến buổi xem #${viewing.id}` });
       }
       if (!current.firstResponseAt && (user.role === 'MANAGER' || user.id === current.assignedUserId)) current.firstResponseAt = now;

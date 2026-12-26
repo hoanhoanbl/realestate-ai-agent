@@ -1,15 +1,17 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadBar from "@/components/account/LoadBar";
 import MyAccount from "@/components/account/MyAccount";
 import PermissionCard from "@/components/account/PermissionCard";
 import { AddUserModal, RoutingModal } from "@/components/AccountModals";
-import { Alert, Badge, Button, DataTable, Icon, PersonCell, rowActionClass, StatTile, TableSearch, TableTabs, type Column } from "@/components/ui";
-import { getTeamStats, getUsers, updateUserRouting, type TeamOwner, type UserAccount, type UserRoutingInfo } from "@/lib/api";
+import { Alert, Badge, Button, DataTable, Icon, PersonCell, rowActionClass, StatTile, TableSearch, TableTabs, useConfirm, type Column } from "@/components/ui";
+import { getTeamStats, getUsers, setUserActive, updateUserRouting, type TeamOwner, type UserAccount, type UserRoutingInfo } from "@/lib/api";
 import { useSession, type Role } from "@/lib/auth";
 import { normalizeText } from "@/lib/property";
 import { formatDate } from "@/lib/time";
+import { ResetPasswordModal } from "./PasswordModals";
 
 // Người chưa giữ khách nào không có trong số liệu đội sale
 const NONE: TeamOwner["open"] = { CONSULTING: 0, NEW: 0, CONFIRMED: 0, VIEWED: 0, DEPOSIT: 0, total: 0 };
@@ -19,10 +21,10 @@ type RoleFilter = "ALL" | Role;
 export default function AccountsPage() {
   const session = useSession();
   if (!session) return null;
-  return session.user.role === "MANAGER" ? <ManageAccounts /> : <MyAccount />;
+  return session.user.role === "MANAGER" ? <ManageAccounts selfId={session.user.id} /> : <MyAccount />;
 }
 
-function ManageAccounts() {
+function ManageAccounts({ selfId }: { selfId: number }) {
   const [users, setUsers] = useState<UserAccount[] | null>(null);
   // Số khách đang giữ của từng người; lỗi tải thì cột này hiện dấu gạch, phần còn lại vẫn dùng được
   const [load, setLoad] = useState<Map<number, TeamOwner["open"]> | null>(null);
@@ -36,6 +38,13 @@ function ManageAccounts() {
   const [routing, setRouting] = useState<UserAccount | null>(null);
   // Công tắc đang chờ máy chủ trả lời
   const [switching, setSwitching] = useState<number | null>(null);
+
+  // Tài khoản đang đặt lại mật khẩu
+  const [resetting, setResetting] = useState<UserAccount | null>(null);
+  // Vừa khoá người còn khách đang mở: nhắc cho tới khi quản lý đóng
+  const [handover, setHandover] = useState<{ id: number; name: string; open: number } | null>(null);
+  const [locking, setLocking] = useState<number | null>(null);
+  const { ask, dialog } = useConfirm();
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
@@ -73,7 +82,8 @@ function ManageAccounts() {
   const visible = useMemo(() => found.filter((u) => role === "ALL" || u.role === role), [found, role]);
 
   const all = users ?? [];
-  const sales = all.filter((u) => u.role === "SALE");
+  const sales = all.filter((u) => u.role === "SALE" && u.active);
+  const managers = all.filter((u) => u.role === "MANAGER").length;
   const max = Math.max(1, ...[...(load?.values() ?? [])].map((o) => o.total));
   const openTotal = load ? [...load.values()].reduce((sum, o) => sum + o.total, 0) : null;
 
@@ -95,31 +105,69 @@ function ManageAccounts() {
     }
   }
 
+  async function toggleLock(u: UserAccount) {
+    const lock = u.active;
+    const ok = await ask(
+      lock
+        ? { title: `Khoá tài khoản ${u.name}?`, description: "Người này bị đăng xuất ngay, không đăng nhập lại được và không được chia khách.", confirmLabel: "Khoá tài khoản", tone: "red", icon: "lock" }
+        : { title: `Mở khoá tài khoản ${u.name}?`, description: u.role === "SALE" ? "Người này đăng nhập lại được. Muốn được chia khách mới thì bật thêm công tắc Nhận khách." : "Người này đăng nhập lại được.", confirmLabel: "Mở khoá", icon: "lock" },
+    );
+    if (!ok) return;
+    setLocking(u.id);
+    setError(null);
+    setHandover(null);
+    try {
+      const result = await setUserActive(u.id, !lock);
+      setUsers((list) => list?.map((x) => (x.id === u.id ? { ...x, active: result.active, acceptingLeads: result.acceptingLeads } : x)) ?? null);
+      setNotice(lock ? `Đã khoá tài khoản ${u.name}.` : `Đã mở khoá tài khoản ${u.name}.`);
+      if (lock && result.openLeads > 0) setHandover({ id: u.id, name: u.name, open: result.openLeads });
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Không đổi được trạng thái tài khoản.");
+    } finally {
+      setLocking(null);
+    }
+  }
+
   const accept = (u: UserAccount) =>
     u.role !== "SALE" ? (
       <span className="text-[13px] text-slate-600">Khi hết sale nhận</span>
     ) : (
-      <button type="button" role="switch" aria-checked={u.acceptingLeads} aria-label={`Nhận khách, ${u.name}`} disabled={switching !== null} onClick={() => void toggle(u)} className="ac-toggle">
+      <button type="button" role="switch" aria-checked={u.acceptingLeads} aria-label={`Nhận khách, ${u.name}`} disabled={switching !== null || !u.active} onClick={() => void toggle(u)} className="ac-toggle">
         <span aria-hidden className="ac-switch" />
         <span className="text-[13px] font-medium text-slate-700">{u.acceptingLeads ? "Đang nhận" : "Tạm ngừng"}</span>
       </button>
     );
   const telegram = (u: UserAccount) => (u.telegramChatId ? <Badge tone="green">Đã gắn</Badge> : <Badge tone="amber">Chưa gắn</Badge>);
-  const configButton = (u: UserAccount) => (
-    <button type="button" className={rowActionClass("main")} aria-label={`Cấu hình nhận khách của ${u.name}`} onClick={() => setRouting(u)}>
-      Cấu hình
-    </button>
+  const status = (u: UserAccount) => <Badge tone={u.active ? "green" : "amber"}>{u.active ? "Đang hoạt động" : "Đã khoá"}</Badge>;
+  const actions = (u: UserAccount) => (
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" className={rowActionClass("main")} aria-label={`Cấu hình nhận khách của ${u.name}`} onClick={() => setRouting(u)}>
+        Cấu hình
+      </button>
+      {/* Chính mình: đổi mật khẩu ở góc menu, và không tự khoá được */}
+      {u.id !== selfId && (
+        <>
+          <button type="button" className={rowActionClass()} aria-label={`Đặt lại mật khẩu của ${u.name}`} onClick={() => setResetting(u)}>
+            Đặt lại mật khẩu
+          </button>
+          <button type="button" className={rowActionClass()} aria-label={`${u.active ? "Khoá" : "Mở khoá"} tài khoản ${u.name}`} disabled={locking !== null} onClick={() => void toggleLock(u)}>
+            {u.active ? "Khoá" : "Mở khoá"}
+          </button>
+        </>
+      )}
+    </div>
   );
   const holding = (u: UserAccount) => <LoadBar open={load ? (load.get(u.id) ?? NONE) : null} max={max} />;
 
   const columns: Column<UserAccount>[] = [
     { key: "name", header: "Họ và tên", sort: (u) => u.name, cell: (u) => <PersonCell name={u.name} sub={<span className="font-normal">{u.email}</span>} /> },
     { key: "role", header: "Vai trò", sort: (u) => u.role, cell: (u) => <RoleBadge role={u.role} /> },
+    { key: "active", header: "Tài khoản", sort: (u) => Number(u.active), cell: status },
     { key: "accept", header: "Nhận khách", sort: (u) => (u.role === "SALE" ? Number(u.acceptingLeads) : null), cell: accept },
     { key: "load", header: "Khách đang giữ", sort: (u) => load?.get(u.id)?.total ?? null, cell: holding },
     { key: "telegram", header: "Telegram", cell: telegram },
     { key: "created", header: "Ngày tạo", className: "hidden min-[1720px]:table-cell", sort: (u) => u.createdAt, cell: (u) => <span className="whitespace-nowrap">{formatDate(u.createdAt)}</span> },
-    { key: "action", header: "Thao tác", hideHeader: true, align: "right", cell: configButton },
+    { key: "action", header: "Thao tác", hideHeader: true, align: "right", cell: actions },
   ];
 
   return (
@@ -133,12 +181,20 @@ function ManageAccounts() {
           </Button>
         </div>
         <div className="pg-tiles">
-          <StatTile icon="users" tone="blue" value={users ? all.length : "–"} label={users ? `Tài khoản, ${all.length - sales.length} quản lý` : "Tài khoản"} />
+          <StatTile icon="users" tone="blue" value={users ? all.length : "–"} label={users ? `Tài khoản, ${managers} quản lý` : "Tài khoản"} />
           <StatTile icon="checkCircle" tone="green" value={users ? `${sales.filter((u) => u.acceptingLeads).length}/${sales.length}` : "–"} label="Sale đang nhận khách" />
           <StatTile icon="briefcase" tone="violet" value={openTotal ?? "–"} label="Khách đang được giữ" />
           <StatTile icon="send" tone="amber" value={users ? `${all.filter((u) => u.telegramChatId).length}/${all.length}` : "–"} label="Đã gắn Telegram" />
         </div>
         {notice && <Alert tone="success">{notice}</Alert>}
+        {handover && (
+          <Alert tone="warning">
+            {handover.name} còn {handover.open} khách đang mở.{" "}
+            <Link href={`/admin/leads?assignee=${handover.id}`} className="font-semibold underline">
+              Xem danh sách để chuyển người phụ trách
+            </Link>
+          </Alert>
+        )}
         {error && <Alert>{error}</Alert>}
         <div className="ac-grid">
           <DataTable
@@ -155,12 +211,13 @@ function ManageAccounts() {
                   <RoleBadge role={u.role} />
                 </div>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  {status(u)}
                   {accept(u)}
                   {telegram(u)}
                 </div>
-                <div className="mt-2 flex items-center justify-between gap-4 text-[13px] text-slate-600">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-[13px] text-slate-600">
                   <span className="flex items-center gap-2">Đang giữ {holding(u)}</span>
-                  {configButton(u)}
+                  {actions(u)}
                 </div>
               </>
             )}
@@ -192,6 +249,8 @@ function ManageAccounts() {
         </div>
       </div>
 
+      {dialog}
+      <ResetPasswordModal user={resetting} onClose={() => setResetting(null)} onDone={(u) => setNotice(`Đã đặt lại mật khẩu cho ${u.name}.`)} />
       <AddUserModal
         open={adding}
         onClose={() => setAdding(false)}

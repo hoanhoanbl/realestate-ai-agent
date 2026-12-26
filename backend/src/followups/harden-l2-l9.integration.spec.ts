@@ -36,7 +36,7 @@ const DAY = 86_400_000;
   let otherSale: User;
   let property: Property;
 
-  const n8n = { callWebhook: jest.fn().mockResolvedValue(undefined), resume: jest.fn().mockResolvedValue(undefined) };
+  const n8n = { callWebhook: jest.fn().mockResolvedValue(undefined), resume: jest.fn().mockResolvedValue(undefined), notifyStaff: jest.fn().mockResolvedValue(true), notifyCustomer: jest.fn().mockResolvedValue(true) };
   const prevLinkSecret = process.env.LADDER_LINK_SECRET;
   const prevWebhookSecret = process.env.WEBHOOK_SECRET;
   const ago = (days: number) => new Date(Date.now() - days * DAY);
@@ -277,7 +277,7 @@ const DAY = 86_400_000;
       phone: '0901000004',
       email: 'quiet@example.test',
       status: 'VIEWED',
-      contactedAt: ago(8),
+      contactedAt: ago(7.9), // sau assignedAt: liên hệ phải nằm trong phiên phụ trách hiện tại
       careEmailConsent: true,
       careEmailConsentEmail: 'quiet@example.test',
       careEmailConsentAt: ago(8),

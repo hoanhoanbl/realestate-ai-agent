@@ -54,6 +54,7 @@ function AiPanel({ lead }: { lead: LeadDetail }) {
   );
 }
 
+const SENTIMENT: Record<string, string> = { POSITIVE: "tích cực", NEUTRAL: "trung tính", NEGATIVE: "tiêu cực" };
 const INTEREST: Record<string, string> = { DEPOSIT: "Muốn đặt cọc", OTHER: "Muốn xem căn khác", NONE: "Không còn nhu cầu" };
 
 function FeedbackPanel({ lead, feedback, onChanged }: { lead: LeadDetail; feedback: Feedback; onChanged: () => void }) {
@@ -70,7 +71,7 @@ function FeedbackPanel({ lead, feedback, onChanged }: { lead: LeadDetail; feedba
       {feedback.comment && <p title={feedback.comment} className="line-clamp-2 border-l-[3px] border-slate-200 pl-2.5 text-sm text-slate-800 [overflow-wrap:anywhere]">{feedback.comment}</p>}
       {feedback.aiSummary ? (
         <div className="rounded-xl bg-blue-50 p-2.5 text-xs text-slate-700">
-          <p className="line-clamp-2" title={feedback.aiSummary}><b>AI tóm tắt ({feedback.aiSentiment}):</b> {feedback.aiSummary}</p>
+          <p className="line-clamp-2" title={feedback.aiSummary}><b>AI tóm tắt{feedback.aiSentiment ? ` (${SENTIMENT[feedback.aiSentiment] ?? "chưa rõ"})` : ""}:</b> {feedback.aiSummary}</p>
           {feedback.aiNextAction && <p className="mt-1 line-clamp-2" title={feedback.aiNextAction}><b>Gợi ý:</b> {feedback.aiNextAction}</p>}
         </div>
       ) : (

@@ -1,6 +1,7 @@
 import { Module, ValidationPipe, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
+import { UsersService } from '../users/users.service';
 import { DataSource } from 'typeorm';
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
@@ -50,15 +51,24 @@ const url = process.env.FE33_TEST_DATABASE_URL;
         (2,100,'LEAD_REASSIGNED','1 -> 2 (An)','2026-10-05 09:00+07'),
         (3,100,'APPROVED','approved','2026-10-01 10:00+07'),
         (4,101,'APPROVED','approved','2026-10-02 10:00+07'),
-        (5,99,'APPROVED','approved in period for older lead','2026-10-03 10:00+07');
-      INSERT INTO viewings VALUES(1,100,10,'2026-10-02 09:00+07','ATTENDED'),(2,100,20,'2026-10-06 09:00+07','ATTENDED');
+        (5,99,'APPROVED','approved in period for older lead','2026-10-03 10:00+07'),
+        (6,100,'CONTACTED',null,'2026-10-01 09:30+07'),
+        (7,101,'STATUS_CHANGED','CONFIRMED -> VIEWED: Khách tự huỷ lịch','2026-10-04 10:00+07'),
+        (8,101,'LADDER_STEP_SENT','L9 LADDER_REACH:101:7:2026-09-28T01:00:00.000Z','2026-10-05 10:00+07'),
+        (9,101,'LADDER_STEP_SENT','L9 LADDER_REACH:101:1:2026-10-07T01:07:00.000Z','2026-10-05 11:00+07'),
+        (10,7,'LADDER_STEP_SENT','L9 LADDER_REACH:7:3:2026-10-01T01:00:00.000Z','2026-10-05 11:00+07'),
+        (11,99,'LADDER_STEP_SENT','L9 LADDER_REACH:99:7:2026-09-25T01:00:00.000Z','2026-10-08 00:00+07'),
+        (12,99,'STATUS_CHANGED','CONFIRMED -> LOST: PRICE_TOO_HIGH - Cao','2026-10-06 10:00+07'),
+        (13,100,'CONTACTED','Đã liên hệ được khi điểm danh có đến buổi xem #2','2026-10-06 09:00+07');
+      INSERT INTO viewings VALUES(1,100,10,'2026-10-02 09:00+07','ATTENDED'),(2,100,20,'2026-10-06 09:00+07','ATTENDED'),(3,101,10,'2026-10-04 15:00+07','CANCELLED');
       INSERT INTO feedbacks VALUES(1,100,'v1_abcdef','2026-10-07 09:00+07',2,'OTHER','Giá cao'),(2,100,'legacy_hex','2026-10-07 10:00+07',4,'OTHER',null),(3,100,'v99_missing','2026-10-07 11:00+07',1,'NONE',null),(4,100,'v2_abcd','2026-10-07 12:00+07',5,'DEPOSIT',null);
-      INSERT INTO contracts VALUES(1,100,20,'SIGNED',100000000,'2026-10-06 10:00+07','2026-10-07 10:00+07',NULL);`);
+      INSERT INTO contracts VALUES(1,100,20,'CANCELLED',100000000,'2026-10-06 10:00+07','2026-10-07 10:00+07',NULL);`);
       process.env.WEBHOOK_SECRET = 'l4-disposable-test-secret';
       @Module({
         imports: [JwtModule.register({ secret: 'l4-disposable-jwt' })],
         controllers: [ReportsController],
         providers: [
+          { provide: UsersService, useValue: { findForAuth: async () => null } },
           { provide: ReportsService, useValue: {} },
           {
             provide: ReportBreakdownsService,
@@ -131,7 +141,18 @@ const url = process.env.FE33_TEST_DATABASE_URL;
         respondedOnTime: 1,
       });
       expect(result.dataQuality.unmappedFeedbacks).toBe(1);
-      expect(result.careMetrics.unreachedAfterDay7).toBe(1);
+      // Hai phiên giao trong kỳ (sự kiện và assigned_at của lần chuyển là một). Phiên sau liên hệ được khi điểm danh.
+      expect(result.careMetrics).toEqual({
+        version: 1,
+        assignmentSessions: 2,
+        contactedSessions: 2,
+        unreachedSessions: 0,
+        unknownSessions: 0,
+        meanContactMinutes: 735,
+        unreachedAfterDay7: 1,
+        staleClosedLeads: 0,
+        lostByReason: { PRICE_TOO_HIGH: 1 },
+      });
       expect(JSON.stringify(result)).not.toMatch(
         /abcdef|legacy_hex|Giá cao|password/i,
       );
@@ -176,7 +197,9 @@ const url = process.env.FE33_TEST_DATABASE_URL;
       expect(funnel.cohort.cohortSize).toBe(2);
       expect(funnel.cohort.approved.rate).toBeLessThanOrEqual(100);
       expect(funnel.cohort.approved.rate).toBe(100);
-      // Contract signed without deposit_received_at -> signed=1, confirmedDeposit=0
+      // Buổi xem bị huỷ của khách 101 đưa lead về VIEWED nhưng không phải lượt xem nhà
+      expect(funnel.activity.viewedLeads).toBe(1);
+      // Contract signed then cancelled still counts in its signing week. Signed without deposit_received_at -> signed=1, confirmedDeposit=0
       expect(funnel.activity.contractsCreated).toBe(1);
       expect(funnel.activity.contractsSigned).toBe(1);
       expect(funnel.activity.depositsConfirmed).toBe(0);

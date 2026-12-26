@@ -1,12 +1,21 @@
 import { Body, Controller, Get, Headers, HttpCode, Logger, Param, ParseIntPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { WebhookSecretGuard } from '../auth/webhook-secret.guard';
-import { AttendanceDto, L1bFinalizeDto, L1bPrepareDto, RescheduleRequestDto, ResolveRescheduleTaskDto, UpdateCareEmailConsentDto, UpdateViewingDto } from './dto/update-viewing.dto';
+import {
+  AttendanceDto,
+  BookForLeadDto,
+  L1bFailDto,
+  L1bFinalizeDto,
+  L1bPrepareDto,
+  RescheduleRequestDto,
+  ResolveRescheduleTaskDto,
+  UpdateCareEmailConsentDto,
+  UpdateViewingDto,
+} from './dto/update-viewing.dto';
 import type { AuthUser } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ViewingsService } from './viewings.service';
 import { CreateViewingDto } from './dto/create-viewing.dto';
 import { Viewing } from './entities/viewing.entity';
-import { Lead } from '../leads/entities/lead.entity';
 import { BookingThrottlerGuard } from './booking-throttler.guard';
 import { ChatLogsService } from '../chat-logs/chat-logs.service';
 
@@ -24,7 +33,7 @@ export class ViewingsController {
   async create(
     @Body() createViewingDto: CreateViewingDto,
     @Headers('x-webhook-secret') secret?: string,
-  ): Promise<{ viewing: Viewing; lead: Lead }> {
+  ): Promise<{ viewing: { id: number; viewingTime: Date }; lead: { id: number } }> {
     const { chatId, ...booking } = createViewingDto;
     const result = await this.viewingsService.create(booking);
     // Endpoint công khai: chỉ n8n (có secret) mới được gắn chat; khách ngoài gửi chatId thì bỏ qua
@@ -34,7 +43,11 @@ export class ViewingsController {
         this.logger.error(`Không gắn được chat vào lead ${result.lead.id}: ${err.message}`),
       );
     }
-    return result;
+    // Chỉ trả mã: số điện thoại gõ vào có thể là của người khác, không được trả hồ sơ đã lưu của họ
+    return {
+      viewing: { id: result.viewing.id, viewingTime: result.viewing.viewingTime },
+      lead: { id: result.lead.id },
+    };
   }
 
   // Công khai: danh sách khung giờ của một căn để form đặt lịch hiện khung đã kín
@@ -124,7 +137,15 @@ export class ViewingsController {
     return this.viewingsService.l1bPrepare(id, dto);
   }
 
-  // n8n (luồng 1b): lưu biên nhận và bù CONFIRMED, APPROVED, VIEWING_CONFIRMATION_SENT sau khi SMTP đã nhận
+  // n8n (luồng 1b): thư không gửi được; ghi lại và trả nội dung để luồng báo người phụ trách gọi khách
+  @Post(':id/l1b-fail')
+  @HttpCode(200)
+  @UseGuards(WebhookSecretGuard)
+  l1bFail(@Param('id', ParseIntPipe) id: number, @Body() dto: L1bFailDto) {
+    return this.viewingsService.l1bFail(id, dto);
+  }
+
+  // n8n (luồng 1b): lưu biên nhận và ghi VIEWING_CONFIRMATION_SENT sau khi SMTP đã nhận
   @Post(':id/l1b-finalize')
   @HttpCode(200)
   @UseGuards(WebhookSecretGuard)
@@ -140,7 +161,7 @@ export class ViewingsController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateViewingDto,
     @Req() req: { user: AuthUser },
-  ): Promise<Viewing> {
+  ) {
     return this.viewingsService.update(id, dto, req.user);
   }
 
@@ -152,5 +173,17 @@ export class ViewingsController {
     @Req() req: { user: AuthUser },
   ) {
     return this.viewingsService.recordAttendance(id, dto, req.user);
+  }
+}
+
+// Đặt lịch xem hộ khách, nằm dưới /leads vì làm từ hồ sơ khách
+@Controller('leads')
+export class LeadViewingsController {
+  constructor(private readonly viewingsService: ViewingsService) {}
+
+  @Post(':id/viewings')
+  @UseGuards(JwtAuthGuard)
+  book(@Param('id', ParseIntPipe) id: number, @Body() dto: BookForLeadDto, @Req() req: { user: AuthUser }) {
+    return this.viewingsService.bookForLead(id, dto, req.user);
   }
 }

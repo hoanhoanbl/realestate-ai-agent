@@ -6,7 +6,7 @@ export default function BackLink({ href, children, className = "" }: { href: str
   return (
     <Link
       href={href}
-      className={`-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-brand-600 transition-colors hover:bg-brand-50 hover:text-brand-700 sm:min-h-9 ${className}`}
+      className={`-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-brand-700 transition-colors hover:bg-brand-50 hover:text-brand-800 sm:min-h-9 ${className}`}
     >
       <Icon name="arrowLeft" className="h-4 w-4" />
       {children}

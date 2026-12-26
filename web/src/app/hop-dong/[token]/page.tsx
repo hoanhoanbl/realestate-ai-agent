@@ -61,6 +61,7 @@ function CustomerContract() {
               signerName: info.signerName,
               signature: info.signature,
               signedAt: info.signedAt,
+              cancelledAt: info.cancelledAt,
             }}
           />
         )}

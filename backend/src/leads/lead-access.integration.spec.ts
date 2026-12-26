@@ -48,7 +48,7 @@ const HOUR = 3600000;
     });
     await db.initialize();
     webhook = jest.fn().mockResolvedValue(undefined);
-    const n8n = { callWebhook: webhook } as any;
+    const n8n = { callWebhook: webhook, notifyStaff: jest.fn().mockResolvedValue(true), notifyCustomer: jest.fn().mockResolvedValue(true) } as any;
     const repo = <T extends object>(e: new () => T) => db.getRepository(e);
     leads = new LeadsService(repo(Lead), repo(LeadEvent), repo(Viewing), repo(Property), n8n);
     intake = new LeadIntakeService(repo(Lead));

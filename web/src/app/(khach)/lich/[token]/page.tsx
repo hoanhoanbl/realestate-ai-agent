@@ -126,7 +126,7 @@ function ManageBookingContent() {
               ? "Cảm ơn anh/chị đã báo trước. Khi cần xem lại, anh/chị có thể chọn khung giờ mới ngay trên trang căn nhà."
               : "Nhân viên sẽ liên hệ để hẹn giờ mới. Lịch cũ vẫn giữ cho tới khi nhân viên đổi."}
           </p>
-          <Link href="/" className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-700">
+          <Link href="/" className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800">
             Xem các căn khác
           </Link>
         </div>
@@ -138,7 +138,7 @@ function ManageBookingContent() {
     <section className={box}>
       <h1 className="text-2xl font-bold text-slate-900">Lịch xem nhà của anh/chị</h1>
       <p className="mt-1 text-slate-600">
-        Chào <b className="text-slate-900">{info.leadName}</b>, đây là lịch xem nhà đã đặt.
+        Chào anh/chị, đây là lịch xem nhà đã đặt.
       </p>
       <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
         {info.viewingTime && (

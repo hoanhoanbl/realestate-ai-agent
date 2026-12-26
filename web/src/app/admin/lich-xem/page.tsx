@@ -8,10 +8,10 @@ import ScheduleTable from "@/components/schedule/ScheduleTable";
 import ViewingModal from "@/components/schedule/ViewingModal";
 import WeekView from "@/components/schedule/WeekView";
 import { Alert, Icon, Skeleton } from "@/components/ui";
-import { getSchedule, type OwnScheduleRow, type ScheduleRow } from "@/lib/api";
+import { getSchedule, type ActionResult, type OwnScheduleRow, type ScheduleRow } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { addDays, addMonths, groupByDay, monthDays, monthTitle, SLOT_STATES, slotState, weekDays, weekTitle, shortDate, type SlotState } from "@/lib/calendar";
-import { formatShort, vnDayKey } from "@/lib/time";
+import { vnDayKey } from "@/lib/time";
 
 type View = "WEEK" | "MONTH" | "LIST";
 const VIEWS: { value: View; label: string }[] = [
@@ -21,6 +21,7 @@ const VIEWS: { value: View; label: string }[] = [
 ];
 
 const NEXT_COUNT = 6;
+const POLL_MS = 15000;
 
 export default function SchedulePage() {
   const me = useSession()?.user.id;
@@ -30,7 +31,7 @@ export default function SchedulePage() {
   const [onlyMine, setOnlyMine] = useState(false);
   const [now, setNow] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ActionResult | null>(null);
   const [version, setVersion] = useState(0);
 
   const [view, setView] = useState<View>("WEEK");
@@ -41,28 +42,38 @@ export default function SchedulePage() {
   const [active, setActive] = useState<ScheduleRow | null>(null);
   const [popup, setPopup] = useState<"DETAIL" | "MOVE" | null>(null);
 
+  // Tự tải lại; đang mở popup thì dừng để nội dung không đổi giữa chừng, đóng popup là tải lại ngay
+  const paused = popup !== null;
   useEffect(() => {
+    if (paused) return;
     let cancelled = false;
-    getSchedule()
-      .then((data) => {
-        if (cancelled) return;
-        setAllRows(data);
-        setNow(Date.now());
-        setError(null);
-      })
-      .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Lỗi không xác định.");
-      });
-    const timer = window.setInterval(() => setNow((v) => (v === 0 ? v : Date.now())), 60000);
+    function load() {
+      getSchedule()
+        .then((data) => {
+          if (cancelled) return;
+          setAllRows(data);
+          setNow(Date.now());
+          setError(null);
+        })
+        .catch((e: unknown) => {
+          if (!cancelled) setError(e instanceof Error ? e.message : "Lỗi không xác định.");
+        });
+    }
+    const timer = window.setInterval(load, POLL_MS);
+    load();
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [version]);
-
-  // Dòng báo đã đổi giờ tự ẩn sau vài giây
+  }, [version, paused]);
   useEffect(() => {
-    if (!notice) return;
+    const timer = window.setInterval(() => setNow((v) => (v === 0 ? v : Date.now())), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Dòng báo đã đổi giờ tự ẩn sau vài giây; còn phải gọi khách thì giữ lại
+  useEffect(() => {
+    if (!notice || notice.call) return;
     const timer = window.setTimeout(() => setNotice(null), 6000);
     return () => window.clearTimeout(timer);
   }, [notice]);
@@ -156,7 +167,7 @@ export default function SchedulePage() {
         </header>
 
         {error && <Alert>{error}</Alert>}
-        {notice && <Alert tone="success">{notice}</Alert>}
+        {notice && <Alert tone={notice.call ? "warning" : "success"}>{notice.text}</Alert>}
 
         {view === "LIST" ? (
           <ScheduleTable rows={rows} now={now} failed={error !== null} onReschedule={move} />
@@ -232,8 +243,8 @@ export default function SchedulePage() {
             subject={`${active.leadName}, ${active.propertyName}`}
             currentTime={active.viewingTime}
             confirmed={active.leadStatus === "CONFIRMED"}
-            onDone={(time) => {
-              setNotice(`Đã đổi lịch của ${active.leadName} sang ${formatShort(time)}.`);
+            onDone={(time, result) => {
+              setNotice({ ...result, text: `${active.leadName}: ${result.text}` });
               setPicked(vnDayKey(time));
               setVersion((v) => v + 1);
             }}

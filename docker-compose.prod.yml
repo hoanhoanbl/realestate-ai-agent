@@ -40,6 +40,9 @@ services:
       PUBLIC_WEB_URL: https://${PUBLIC_HOST}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_SALE_CHAT_ID: ${TELEGRAM_SALE_CHAT_ID:-}
+      # Hop thu nhan canh bao. De trong thi dung dia chi mac dinh trong workflow
+      MANAGER_EMAIL: ${MANAGER_EMAIL:-}
+      STAFF_EMAIL: ${STAFF_EMAIL:-}
       # Bot Telegram cho khach (luong 6), tach rieng bot sale. Secret de Telegram ky webhook
       TELEGRAM_KHACH_BOT_TOKEN: ${TELEGRAM_KHACH_BOT_TOKEN:-}
       TELEGRAM_KHACH_WEBHOOK_SECRET: ${TELEGRAM_KHACH_WEBHOOK_SECRET:-}
@@ -68,6 +71,8 @@ services:
       PUBLIC_WEB_URL: https://${PUBLIC_HOST}
       BOOKING_RATE_LIMIT: ${BOOKING_RATE_LIMIT:-5}
       BOOKING_RATE_TTL_MS: ${BOOKING_RATE_TTL_MS:-600000}
+      LOGIN_RATE_LIMIT: ${LOGIN_RATE_LIMIT:-10}
+      LOGIN_RATE_TTL_MS: ${LOGIN_RATE_TTL_MS:-600000}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       # FE-48: thu muc luu ban hop dong da ky (PDF + ma bam). Nam tren volume contract_files, nho sao luu
       CONTRACT_ARCHIVE_DIR: /app/storage/contracts

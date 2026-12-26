@@ -9,7 +9,7 @@ const manager: AuthUser = { ...owner, id: 1, role: 'MANAGER' };
 const now = new Date('2026-11-18T03:00:00Z');
 const earlier = new Date('2026-11-17T03:00:00Z');
 const snapshot = (patch: Partial<ContactSnapshot> = {}): ContactSnapshot => ({
-  status: 'CONSULTING', assignedUserId: owner.id, contactedAt: null, firstResponseAt: null, ...patch,
+  status: 'CONSULTING', assignedUserId: owner.id, contactedAt: null, sessionContactedAt: null, firstResponseAt: null, ...patch,
 });
 
 describe('FE-44: contact decisions before persistence', () => {
@@ -24,13 +24,15 @@ describe('FE-44: contact decisions before persistence', () => {
   });
 
   it('preserves the first contact time and does not create a second contact event', () => {
-    expect(planContactMark(snapshot({ contactedAt: earlier, firstResponseAt: earlier }), owner, now))
+    expect(planContactMark(snapshot({ contactedAt: earlier, sessionContactedAt: earlier, firstResponseAt: earlier }), owner, now))
       .toEqual({ patch: {}, event: null });
   });
 
-  it('counts an explicit action in a new assignment as first response without overwriting old contact history', () => {
-    expect(planContactMark(snapshot({ contactedAt: earlier }), owner, now))
-      .toEqual({ patch: { firstResponseAt: now }, event: null });
+  it('records a new contact for a new assignment session and keeps the first contact time as history', () => {
+    expect(planContactMark(snapshot({ contactedAt: earlier }), owner, now)).toEqual({
+      patch: { firstResponseAt: now },
+      event: { type: 'CONTACTED', actorUserId: owner.id, note: expect.any(String) },
+    });
   });
 
   it.each(CONTACT_ATTEMPT_RESULTS)('logs %s without marking the customer as reached', result => {

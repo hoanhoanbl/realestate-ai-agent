@@ -121,7 +121,6 @@ Video dự phòng làm không cần nhánh.
 
 Làm nếu mọi việc ở mục 3 đã xong trước khoá code.
 
-- Lỗ hổng LH-23: đường lui sau `SIGNED` (khách bỏ cọc, hoàn cọc, quản lý quên xác nhận đã nhận cọc) và dọn khách dự phòng đang giữ lịch khi căn thành `SOLD`.
 - Giới hạn còn lại của luồng 7, 8 (đóng băng từ 13/11): chống trùng sự kiện, khoá theo contact.
 - Banner đồng ý theo dõi theo Nghị định 13/2023 cho script Mautic (khoảng 2 giờ).
 - Luồng 5 gắn tag Mautic cho "xem căn khác"; multi-agent cho luồng 4.

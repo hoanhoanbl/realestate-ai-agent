@@ -21,6 +21,8 @@ export interface FollowupSnapshot {
 export const LADDER_REACH_DAYS = [1, 3, 7];
 export const LADDER_QUIET_DAYS = 7;
 export const LADDER_STALE_DAYS = 14;
+// Chỉ đóng STALE khi đã nhắc sale (REACH/QUIET) sau hoạt động cuối và sale có đủ chừng này ngày để xử lý
+export const LADDER_STALE_AFTER_REMINDER_DAYS = 7;
 export { isLadderDue } from './ladder-policy';
 
 // Mốc 2 giờ tính từ thao tác của sale, không phải từ giờ hẹn. Không dùng quyền email L9.
@@ -42,7 +44,7 @@ export function isFollowupDue(s: FollowupSnapshot, type: FollowupType, now: Date
     !!s.assigned_at && !!s.response_due_at && !s.first_response_at && !s.staff_nudged &&
     new Date(s.response_due_at).getTime() <= now.getTime();
   const elapsed = now.getTime() - new Date(s.viewing_time).getTime();
-  if (['REMINDER','FEEDBACK'].includes(type) && !s.email) return false;
+  if (['REMINDER','FEEDBACK'].includes(type) && !s.email?.trim()) return false;
   const hour = 3_600_000;
   if (!s.viewing_time || !Number.isFinite(elapsed) || s.cooling_down) return false;
   switch (type) {

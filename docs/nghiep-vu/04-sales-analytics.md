@@ -39,14 +39,15 @@ Cập nhật lần cuối: 21/12/2026 (`harden-core-n8n-workflows`).
 **Hệ thống làm:**
 
 1. Luồng 4 lấy số liệu tuần này và tuần trước kết hợp API `POST /api/reports/funnel-metrics` và `POST /api/reports/breakdowns`:
-   - **Sản lượng xử lý trong kỳ (`activity`):** khách mới, đã duyệt, đã xem, không đến, quá hạn không xử lý, cùng **3 mốc hợp đồng tách biệt**: lập hợp đồng (`contractsCreated`), ký hợp đồng (`contractsSigned`, kèm giá trị cọc ghi trên hợp đồng ký), và **xác nhận thực thu cọc** (`depositsConfirmed`, căn cứ vào `deposit_received_at`, kèm số tiền cọc thực thu). Không còn chỉ số chiến dịch Mautic.
-   - **Tỷ lệ chuyển đổi cùng nhóm khách (`cohort`, cửa sổ 7 ngày):** chỉ tính trên nhóm khách tạo mới trong kỳ báo cáo nên không bao giờ vượt quá 100%; hiển thị rõ trạng thái `NO_DATA` (kỳ trống), `INCOMPLETE_WINDOW` (chưa đủ 7 ngày quan sát) hoặc `READY`.
+   - **Sản lượng xử lý trong kỳ (`activity`):** khách mới, đã duyệt, đã xem (**chỉ buổi điểm danh "có đến"**, theo giờ hẹn), không đến, quá hạn không xử lý, cùng **3 mốc hợp đồng tách biệt**: lập hợp đồng (`contractsCreated`), ký hợp đồng (`contractsSigned`, đếm theo **ngày ký**, kể cả hợp đồng sau đó bị huỷ, kèm giá trị cọc ghi trên hợp đồng ký), và **xác nhận thực thu cọc** (`depositsConfirmed`, căn cứ vào `deposit_received_at`, kèm số tiền cọc thực thu). Không còn chỉ số chiến dịch Mautic. Hợp đồng **huỷ sau ký** đếm riêng theo ngày huỷ, kèm số hợp đồng có hoàn tiền (hoàn cọc hoặc bồi thường) và tổng tiền đã hoàn; không trừ ngược vào số đã ký.
+   - **Tỷ lệ chuyển đổi cùng nhóm khách (`cohort`, cửa sổ 7 ngày):** tính trên nhóm khách mới của **tuần trước kỳ báo cáo**, vì khách mới trong tuần chưa đủ 7 ngày để theo dõi. Không bao giờ vượt quá 100%. Email và web ghi rõ kỳ của nhóm khách; các con số sản lượng vẫn là của tuần báo cáo. Trạng thái: `READY`, `NO_DATA` (tuần trước không có khách mới), `INCOMPLETE_WINDOW` (chưa đủ 7 ngày quan sát).
 2. Tính **cảnh báo theo quy tắc cố định** (không nhờ AI đoán, để lần nào cũng nhất quán):
    - Khách mới giảm hơn 30% so với tuần trước (khi tuần trước có từ 3 khách).
+   - Một nguồn khách giảm hơn 50% so với tuần trước (khi tuần trước có từ 3 khách).
    - Có hợp đồng tạo trong tuần nhưng chưa hợp đồng nào được ký.
-   - Thời gian duyệt lịch trung bình vượt 24 giờ.
+   - Có hợp đồng ký trong tuần nhưng chưa xác nhận thu được cọc nào.
    - Có khách bị lỗi xử lý tự động (`FAILED`).
-   - Đang có khách chờ duyệt quá 24 giờ.
+   - Đang có khách quá hạn phản hồi đầu tiên (2 giờ làm việc).
    - Điểm hài lòng trung bình dưới 3,5/5 (khi có từ 2 cảm nhận).
 3. AI Agent phân tích số liệu, được tra thêm database bằng tài khoản **chỉ đọc**, rồi viết nhận xét và đề xuất. AI chỉ nhận xét dựa trên số liệu, nêu hạn chế khi mẫu nhỏ, không tự đổi giá hay trạng thái nhà.
 4. Lưu báo cáo (quản lý xem lại trên web admin), gửi email cho quản lý. Có cảnh báo thì gửi thêm một email cảnh báo riêng.
@@ -79,11 +80,11 @@ Hợp đồng dữ liệu, cách nối node và nghiệm thu: [L4 sale/căn nhà
 |---|---|---|
 | Khách mới, chốt lịch, ký theo **nguồn khách** và chiến dịch (`utm_source`) | `leads.source` | **[Đang làm FE-23]** |
 | Thời gian từ lúc giao đến lúc **đã liên hệ được**, **theo phiên giao** | Sự kiện: mỗi phiên bắt đầu ở `LEAD_ASSIGNED`, `LEAD_REASSIGNED` hoặc `LEAD_REOPENED` (mở lại lead giao lại cho sale cũ mà không ghi sự kiện giao), kết thúc ở sự kiện `CONTACTED` đầu tiên sau đó (xem ghi chú dưới bảng) | **[Sắp làm FE-47]**, sau FE-44 |
-| Số lead chưa liên hệ được sau bậc 7 ngày | Sự kiện của luồng 9 | **[Sắp làm FE-47]** |
+| Số lead chưa liên hệ được sau bậc 7 ngày | Sự kiện `LADDER_STEP_SENT` của bậc 7 (giờ gửi lời nhắc, không đổi khi sale duyệt hay bỏ qua thư sau đó) | **[Sắp làm FE-47]** |
 | Mất khách **theo nhóm lý do** (giá cao, chọn căn khác, mua nơi khác, không liên lạc được, hết nhu cầu, lead nguội, quá hạn...) | `leads.lost_reason` | **[Sắp làm FE-47]** |
 | Thời gian hệ thống **hoàn tất xử lý** yêu cầu đặt lịch (không phải giờ gửi thư) | Sự kiện `AI_SCORED` của luồng 1, so với lúc lead được tạo. Ghi sau thư khách, báo sale và lưu AI nên thiếu khi bước sau thư lỗi; chưa có mốc gửi thư chính xác | Có dữ liệu; số liệu trong báo cáo thuộc FE-47 |
 
-**Vì sao "thời gian liên hệ" tính theo phiên giao, không lấy hai cột của lead:** `leads.contacted_at` chỉ lưu lần liên hệ được **đầu tiên** và không đổi khi chuyển sale, còn `leads.assigned_at` đổi theo lần giao mới nhất. Lấy `contacted_at - assigned_at` thì lead đã liên hệ được rồi mới chuyển sale sẽ ra **số âm**. Vì vậy chỉ số này không thêm cột mà tính từ nhật ký: mỗi lần giao hay chuyển sale mở một phiên; thời gian của phiên là từ lúc giao tới sự kiện `CONTACTED` đầu tiên sau đó. Phiên chưa có `CONTACTED` thì đếm vào "chưa liên hệ được", không tính vào trung bình. Báo cáo ghi rõ "theo phiên giao". Lead tạo trước FE-43 không có sự kiện `CONTACTED` (dữ liệu cũ chỉ được ghi cột), nên không vào chỉ số này.
+**Vì sao "thời gian liên hệ" tính theo phiên giao, không lấy hai cột của lead:** `leads.contacted_at` chỉ lưu lần liên hệ được **đầu tiên** và không đổi khi chuyển sale, còn `leads.assigned_at` đổi theo lần giao mới nhất. Lấy `contacted_at - assigned_at` thì lead đã liên hệ được rồi mới chuyển sale sẽ ra **số âm**. Vì vậy chỉ số này không thêm cột mà tính từ nhật ký: mỗi lần giao hay chuyển sale mở một phiên; thời gian của phiên là từ lúc giao tới sự kiện `CONTACTED` đầu tiên sau đó. `LEAD_REOPENED` cũng mở phiên mới. `leads.assigned_at` và sự kiện giao lệch nhau dưới 5 giây (hai đồng hồ) là cùng một phiên. Buổi xem "có đến" tính là đã liên hệ được khi dữ liệu cũ thiếu `CONTACTED`. Phiên chưa liên hệ được thì đếm riêng, không tính vào trung bình. Báo cáo ghi rõ "theo phiên giao". Lead tạo trước FE-43 không có sự kiện `CONTACTED` (dữ liệu cũ chỉ được ghi cột), nên không vào chỉ số này.
 
 Đề xuất thêm (chưa cấp mã): chênh lệch giá niêm yết và giá thoả thuận khi có dữ liệu FE-48.
 
@@ -93,8 +94,8 @@ Chỉ quản lý thấy (sale không thấy mục này và ô lọc theo ngườ
 
 | Kỳ | Cột |
 |---|---|
-| Hiện tại (mặc định) | Khách đang mở theo trạng thái (đang tư vấn, mới, đã chốt lịch, đã xem, đang cọc), **quá hạn phản hồi**, **im quá 7 ngày** (khách mở không có sự kiện nào trong 7 ngày) |
-| Tuần này, tháng này | Khách mới được chia, đã đến xem, đã ký, không mua, theo người đang phụ trách. Mốc 00:00 thứ Hai hoặc ngày 1, giờ Việt Nam |
+| Hiện tại (mặc định) | Khách đang mở theo trạng thái (đang tư vấn, mới, đã chốt lịch, đã xem, đang cọc), **quá hạn phản hồi**, **im quá 7 ngày** (khách mở không có liên hệ hay hoạt động chăm sóc nào trong 7 ngày; thư nhắc tự động của hệ thống không tính, cùng danh sách hoạt động ở [03](03-lead-follow-up.md) mục 4.2) |
+| Tuần này, tháng này | Khách mới được chia, đã đến xem, đã ký (theo ngày ký, kể cả hợp đồng sau đó bị huỷ), không mua, theo người đang phụ trách. Mốc 00:00 thứ Hai hoặc ngày 1, giờ Việt Nam |
 
 - Mọi sale đều có dòng; quản lý và "chưa phân công" chỉ hiện khi có số.
 - Bấm tên hoặc một số để mở đúng những khách đó ở trang Khách hàng (lọc "Phụ trách").
@@ -121,7 +122,6 @@ Những số dùng để chứng minh "kết quả đo lường được" trong 
 | Số đo | Lấy từ | Tình trạng |
 |---|---|---|
 | Số khách được phản hồi đúng hạn 2 giờ và số quá hạn, theo từng sale | Báo cáo tuần mục 1.1 | [Đang chạy] |
-| Thời gian duyệt lịch trung bình | Báo cáo tuần mục 1 | [Đang chạy] |
 | Tỷ lệ đến xem, tỷ lệ không đến | Báo cáo tuần | [Đang chạy] |
 | Phễu khách mới đến ký | Báo cáo tuần | [Đang chạy] |
 | Số lead được nhắc và số lead bị đóng `STALE` (lead không bị bỏ quên) | Luồng 9 | [Sắp làm FE-45, FE-47] |

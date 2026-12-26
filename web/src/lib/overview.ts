@@ -2,6 +2,7 @@
 import {
   formatDateTime,
   formatVnd,
+  PROPERTY_STATUS_LABELS,
   type ContractRow,
   type Funnel,
   type Lead,
@@ -72,7 +73,7 @@ const shortDay = (key: string) => `${key.slice(8, 10)}/${key.slice(5, 7)}`;
 // dựa vào buổi xem và hợp đồng của khách đó, nên tỉ lệ giữa hai bước không bị hụt.
 function reachedSteps(leads: Lead[], schedule: OwnScheduleRow[], contracts: ContractRow[]): Overview["steps"] {
   const ids = (statuses: string[]) => leads.filter((l) => statuses.includes(l.status)).map((l) => l.id);
-  const signed = new Set([...ids(["SIGNED"]), ...contracts.filter((c) => c.status === "SIGNED").map((c) => c.leadId)]);
+  const signed = new Set([...ids(["SIGNED"]), ...contracts.filter((c) => c.signedAt).map((c) => c.leadId)]);
   const contracted = new Set([...signed, ...ids(["DEPOSIT"]), ...contracts.map((c) => c.leadId)]);
   const viewed = new Set([...contracted, ...ids(["VIEWED"]), ...schedule.filter((v) => v.viewingStatus === "ATTENDED").map((v) => v.leadId)]);
   const booked = new Set([...viewed, ...ids(["CONFIRMED"]), ...schedule.filter((v) => v.viewingStatus === "NO_SHOW").map((v) => v.leadId)]);
@@ -99,6 +100,17 @@ function buildTodos({ funnel, leads, schedule, contracts, signals }: Omit<Overvi
       detail: [reason, signalDetail(r, extra?.(r))].filter(Boolean).join(": "),
       href: `/admin/leads/${r.leadId}`,
       ...todo,
+    }));
+
+  const contractTodos = (rows: TaskRow[], group: string, reason: (r: TaskRow) => string): Todo[] =>
+    rows.map((r) => ({
+      key: `${group}-${r.contractId}`,
+      tone: "red",
+      icon: "contract",
+      title: r.leadName,
+      detail: [reason(r), r.propertyName].filter(Boolean).join(": "),
+      action: "Xem hợp đồng",
+      href: `/admin/hop-dong/${r.contractId}`,
     }));
 
   const pending: Todo[] = leads
@@ -147,8 +159,12 @@ function buildTodos({ funnel, leads, schedule, contracts, signals }: Omit<Overvi
       })),
     ...signal(signals.wantsDeposit, "deposit", { tone: "green", icon: "star", action: "Làm hợp đồng" }, "Muốn đặt cọc", (r) => (r.rating ? `${r.rating}/5 sao` : null)),
     ...signal(signals.customerRequests, "request", { tone: "amber", icon: "calendar", action: "Đổi giờ" }, "Khách xin đổi lịch", (r) => r.note),
+    ...signal(signals.customerCancelled, "cancelled", { tone: "amber", icon: "calendar", action: "Gọi khách" }, "Khách vừa huỷ lịch"),
+    ...contractTodos(signals.depositUnconfirmed, "unconfirmed", (r) => `Đã ký${r.signedAt ? ` ${formatDateTime(r.signedAt)}` : ""}, chưa xác nhận cọc`),
+    ...contractTodos(signals.holdExpired, "hold", (r) => `Hết hạn giữ chỗ${r.holdUntil ? ` từ ${formatDateTime(r.holdUntil)}` : ""}`),
     ...signal(signals.pendingAttendance, "attendance", { tone: "blue", icon: "check", action: "Ghi nhận" }, "Buổi xem chờ xác nhận"),
-    ...signal(signals.reservedBackups, "reserved", { tone: "slate", icon: "home", action: "Xem khách" }, "Căn đã có người giữ cọc"),
+    ...signal(signals.reservedBackups, "reserved", { tone: "amber", icon: "home", action: "Báo khách" }, "Còn lịch xem nhưng căn không còn mở bán", (r) =>
+      r.propertyStatus ? PROPERTY_STATUS_LABELS[r.propertyStatus].toLowerCase() : null),
     ...signal(signals.notInterested, "none", { tone: "slate", icon: "chat", action: "Xem khách" }, "Báo không còn nhu cầu", (r) => r.comment),
     ...failed,
   ];
@@ -165,7 +181,8 @@ export function buildOverview(source: OverviewSource, now: Date): Overview {
   const newLeads = byKey(leads, (l) => vnDayKey(l.createdAt));
   const viewings = byKey(schedule, (v) => vnDayKey(v.viewingTime));
 
-  const signedContracts = contracts.filter((c) => c.status === "SIGNED");
+  // Đếm theo ngày ký, kể cả hợp đồng sau đó bị huỷ, cho khớp báo cáo tuần
+  const signedContracts = contracts.filter((c) => c.signedAt);
   const signedDay = (c: ContractRow) => vnDayKey(c.signedAt ?? c.createdAt);
   const sum = (rows: ContractRow[]) => rows.reduce((s, c) => s + Number(c.depositAmount), 0);
 
@@ -184,7 +201,7 @@ export function buildOverview(source: OverviewSource, now: Date): Overview {
       contracts: signedContracts.length,
       trend: pastKeys.map((k) => sum(signedContracts.filter((c) => signedDay(c) <= k))),
     },
-    conversion: { rate: funnel.conversionRate, signed: funnel.byStatus.SIGNED },
+    conversion: { rate: funnel.conversionRate, signed: funnel.signedLeads },
     trend: pastKeys.map((k) => ({ label: shortDay(k), leads: newLeads.get(k) ?? 0, viewings: viewings.get(k) ?? 0 })),
     steps: reachedSteps(leads, schedule, contracts),
     lost: funnel.byStatus.LOST,

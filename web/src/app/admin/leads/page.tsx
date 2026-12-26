@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import AddCustomerModal from "@/components/AddCustomerModal";
 import LeadStatusBadge from "@/components/LeadStatusBadge";
@@ -34,6 +34,7 @@ import {
   type LeadStatus,
   type Level,
 } from "@/lib/api";
+import { LEADS_QUERY_KEY } from "@/lib/customer";
 import { normalizeText } from "@/lib/property";
 import { useSession } from "@/lib/auth";
 import { formatShort } from "@/lib/time";
@@ -131,27 +132,36 @@ function LeadsContent() {
   const levelParam = (searchParams.get("filter") ?? searchParams.get("level")) as Filter | null;
   const statusParam = searchParams.get("status") as "ALL" | LeadStatus | null;
 
-  const [filter, setFilter] = useState<Filter>(levelParam && LEVELS.includes(levelParam) ? levelParam : "ALL");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | LeadStatus>(
-    statusParam && STATUSES.includes(statusParam) ? statusParam : "ALL",
-  );
+  const filter: Filter = levelParam && LEVELS.includes(levelParam) ? levelParam : "ALL";
+  const statusFilter: "ALL" | LeadStatus = statusParam && STATUSES.includes(statusParam) ? statusParam : "ALL";
+  // Từ khoá thường là tên hoặc số điện thoại của khách nên không đưa lên địa chỉ
   const [query, setQuery] = useState("");
   // ?them=1: địa chỉ cũ /admin/leads/them chuyển về đây
   const [adding, setAdding] = useState(searchParams.get("them") === "1");
-  // Người phụ trách lấy từ địa chỉ (?assignee=<id>|none) để link từ trang Đội sale và khi tải lại vẫn giữ lọc
-  const router = useRouter();
+  // Bộ lọc nằm trên địa chỉ: tải lại, bấm Quay lại hoặc mở link từ trang khác vẫn đúng
   const pathname = usePathname();
   const session = useSession();
   const isManager = session?.user.role === "MANAGER";
   const assigneeParam = searchParams.get("assignee");
   const ownerFilter = isManager && assigneeParam && (assigneeParam === OWNER_NONE || /^\d+$/.test(assigneeParam)) ? assigneeParam : OWNER_ALL;
-  const setOwnerFilter = (value: string) => {
-    const next = new URLSearchParams(searchParams.toString());
-    if (value === OWNER_ALL) next.delete("assignee");
-    else next.set("assignee", value);
+  const setParam = (key: "assignee" | "status" | "level" | "them", value: string) => {
+    const next = new URLSearchParams(window.location.search);
+    if (key === "level") next.delete("filter");
+    if (value) next.set(key, value);
+    else next.delete(key);
     const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
   };
+  const setOwnerFilter = (value: string) => setParam("assignee", value);
+  const closeAdding = () => {
+    setAdding(false);
+    setParam("them", "");
+  };
+  // Link "Danh sách khách" ở trang chi tiết quay về đúng bộ lọc này
+  const listQuery = searchParams.toString();
+  useEffect(() => {
+    sessionStorage.setItem(LEADS_QUERY_KEY, listQuery);
+  }, [listQuery]);
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -276,7 +286,7 @@ function LeadsContent() {
         }
         actions={
           <>
-            {updatedAt && <p className="text-xs text-slate-500">Cập nhật lúc {updatedAt.toLocaleTimeString("vi-VN")}</p>}
+            {updatedAt && <p className="text-xs text-slate-600">Cập nhật lúc {updatedAt.toLocaleTimeString("vi-VN")}</p>}
             <Button onClick={() => setAdding(true)}>
               <Icon name="plus" className="h-4 w-4" />
               Thêm khách
@@ -289,9 +299,9 @@ function LeadsContent() {
       {notice && <Alert tone="success" className="mt-4">{notice}</Alert>}
       <AddCustomerModal
         open={adding}
-        onClose={() => setAdding(false)}
+        onClose={closeAdding}
         onHandedOff={(message) => {
-          setAdding(false);
+          closeAdding();
           setNotice(message);
         }}
       />
@@ -315,7 +325,7 @@ function LeadsContent() {
             ? { icon: "users", title: "Chưa có khách nào", description: "Khách đặt lịch trên trang web sẽ hiện ở đây." }
             : { title: "Không có khách khớp bộ lọc", description: "Thử xoá từ khoá hoặc chọn mục khác." }
         }
-        tabs={<TableTabs label="Lọc theo tiến độ" tabs={tabs} value={statusFilter} onChange={setStatusFilter} />}
+        tabs={<TableTabs label="Lọc theo tiến độ" tabs={tabs} value={statusFilter} onChange={(v) => setParam("status", v === "ALL" ? "" : v)} />}
         toolbar={
           <>
             <TableSearch id="lead-search" label="Tìm theo tên, email, số điện thoại" value={query} onChange={setQuery} />
@@ -328,7 +338,7 @@ function LeadsContent() {
                   .map((u) => (
                     <option key={u.id} value={String(u.id)}>
                       {u.name}
-                      {u.role === "MANAGER" ? " (quản lý)" : u.acceptingLeads ? "" : " (tạm ngừng nhận)"}
+                      {!u.active ? " (đã khoá)" : u.role === "MANAGER" ? " (quản lý)" : u.acceptingLeads ? "" : " (tạm ngừng nhận)"}
                     </option>
                   ))}
               </select>
@@ -342,7 +352,7 @@ function LeadsContent() {
                     type="button"
                     aria-pressed={active}
                     // Bấm lại mức đang chọn thì bỏ lọc
-                    onClick={() => setFilter(active ? "ALL" : c.value)}
+                    onClick={() => setParam("level", active ? "" : c.value)}
                     className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 text-[13px] font-semibold transition sm:min-h-10 ${
                       active ? "border-brand-600 bg-brand-600 text-white" : "border-slate-200 text-slate-700 hover:border-brand-500"
                     }`}

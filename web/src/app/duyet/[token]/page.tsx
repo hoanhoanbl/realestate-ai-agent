@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Alert, Button, CARD, Icon, Skeleton } from "@/components/ui";
-import { ApiError, confirmStaffLink, formatDateTime, getStaffLink, type StaffLinkInfo } from "@/lib/api";
+import { ApiError, confirmStaffLink, formatDateTime, getStaffLink, type StaffLinkInfo, type VisitMail } from "@/lib/api";
 
 // Nhân viên mở từ nút Duyệt / Đổi giờ trong thông báo (email, Telegram). Không cần đăng nhập, token trong link có chữ ký.
 // Mở trang chỉ xem tóm tắt; lịch chỉ đổi khi bấm nút xác nhận để trình quét link của email không tự duyệt.
@@ -20,14 +20,16 @@ const TEXT = {
   approve: {
     title: "Duyệt lịch xem nhà",
     button: "Duyệt lịch",
-    hint: "Khách sẽ nhận thư chốt lịch kèm link quản lý lịch.",
-    done: "Đã duyệt. Khách đang nhận thư chốt lịch.",
+    hint: "Khách có email sẽ nhận thư chốt lịch kèm link quản lý lịch.",
+    done: "Đã chốt lịch. Khách đang được gửi thư xác nhận.",
+    call: "Đã chốt lịch.",
   },
   reschedule: {
     title: "Đổi giờ xem nhà",
     button: "Báo khách cần hẹn lại giờ",
-    hint: "Khách sẽ nhận thư báo cần hẹn lại. Bạn đặt giờ mới trên trang quản trị rồi duyệt lại.",
-    done: "Đã báo khách cần hẹn lại giờ. Hãy đặt giờ mới trên trang quản trị.",
+    hint: "Khách có email sẽ nhận thư báo cần hẹn lại. Bạn đặt giờ mới trên trang quản trị rồi duyệt lại.",
+    done: "Đang gửi thư báo khách cần hẹn lại giờ. Hãy đặt giờ mới trên trang quản trị.",
+    call: "Đã ghi nhận cần hẹn lại giờ. Gọi khách xong hãy đặt giờ mới trên trang quản trị.",
   },
 } as const;
 
@@ -38,7 +40,7 @@ function StaffLinkContent() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ already: boolean } | null>(null);
+  const [done, setDone] = useState<{ already: boolean; mail?: VisitMail } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,7 +63,7 @@ function StaffLinkContent() {
     setError(null);
     try {
       const result = await confirmStaffLink(token);
-      setDone({ already: result.already === true });
+      setDone({ already: result.already === true, mail: result.mail });
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Thao tác thất bại.");
     } finally {
@@ -80,6 +82,23 @@ function StaffLinkContent() {
   if (!info) return shell(<Skeleton className="h-64" />);
 
   const text = TEXT[info.action];
+
+  const mustCall = done?.mail === "NO_EMAIL" || done?.mail === "FAILED";
+  if (done && mustCall) {
+    return shell(
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-6" role="status">
+        <h1 className="flex items-center gap-2 text-xl font-bold text-amber-800">
+          <Icon name="phone" className="h-5 w-5 shrink-0" /> Hãy gọi khách
+        </h1>
+        <p className="mt-2 text-amber-900">
+          {text.call} {done.mail === "NO_EMAIL" ? "Khách không có email" : "Chưa gửi được thư cho khách"}, bạn cần gọi điện báo {info.leadName}.
+        </p>
+        <Link href="/admin/leads" className="mt-4 inline-flex min-h-11 items-center font-medium text-amber-800 underline">
+          Mở trang quản trị để xem số điện thoại
+        </Link>
+      </div>,
+    );
+  }
 
   if (done) {
     return shell(

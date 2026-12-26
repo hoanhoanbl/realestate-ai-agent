@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import LeadStatusBadge from "@/components/LeadStatusBadge";
 import { Alert, Button, CARD, Field, Icon, INPUT, Skeleton } from "@/components/ui";
 import {
@@ -86,21 +86,11 @@ function LadderLinkContent() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ decision: LadderDecision; already: boolean } | null>(null);
 
-  const load = useCallback(
-    () =>
-      getLadderLink(token).then(
-        (data) => {
-          setInfo(data);
-          return data;
-        },
-        (e: unknown) => {
-          if (e instanceof ApiError && e.status === 404) setNotFound(true);
-          else setLoadError(e instanceof Error ? e.message : "Không tải được trang này.");
-          return null;
-        },
-      ),
-    [token],
-  );
+  // Đang xem dở mà tải lại hỏng thì giữ nguyên trang và lỗi của thao tác vừa bấm
+  const reload = () =>
+    getLadderLink(token).then(setInfo, (e: unknown) => {
+      if (e instanceof ApiError && e.status === 404) setNotFound(true);
+    });
 
   useEffect(() => {
     let cancelled = false;
@@ -124,15 +114,12 @@ function LadderLinkContent() {
     setBusy(decision);
     setError(null);
     try {
-      const res = await confirmLadderLink(token, decision, decision === "SEND" ? text.trim() : undefined);
+      const res = await confirmLadderLink(token, decision, decision === "SEND" ? (info?.approvedText ?? text.trim()) : undefined);
       setDone({ decision: res.decision, already: Boolean(res.already) });
     } catch (e: unknown) {
-      if (e instanceof ApiError && e.status === 400) {
-        setError(e.message);
-        await load();
-      } else {
-        setError(e instanceof Error ? e.message : "Không thực hiện được, hãy thử lại.");
-      }
+      setError(e instanceof Error ? e.message : "Không thực hiện được, hãy thử lại.");
+      // Thư có thể đã được lưu duyệt dù lần gửi hỏng (502, mất mạng): tải lại để thấy đúng nội dung sẽ gửi
+      await reload();
     } finally {
       setBusy(null);
     }
@@ -214,9 +201,10 @@ function LadderLinkContent() {
     );
   }
 
+  const { retryPending } = info;
   const trimmed = text.trim();
   const tooLong = text.length > LADDER_EMAIL_MAX_LENGTH;
-  const invalid = trimmed.length === 0 || tooLong;
+  const invalid = !retryPending && (trimmed.length === 0 || tooLong);
   const { suggestion } = info;
   const canSend = info.canSend && suggestion.action !== "WAIT";
   const refusalMessage = info.refusalReason ?? (info.refusal ? REFUSAL_TEXT[info.refusal] : null);
@@ -256,7 +244,19 @@ function LadderLinkContent() {
 
           {refusalMessage && <Alert tone="warning">{refusalMessage}</Alert>}
 
-          {canSend && (
+          {retryPending && (
+            <section aria-labelledby="ladder-approved" className="space-y-2">
+              <Alert tone="warning">
+                {canSend
+                  ? "Thư này đã được duyệt nhưng chưa gửi được. Bấm Gửi lại để gửi đúng nội dung dưới đây, hoặc Bỏ qua để huỷ thư."
+                  : "Thư này đã được duyệt nhưng chưa gửi được và hiện không gửi được nữa. Bấm Bỏ qua để huỷ thư."}
+              </Alert>
+              <h2 id="ladder-approved" className="font-medium text-slate-700">Nội dung đã duyệt (không sửa được)</h2>
+              <p className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3.5 leading-relaxed [overflow-wrap:anywhere]">{info.approvedText}</p>
+            </section>
+          )}
+
+          {canSend && !retryPending && (
             <Field
               id="ladder-email"
               label="Nội dung thư gửi khách"
@@ -284,7 +284,7 @@ function LadderLinkContent() {
           <div className="space-y-2">
             {canSend && (
               <Button onClick={() => decide("SEND")} disabled={busy !== null || invalid} size="lg" className="w-full">
-                {busy === "SEND" ? "Đang gửi…" : "Gửi cho khách"}
+                {busy === "SEND" ? "Đang gửi…" : retryPending ? "Gửi lại" : "Gửi cho khách"}
               </Button>
             )}
             <Button

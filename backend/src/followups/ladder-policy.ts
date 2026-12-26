@@ -1,10 +1,11 @@
-import { LADDER_QUIET_DAYS, LADDER_REACH_DAYS, LADDER_STALE_DAYS } from './followup-policy';
+import { LADDER_QUIET_DAYS, LADDER_REACH_DAYS, LADDER_STALE_AFTER_REMINDER_DAYS, LADDER_STALE_DAYS } from './followup-policy';
 
 export type LadderKind = 'REACH' | 'QUIET' | 'STALE';
 export interface LadderSnapshot {
   lead_id: number; status: string; lost_reason: string | null;
   created_at: Date | string; assigned_at: Date | string | null;
-  contacted_at: Date | string | null; activity_at: Date | string;
+  // contacted_at: liên hệ được trong phiên phụ trách hiện tại; reminded_at: lần nhắc REACH/QUIET gần nhất đã gửi xong
+  contacted_at: Date | string | null; activity_at: Date | string; reminded_at: Date | string | null;
   eligible_since: Date | string; reach_anchor: Date | string;
   has_open_viewing: boolean; has_live_contract: boolean; has_open_feedback: boolean;
 }
@@ -20,9 +21,14 @@ export function ladderDecision(s: LadderSnapshot, now: Date): LadderDue | null {
   if (![activity, reach, eligible, time].every(Number.isFinite) || activity > time || s.has_live_contract) return null;
   const quietStatus = ['CONSULTING', 'VIEWED'].includes(s.status);
   const quietAllowed = quietStatus && !s.has_open_viewing && !s.has_open_feedback;
-  if (quietAllowed && time - activity >= LADDER_STALE_DAYS * day)
+  // Không bao giờ đóng khi chưa nhắc: bật L9 lần đầu với khách cũ thì khách được nhắc trước, 7 ngày sau mới đóng.
+  const reminded = s.reminded_at ? new Date(s.reminded_at).getTime() : NaN;
+  if (quietAllowed && time - activity >= LADDER_STALE_DAYS * day &&
+    reminded > activity && time - reminded >= LADDER_STALE_AFTER_REMINDER_DAYS * day)
     return { kind: 'STALE', step: null, anchor: new Date(activity).toISOString() };
-  if (['CONSULTING', 'NEW'].includes(s.status) && !s.contacted_at) {
+  // VIEWED chưa liên hệ chỉ gặp khi khách vừa đổi sale: người mới cũng có bậc 1/3/7
+  const reachAllowed = ['CONSULTING', 'NEW'].includes(s.status) || (s.status === 'VIEWED' && !s.has_open_feedback);
+  if (reachAllowed && !s.contacted_at) {
     const step = [...LADDER_REACH_DAYS].reverse().find(n => reach + n * day <= time);
     if (step !== undefined && eligible <= reach + step * day)
       return { kind: 'REACH', step, anchor: new Date(reach).toISOString() };

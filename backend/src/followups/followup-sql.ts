@@ -22,9 +22,12 @@ export const FOLLOWUP_BASE_SQL = `SELECT l.id AS lead_id,l.name,l.email,l.phone,
  ) ELSE false END AS has_open_viewing,
  CASE WHEN v.status='NO_SHOW' THEN ${completed('REBOOK_INVITE')} ELSE false END AS rebook_sent,
  (${completed('REMINDER')} OR ${legacy('REMINDER_SENT')}) AS reminder_sent,
- EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='VIEWING_CONFIRMATION_SENT'
+ (EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='VIEWING_CONFIRMATION_SENT'
  AND e.note='viewing='||v.id::text||';time='||to_char(date_trunc('milliseconds',v.viewing_time) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
- AND e.created_at>v.viewing_time-interval '24 hours' AND e.created_at<=statement_timestamp()) AS confirmation_covers_reminder,
+ AND e.created_at>v.viewing_time-interval '24 hours' AND e.created_at<=statement_timestamp())
+ -- Lịch vừa chốt: thư xác nhận đang trên đường gửi. Chờ lượt quét sau để khách không nhận hai thư liền nhau.
+ OR EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.type='STATUS_CHANGED' AND e.note LIKE '%-> CONFIRMED%'
+ AND e.created_at>statement_timestamp()-interval '15 minutes')) AS confirmation_covers_reminder,
  EXISTS(SELECT 1 FROM viewing_reschedule_tasks rt WHERE rt.viewing_id=v.id AND rt.status='OPEN') AS has_open_reschedule_request,
  (${completed('FEEDBACK')} OR ${legacy('FEEDBACK_ASKED')}) AS feedback_asked,
  (SELECT max(e.created_at) FROM lead_events e WHERE e.lead_id=l.id AND e.type='FEEDBACK_ASKED' AND (
@@ -56,9 +59,9 @@ const projection = `type,lead_id,name,email,phone,needs,level,property_id,viewin
 export const FOLLOWUP_SELECTOR_SQL = `WITH snapshots AS MATERIALIZED (${FOLLOWUP_BASE_SQL}), due AS (
  SELECT s.*,k.type FROM snapshots s CROSS JOIN (VALUES ('REMINDER'),('FEEDBACK'),('EXPIRE_LEAD'),('ATTENDANCE_CHECK'),('ATTENDANCE_ESCALATE')) k(type)
  WHERE s.viewing_id>0 AND (k.type IN ('REMINDER','EXPIRE_LEAD','ATTENDANCE_CHECK','ATTENDANCE_ESCALATE')
- OR s.viewing_id=(SELECT max(latest_v.id) FROM viewings latest_v WHERE latest_v.lead_id=s.lead_id)) AND CASE k.type
- WHEN 'REMINDER' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND COALESCE(s.property_status,'AVAILABLE')<>'SOLD' AND s.email IS NOT NULL AND s.viewing_time BETWEEN now() AND now()+interval '24 hours' AND NOT s.reminder_sent AND NOT s.confirmation_covers_reminder AND NOT s.has_open_reschedule_request
- WHEN 'FEEDBACK' THEN s.status='VIEWED' AND s.viewing_status='ATTENDED' AND s.email IS NOT NULL AND s.viewing_time<now()-interval '2 hours' AND NOT s.feedback_asked AND NOT s.has_feedback
+ OR s.viewing_id=(SELECT max(latest_v.id) FROM viewings latest_v WHERE latest_v.lead_id=s.lead_id AND latest_v.status='ATTENDED')) AND CASE k.type
+ WHEN 'REMINDER' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND COALESCE(s.property_status,'AVAILABLE')<>'SOLD' AND NULLIF(trim(s.email),'') IS NOT NULL AND s.viewing_time BETWEEN now() AND now()+interval '24 hours' AND NOT s.reminder_sent AND NOT s.confirmation_covers_reminder AND NOT s.has_open_reschedule_request
+ WHEN 'FEEDBACK' THEN s.status='VIEWED' AND s.viewing_status='ATTENDED' AND NULLIF(trim(s.email),'') IS NOT NULL AND s.viewing_time<now()-interval '2 hours' AND NOT s.feedback_asked AND NOT s.has_feedback
  WHEN 'EXPIRE_LEAD' THEN s.status='NEW' AND s.viewing_status='NEW' AND s.viewing_time<now()
  WHEN 'ATTENDANCE_CHECK' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND s.viewing_time<now()-interval '2 hours' AND NOT s.attendance_check_sent
  WHEN 'ATTENDANCE_ESCALATE' THEN s.status='CONFIRMED' AND s.viewing_status='NEW' AND NOT s.attendance_escalated AND s.attendance_check_at<now()-interval '24 hours'

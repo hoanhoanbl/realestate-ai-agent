@@ -6,6 +6,17 @@ Làm từ trên xuống, tick từng dòng. File này gom và sắp lại thứ 
 
 **Người chạy trên VPS:** Hoàng. **Người kiểm luồng 2, 4, 5, 5b, 9:** Hậu.
 
+## Đọc trước: bổ sung sau đợt rà soát 26/12
+
+Đợt sửa lỗ hổng trước phát hành thêm cột, một luồng n8n mới và đổi hành vi. Các bước bên dưới đã cập nhật theo.
+
+- **Deploy backend rồi import luồng ngay trong cùng một đợt.** Backend mới với luồng 1b cũ: khách không nhận thư chốt lịch. Luồng 1b mới với backend cũ: bấm Duyệt không có tác dụng.
+- **SQL mới `backend/sql/ra-soat-v050.sql`** chạy sau `fe-43-journey.sql` và `harden-core-n8n.sql`, cả trước và sau deploy. Script dừng (tự hoàn tác) nếu một khách đang có hai hợp đồng hiệu lực; kiểm ở mục 2.
+- **Chạy lại `backend/sql/readonly-role.sql`** trước khi import luồng 4 và 6 (thêm quyền đọc cột mới).
+- **13 luồng** thay vì 12: thêm `backend-gui-thong-bao.json` (id `backendGuiThongBao`), phải bật.
+- Biến mới, có thể để trống: `MANAGER_EMAIL`, `STAFF_EMAIL` (hộp thư nhận cảnh báo), `LOGIN_RATE_LIMIT`, `LOGIN_RATE_TTL_MS`.
+- **Mật khẩu:** giá trị mẫu cũ trong `.env.example` đã lộ công khai. Đặt `SEED_USER_PASSWORD` mới (từ 10 ký tự), và sau deploy quản lý đặt lại mật khẩu các tài khoản còn dùng giá trị cũ ở trang Tài khoản (backend ghi cảnh báo số tài khoản vào log).
+
 ## Năm điều dễ làm hỏng lần phát hành này
 
 1. **Merge ngay là job Deploy hỏng.** `dev` đã xoá `docker-compose.mautic.yml`, còn lệnh `DC` ghi trong `trien-khai.md` vẫn gọi file đó. Script deploy trên VPS nằm ngoài repo và nhiều khả năng cũng gọi như vậy. Phải sửa script trên VPS **trước** khi merge (bước 3.4).
@@ -30,6 +41,12 @@ Làm từ trên xuống, tick từng dòng. File này gom và sắp lại thứ 
 - [ ] Mở PR `dev` → `main`, tên `Release v0.5.0`. CI `Kiem tra PR` xanh. **Chưa merge.**
 
 ## 2. Kiểm tra trên VPS (chỉ đọc)
+
+- [ ] **Khách có hai hợp đồng hiệu lực.** Phải không có dòng nào, nếu có thì huỷ hoặc từ chối bớt trước (`ra-soat-v050.sql` sẽ dừng ở đây):
+
+  ```bash
+  docker exec -i realestate-db psql -U realestate -d realestate -At -c "select lead_id, count(*) from contracts where status in ('DRAFTING','PENDING_APPROVAL','SENT','SIGNED') group by 1 having count(*) > 1"
+  ```
 
 Không dán kết quả có mật khẩu hay thông tin khách vào chat, ảnh chụp hoặc PR.
 
@@ -142,10 +159,10 @@ Từ bước này nên báo sale tạm ngừng thao tác trên trang admin.
 
   ```bash
   git fetch origin dev
-  for f in fe-43-journey harden-core-n8n; do git show origin/dev:backend/sql/$f.sql | Q && echo "== $f OK"; done
+  for f in fe-43-journey harden-core-n8n ra-soat-v050; do git show origin/dev:backend/sql/$f.sql | Q && echo "== $f OK"; done
   ```
 
-  Phải thấy `== fe-43-journey OK` và `== harden-core-n8n OK`. Từ đây tới khi deploy xong **không khởi động lại backend**.
+  Phải thấy `== fe-43-journey OK`, `== harden-core-n8n OK` và `== ra-soat-v050 OK`. Script cuối in các số điện thoại trùng giữa nhiều khách (cần xử lý tay, không chặn phát hành). Từ đây tới khi deploy xong **không khởi động lại backend**.
 
 ## 4. Merge và deploy
 
@@ -153,7 +170,8 @@ Từ bước này nên báo sale tạm ngừng thao tác trên trang admin.
 - [ ] 4.2. **Chạy SQL lần 2** ngay sau khi deploy xanh:
 
   ```bash
-  for f in fe-43-journey harden-core-n8n; do Q < backend/sql/$f.sql && echo "== $f OK"; done
+  for f in fe-43-journey harden-core-n8n ra-soat-v050; do Q < backend/sql/$f.sql && echo "== $f OK"; done
+  Q -v pw="$N8N_READONLY_DB_PASSWORD" < backend/sql/readonly-role.sql && echo "== readonly-role OK"
   ```
 
 - [ ] 4.3. Kiểm tra. Kết quả đúng: `0`, `6`, `3`, và hai số ở dòng cuối bằng nhau (ngay sau deploy, khi chưa ai ghi liên hệ mới).
@@ -163,6 +181,12 @@ Từ bước này nên báo sale tạm ngừng thao tác trên trang admin.
         -c "select count(*) from information_schema.columns where (table_name,column_name) in (('leads','contacted_at'),('leads','care_email_consent'),('contracts','agreed_price'),('contracts','signed_file_path'),('contracts','signed_file_sha256'),('contracts','signed_file_stored_at'))" \
         -c "select count(*) from information_schema.tables where table_name in ('delivery_actions','viewing_reschedule_tasks','feedback_outbox_events')" \
         -c "select (select count(*) from leads where contacted_at is not null), (select count(distinct lead_id) from viewings where status='ATTENDED' and viewing_time is not null)"
+  ```
+
+- [ ] 4.3b. Cột của đợt rà soát. Kết quả đúng: `6`.
+
+  ```bash
+  Q -At -c "select count(*) from information_schema.columns where (table_name,column_name) in (('users','active'),('users','token_version'),('viewings','created_at'),('contracts','hold_until'),('contracts','approval_due_at'),('contracts','cancelled_at'))"
   ```
 
 - [ ] 4.4. Backend và nơi lưu hợp đồng:
@@ -177,7 +201,7 @@ Từ bước này nên báo sale tạm ngừng thao tác trên trang admin.
 
 ## 5. Import luồng n8n
 
-Import cả 12 luồng, kể cả luồng không đổi, vì chưa có ghi chép về lần import của `v0.4.x`.
+Import cả 13 luồng, kể cả luồng không đổi, vì chưa có ghi chép về lần import của `v0.4.x`.
 
 - [ ] **5.1. Khai báo hai hàm.** Khác với `import_wf` ở `trien-khai.md`: hàm import ở đây không tự bật luồng.
 
@@ -189,22 +213,22 @@ Import cả 12 luồng, kể cả luồng không đổi, vì chưa có ghi chép
 - [ ] **5.2. Import, luồng con trước.** Mỗi lệnh n8n mất khoảng 10 giây, cả mục 5 mất vài phút:
 
   ```bash
-  for f in error-workflow thong-bao-nhan-vien luong-5-theo-doi-phan-hoi \
+  for f in error-workflow thong-bao-nhan-vien backend-gui-thong-bao luong-5-theo-doi-phan-hoi \
            luong-1b-chot-lich-thu-cong luong-1-dat-lich luong-3-hop-dong luong-4-bao-cao \
            luong-5-cam-nhan luong-6-telegram-agent luong-6b-nap-tri-thuc \
            luong-2-follow-up luong-9-follow-up-bac; do imp $f.json || { echo "LOI $f"; break; }; done
   ```
 
-- [ ] **5.3. Bật 10 luồng, chừa luồng 2 và 9.** Giữ đúng thứ tự: n8n từ chối bật một luồng khi luồng con của nó chưa bật. Thấy dòng `Cannot publish workflow` thì xử lý rồi bật lại luồng đó.
+- [ ] **5.3. Bật 11 luồng, chừa luồng 2 và 9.** Giữ đúng thứ tự: n8n từ chối bật một luồng khi luồng con của nó chưa bật. Thấy dòng `Cannot publish workflow` thì xử lý rồi bật lại luồng đó.
 
   ```bash
-  for id in errorWfRealestat thongBaoNhanVien feedbackWorkNotifications luong1bRealestat prt5invo7qugQx74 \
+  for id in errorWfRealestat thongBaoNhanVien backendGuiThongBao feedbackWorkNotifications luong1bRealestat prt5invo7qugQx74 \
             luong3Realestat0 luong4Realestat0 luong5Realestat0 luong6Realestat0 luong6bRagNap001; do pub $id; done
   docker restart realestate-n8n
   docker exec realestate-n8n n8n list:workflow --active=true
   ```
 
-  Danh sách phải đúng 10 luồng. Thấy luồng 2, 7, 8 hoặc 9 thì `unpublish:workflow` ngay rồi restart lại n8n.
+  Danh sách phải đúng 11 luồng. Thấy luồng 2, 7, 8 hoặc 9 thì `unpublish:workflow` ngay rồi restart lại n8n.
 
 - [ ] **5.4. Xem trước luồng 2 sẽ gửi cho ai.** Chỉ đọc, chưa gửi gì:
 
@@ -281,6 +305,8 @@ Dữ liệu thử vẫn nằm trong database thật; ghi lại mã khách thử 
 Không xoá dòng trong `delivery_actions`, `followup_tasks`, `feedback_outbox_events`.
 
 ## 8. Đã kiểm và chưa kiểm
+
+**Đợt rà soát 26/12:** chạy n8n 2.46.6 tách riêng với Gemini, SMTP, Telegram giả: đặt lịch, duyệt (cả khi thư lỗi), đổi giờ, huỷ, hợp đồng (ký, rút, huỷ sau ký, n8n chết), đã bán, phản hồi, báo cáo, bot gọi lại, luồng 2 và 9. Đã diễn tập nâng cấp từ `463e4df` bằng ba file SQL. **Chưa kiểm:** Gemini, SMTP, Telegram thật và bản n8n 2.45.5 trên server. Khi AI lỗi liên tục, luồng 1 mất khoảng 5 phút mới báo sale.
 
 **Đã kiểm ngày 24/12/2026** trên PostgreSQL tạm, tách khỏi mọi database đang dùng: dựng cấu trúc bằng backend của `main` (`463e4df`), thêm dữ liệu giả, rồi nâng cấp bằng backend của `dev`.
 

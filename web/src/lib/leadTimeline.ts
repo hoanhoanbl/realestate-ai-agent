@@ -41,6 +41,7 @@ const STAFF = new Set([
   "CONTACTED",
   "CONTACT_ATTEMPTED",
   "LEAD_REASSIGNED",
+  "LEAD_UPDATED",
   "CONTRACT_CREATED",
   "CONTRACT_PRICE_AGREED",
   "CONTRACT_SENT",
@@ -51,6 +52,7 @@ const STAFF = new Set([
   "FEEDBACK_WORK_UPDATED",
   "FEEDBACK_ALERT_RESOLVED",
   "LADDER_APPROVED",
+  "LADDER_SKIPPED",
   "RESCHEDULE_TASK_RESOLVED",
   "VIEWING_NO_SHOW",
   "VIEWING_CANCELLED",
@@ -60,10 +62,13 @@ const LOOK: Record<string, [IconName, TimelineTone]> = {
   LEAD_CREATED: ["users", "blue"],
   LEAD_ASSIGNED: ["users", "slate"],
   LEAD_REASSIGNED: ["users", "slate"],
+  LEAD_REOPENED: ["history", "blue"],
+  LEAD_UPDATED: ["pencil", "slate"],
   AI_SCORED: ["sparkles", "violet"],
   APPROVED: ["calendar", "green"],
   VIEWING_RESCHEDULED: ["clock", "amber"],
   VIEWING_CONFIRMATION_SENT: ["mail", "slate"],
+  VIEWING_CONFIRMATION_FAILED: ["alert", "rose"],
   CONTACTED: ["phone", "green"],
   CONTACT_ATTEMPTED: ["phone", "amber"],
   NOTE_ADDED: ["chat", "amber"],
@@ -78,6 +83,8 @@ const LOOK: Record<string, [IconName, TimelineTone]> = {
   CONTRACT_ARCHIVED: ["shield", "slate"],
   PROPERTY_RESERVED: ["shield", "amber"],
   PROPERTY_SOLD: ["home", "green"],
+  PROPERTY_REOPENED: ["home", "blue"],
+  CONTRACT_CANCELLED: ["clock", "rose"],
   DEPOSIT_RECEIVED: ["check", "green"],
   VIEWING_NO_SHOW: ["alert", "rose"],
   VIEWING_CANCELLED: ["close", "rose"],
@@ -111,6 +118,9 @@ function cleanNote(type: string, note: string): string {
 
   const viewing = /^viewing=\d+;time=([^\s)]+)$/.exec(text);
   if (viewing) return `Giờ xem ${formatDateTime(viewing[1])}`;
+  // Lý do lỗi là câu tiếng Anh của máy chủ thư: người dùng chỉ cần biết phải gọi khách
+  const unsent = /^viewing=\d+;time=([^;\s]+);reason=/.exec(text);
+  if (unsent) return `Giờ xem ${formatDateTime(unsent[1])}. Cần gọi điện báo khách.`;
   if (/^L\d+ /.test(text)) return "";
 
   text = text
@@ -141,7 +151,7 @@ export function toTimeline(events: LeadEvent[]): TimelineItem[] {
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id)
     .map((ev) => {
       const byName = /bởi ([^)]+)\)/.test(ev.note ?? "");
-      const group: TimelineGroup = CUSTOMER.has(ev.type) ? "CUSTOMER" : STAFF.has(ev.type) || ev.actorUserId || byName ? "STAFF" : "AUTO";
+      const group: TimelineGroup = CUSTOMER.has(ev.type) && !(ev.type === "LEAD_REOPENED" && ev.actorUserId) ? "CUSTOMER" : STAFF.has(ev.type) || ev.actorUserId || byName ? "STAFF" : "AUTO";
       const [icon, tone] = LOOK[ev.type] ?? ["clock", "slate"];
       return { id: ev.id, at: ev.createdAt, group, icon, tone, title: eventLabel(ev.type), detail: cleanNote(ev.type, ev.note ?? "") };
     });

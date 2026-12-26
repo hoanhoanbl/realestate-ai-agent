@@ -137,10 +137,10 @@ Làm nếu mọi việc ở mục 3 đã xong trước khoá code.
 | (không tag) | FE-31, FE-26, BF-08, FE-30 (PR #52, 06/11); FE-32, CH-07 (PR #55, 06/11) | Bước tay `v0.3.1` (mục 9 của `trien-khai.md`: token luồng 8, credential Mautic, import luồng 2, 7, 8) **chưa có ghi chép**: kiểm ở CH-12 đợt 1 |
 | `v0.4.0`, `v0.4.1` | Quy trình 1: FE-33 đến FE-40 và các việc merge tới 11/11 (PR #71, #74) | **Chưa có ghi chép** SQL `fe-33-intake.sql` và import luồng 1, 1b, 6, 7, Thông báo: kiểm ở CH-12 đợt 1 |
 | `v0.4.2` (chưa tag) | FE-41, FE-42, FE-51, FE-52, phần chọn căn của FE-48 (PR #82), CH-10 (PR #83). Release PR #84, 14/11 | Import luồng 4, 5, 5b: kiểm ở CH-12 đợt 1 |
-| `v0.5.0` | Mọi task code ở mục 3.2 và 3.3 | Sao lưu DB, chạy `backend/sql/fe-43-journey.sql` trước khi backend mới khởi động, import các luồng đã đổi, thêm luồng 9 (CH-12 đợt 2) |
+| `v0.5.0` | Phát hành 26/12 (PR #116, `861970c`), gồm bản rà soát #114 và Next.js 16.5.3 (#115) | Đã sao lưu, chạy SQL trước/sau deploy và nhập 13 workflow. Bật L2, giữ L9 tắt, dừng Mautic. Xem [mục 9m](trien-khai.md#9m-bản-v050-ngày-26122026). |
 | `v1.0.0` | Bản nộp, sau khoá code 3/12 | |
 
-Tag đã có: `v0.1.0`, `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0`, `v0.4.1`.
+Tag đã có: `v0.1.0`, `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0`, `v0.4.1`, `v0.5.0`.
 
 ## 4. Việc đã xong
 

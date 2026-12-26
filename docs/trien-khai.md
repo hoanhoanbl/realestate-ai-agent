@@ -2,7 +2,7 @@
 
 File này ghi mọi thứ cần để đưa code lên server và kiểm tra sau khi đưa lên: server ở đâu, CI tự làm gì, phần nào phải làm tay, và các bước riêng của từng bản phát hành. Quy trình nhánh và PR xem [quy-trinh-git.md](quy-trinh-git.md); lịch phát hành xem mục "Mốc phát hành" trong [danh-sach-task.md](danh-sach-task.md).
 
-Trạng thái server ghi trong file này là ngày **5/11/2026** (đang chạy `v0.3.0`, commit `66c5fad`). Mỗi lần phát hành, người chạy cập nhật lại mục 4 và mục 8.
+VPS đang chạy **v0.5.0**, commit `861970c`, triển khai ngày 26/12/2026. Kết quả và phần còn chờ theo dõi nằm ở mục 9m. Các mục 8 đến 9l ghi quy trình và lịch sử của từng đợt.
 
 ## 1. Server
 
@@ -11,29 +11,28 @@ Trạng thái server ghi trong file này là ngày **5/11/2026** (đang chạy `
 | Máy | VPS iNET, dùng chung với ứng dụng khác của Hoàng |
 | Web khách và admin | https://hoanhoan.hiennguyen.io.vn (API ở `/api`) |
 | n8n | https://n8n.hoanhoan.hiennguyen.io.vn |
-| Mautic | https://mautic.hoanhoan.hiennguyen.io.vn |
 | Thư mục dự án | `/root/realestate-ai-agent`, là bản git của nhánh `main` |
 | Người vào server | Hoàng (SSH). Hậu kiểm tra các bước trong file này trước khi Hoàng chạy, không cần vào server |
 
-**Không đụng vào ứng dụng khác trên máy.** Cổng 80 và 443 do container `javis-proxy` giữ, nó tự cấp HTTPS cho cả ba tên miền trên. Không dừng, không xoá các container `javis-*`, `portfolio`, `watchtower-portfolio`, và không chạy service `caddy` trong `docker-compose.prod.yml` (đã tắt bằng file của server).
+**Không đụng vào ứng dụng khác trên máy.** Cổng 80 và 443 do container `javis-proxy` giữ, proxy tự cấp HTTPS cho hai tên miền web và n8n. Không dừng, không xoá các container `javis-*`, `portfolio`, `watchtower-portfolio`, và không chạy service `caddy` trong `docker-compose.prod.yml` (đã tắt bằng file của server).
 
 **File chỉ có trên server**, không có trong Git:
 
 | File | Nội dung |
 |---|---|
 | `.env` | Mật khẩu, khoá, token (mục 3) |
-| `docker-compose.server.yml` | Gắn web, backend, n8n, Mautic vào `javis-proxy`; tắt `caddy`; giảm RAM cho máy nhỏ |
+| `docker-compose.server.yml` | Gắn web, backend, n8n vào `javis-proxy`; tắt `caddy`; giảm RAM cho máy nhỏ |
 | `.deployed-commit` | Commit đang chạy, do script deploy ghi |
 
-**Container** (tên cố định): `realestate-web`, `realestate-backend`, `realestate-db`, `realestate-n8n`, `realestate-mautic-web`, `realestate-mautic-db`, `realestate-mautic-cron`, `realestate-mautic-worker`.
+**Container đang phục vụ:** `realestate-web`, `realestate-backend`, `realestate-db`, `realestate-n8n`.
 
-**Sao lưu tự động** lúc 03:15 mỗi ngày (`/etc/cron.d/realestate-backup` chạy `/root/realestate-backup.sh`): database dự án, database Mautic, dữ liệu n8n, cấu hình Mautic, `.env`. Giữ 7 bản gần nhất trong `/root/backups/realestate/<ngày-giờ>/`. Bản sao lưu nằm cùng ổ đĩa với server, mất máy là mất cả bản sao lưu. Volume `contract_files` (file PDF hợp đồng đã ký, từ FE-48) chưa nằm trong script này, xem mục 9h.
+**Sao lưu tự động** lúc 03:15 mỗi ngày. Script `/root/realestate-backup.sh` lưu PostgreSQL, dữ liệu n8n, PDF hợp đồng (`contract_files.tgz`), `.env` và file Compose của VPS. Server giữ 7 bản trong `/root/backups/realestate/`. Chép bản sao ra ngoài VPS trước mỗi đợt phát hành.
 
-Mọi lệnh `docker compose` trên server phải gọi đủ ba file và tên dự án như sau, nếu không compose sẽ tạo container và volume mới:
+Dùng hai file Compose và tên dự án dưới đây để thao tác trên đúng container và volume của VPS.
 
 ```bash
 cd /root/realestate-ai-agent
-DC() { docker compose -p realestate-ai-agent -f docker-compose.prod.yml -f docker-compose.mautic.yml -f docker-compose.server.yml --env-file .env "$@"; }
+DC() { docker compose -p realestate-ai-agent -f docker-compose.prod.yml -f docker-compose.server.yml --env-file .env "$@"; }
 DC ps
 ```
 
@@ -57,7 +56,7 @@ Trong `.env` của server thêm `DOCKERHUB_USERNAME=<tên tài khoản>` (và `I
 Script deploy trên server (nằm ngoài repo) làm:
 
 1. `git fetch` và `git reset --hard origin/main` (để cập nhật file compose, Caddyfile, JSON n8n).
-2. `DC pull backend web` rồi `DC up -d`: tải image mới từ Docker Hub, tạo lại container có image hoặc cấu hình đổi. Không còn `--build`.
+2. `DC pull backend web` rồi `DC up -d --pull never --no-build` để cập nhật web và backend từ hai image vừa tải. Các image n8n và PostgreSQL tiếp tục dùng bản đang có trên VPS.
 3. Ghi `.deployed-commit`, xoá image cũ (`docker image prune -f`).
 4. Chờ ba địa chỉ trả 200 (tối đa 3 phút mỗi địa chỉ): trang web, `/api/properties`, `n8n/healthz`. Không đạt thì job đỏ và in `DC ps`.
 
@@ -65,18 +64,17 @@ Xem kết quả ở tab **Actions** trên GitHub. Job đỏ thì đọc log bư�
 
 **Thứ tự chạy.** `build-push.yml` có job `deploy` với `needs: build-and-push`: chỉ khi cả hai image đã lên Docker Hub (và nhánh là `main`) mới gọi `deploy.yml`. Nhờ vậy server không bao giờ pull phải image cũ. Push vào `dev` chỉ build và push, không deploy. `deploy.yml` vẫn có nút **Run workflow** để deploy lại bản `latest` bằng tay.
 
-**Quay lại bản cũ nhanh:** đặt `IMAGE_TAG=sha-<7 ký tự commit cũ>` trong `.env` của server rồi `DC pull backend web && DC up -d`.
+**Quay lại bản cũ nhanh:** đặt `IMAGE_TAG=sha-<7 ký tự commit cũ>` trong `.env` của server rồi `DC pull backend web && DC up -d --pull never --no-build`. Đọc thêm cách quay lại trong [checklist](checklist-phat-hanh-v0.5.0.md#quay-lại-bản-cũ) vì TypeORM có thể xoá cột mới khi hạ backend.
 
 **CI không làm** những việc sau, phải làm tay sau mỗi lần deploy có liên quan:
 
 - Import workflow n8n. n8n lưu workflow trong database của nó, không đọc file trong repo.
 - Chạy file SQL trong `backend/sql/`.
 - Thêm biến vào `.env` của server.
-- Cấu hình bên trong Mautic (field, segment, campaign, webhook).
 
-Bảng `followup_tasks`, cột và index mới của backend thì **tự tạo** khi backend khởi động (TypeORM `synchronize`), không cần SQL tay.
+TypeORM `synchronize` có thể tạo hoặc đổi schema khi backend khởi động. Vẫn chạy SQL ứng với từng đợt để chuẩn bị dữ liệu và giữ đúng quyền DB.
 
-Người mở PR ghi các việc tay của PR đó vào mục "Bước deploy làm tay" của PR. PR release gom các mục đó lại và đối chiếu với mục 8 của file này.
+Người mở PR ghi các việc tay của PR đó vào mục "Bước deploy làm tay" của PR. PR phát hành gom các bước đó vào checklist của phiên bản.
 
 ## 3. Biến môi trường trên server
 
@@ -89,11 +87,7 @@ Sửa bằng `nano /root/realestate-ai-agent/.env`. Không dán giá trị vào 
 | `JWT_SECRET`, `SEED_USER_PASSWORD` | backend | Đăng nhập admin. `SEED_USER_PASSWORD` có giá trị thì mỗi lần khởi động backend tạo các tài khoản mẫu còn thiếu (quản lý, sale mẫu và 10 sale demo, xem `tong-quan-du-an.md` mục 11), dùng chung mật khẩu này |
 | `PUBLIC_HOST`, `PUBLIC_WEB_URL` | tất cả | Tên miền web; link trong email |
 | `N8N_ENCRYPTION_KEY` | n8n | Khoá mã hoá credential. **Không bao giờ đổi**, đổi là mất hết credential |
-| `N8N_LEAD_CHANGED_URL` | backend | Webhook luồng 7 (`http://n8n:5678/webhook/lead-changed`) |
-| `MAUTIC_DB_*`, `MAUTIC_MYSQL_ROOT_PASSWORD` | Mautic | |
-| `MAUTIC_API_USER`, `MAUTIC_API_PASSWORD` | n8n | Tài khoản API Mautic `n8n-api`; credential Mautic của n8n lấy từ đây (mục 9) |
-| `MAUTIC_URL` | n8n | `https://mautic.<PUBLIC_HOST>/api`. Gọi `http://mautic_web` trên server bị chuyển hướng 301 nên luồng 7 lỗi |
-| `MAUTIC_WEBHOOK_SECRET` | n8n | **Thêm ở `v0.3.1`.** Token Mautic gửi kèm khi gọi luồng 8, ít nhất 24 ký tự. Trống thì luồng 8 từ chối mọi sự kiện (403) |
+| `LADDER_LINK_SECRET` | backend | Khóa riêng cho liên kết chăm sóc L9, ít nhất 32 byte, khác `WEBHOOK_SECRET` |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_SALE_CHAT_ID` | n8n | Bot báo sale (Thông báo nhân viên) |
 | `TELEGRAM_KHACH_BOT_TOKEN`, `TELEGRAM_KHACH_WEBHOOK_SECRET` | n8n | Bot tư vấn khách (luồng 6) |
 | `BOOKING_RATE_LIMIT`, `BOOKING_RATE_TTL_MS`, `TRUST_PROXY_HOPS` | backend | Có giá trị mặc định trong compose (5 lần / 10 phút / 1 proxy). Chỉ thêm vào `.env` khi muốn đổi |
@@ -104,34 +98,33 @@ Phiên bản 2.45.5. Workflow và credential dùng **id cố định** giống t
 
 **Credential**
 
-| Id | Loại | Tên | Dùng ở | Trên server (5/11) |
+| Id | Loại | Tên | Dùng ở | Trên VPS v0.5.0 |
 |---|---|---|---|---|
 | `hfJ9bBGUGsjH8qDP` | SMTP | SMTP account | Gửi email (đăng nhập `nhadn2457@gmail.com`) | Có |
 | `wU5LeG7gXaoUdMXQ` | Gemini | Google Gemini(PaLM) Api account | AI chấm điểm, soạn thư, embedding RAG | Có |
 | `iYLrhsH8b8dDkZ0n` | Header Auth | Header Auth account | Webhook backend gọi n8n | Có |
 | `postgres_account_id` | Postgres | Postgres account | Đọc ghi database dự án | Có |
 | `pgReadonly00001` | Postgres | Postgres readonly | Luồng 4, tra cứu của luồng 6 (user `n8n_readonly`, chỉ đọc) | Có |
-| `mautic_api_credential` | Basic Auth | Mautic API | Luồng 2, 7 gọi API Mautic | **Chưa có**, tạo ở `v0.3.1` |
 
 **Workflow**
 
-| File | Id | Kích hoạt bằng | Trên server (5/11) |
+| File | Id | Kích hoạt bằng | Trên VPS v0.5.0 |
 |---|---|---|---|
 | `error-workflow.json` | `errorWfRealestat` | Luồng khác lỗi | Bật |
 | `thong-bao-nhan-vien.json` | `thongBaoNhanVien` | Luồng khác gọi | Bật |
+| `backend-gui-thong-bao.json` | `backendGuiThongBao` | Backend gọi | Bật |
 | `luong-1-dat-lich.json` | `prt5invo7qugQx74` | Webhook `viewing-requested` | Bật |
 | `luong-1b-chot-lich-thu-cong.json` | `luong1bRealestat` | Webhook `viewing-admin-action` | Bật |
-| `luong-2-follow-up.json` | `luong2Realestat0` | Mỗi giờ | **Tắt**, bản cũ |
+| `luong-2-follow-up.json` | `luong2Realestat0` | Mỗi giờ | Bật sau khi xem danh sách đến hạn |
 | `luong-3-hop-dong.json` | `luong3Realestat0` | Webhook `contract-requested` | Bật |
 | `luong-4-bao-cao.json` | `luong4Realestat0` | 8 giờ sáng thứ Hai, webhook `report-requested` | Bật |
 | `luong-5-cam-nhan.json` | `luong5Realestat0` | Webhook `feedback-submitted` | Bật |
-| `luong-5-theo-doi-phan-hoi.json` | `feedbackWorkNotifications` (repo; ánh xạ ID khi import) | L2/L5 gọi | Workflow phụ trợ, xem [bàn giao](luong/luong-5-theo-doi-sau-phan-hoi.md); chưa kiểm trên server |
+| `luong-5-theo-doi-phan-hoi.json` | `feedbackWorkNotifications` | L2/L5 gọi | Bật |
 | `luong-6-telegram-agent.json` | `luong6Realestat0` | Webhook `telegram-khach` | Bật |
 | `luong-6b-nap-tri-thuc.json` | `luong6bRagNap001` | 2 giờ sáng mỗi ngày | Bật |
-| `luong-7-dong-bo-mautic.json` | `luong7Realestat0` | Webhook `lead-changed` | Bật, bản cũ |
-| `luong-8-mautic-bao-ve.json` | `luong8Realestat0` | Webhook `mautic-event` | Bật, bản cũ |
+| `luong-9-follow-up-bac.json` | `luong9FollowupLadder` | Lịch chăm sóc | Tắt, chờ nghiệm thu theo mục 9i.3 |
 
-"Bản cũ" là bản trên server khác file trong `dev`; mục 8 và 9 ghi bản phát hành nào import lại. Error workflow và Thông báo nhân viên phải luôn **bật** (published), nếu không các luồng khác lỗi mà không ai được báo.
+Error workflow và Thông báo nhân viên phải luôn được bật. L7 và L8 đã tắt cùng các container Mautic.
 
 Xem nhanh trạng thái trên server:
 
@@ -609,12 +602,7 @@ Không có biến `.env` mới. `docker-compose.prod.yml` đã thêm volume `con
 
 5. Kiểm tra: lập một hợp đồng thử có giá thoả thuận (ví dụ niêm yết 3 tỷ, thoả thuận 2,85 tỷ); văn bản hợp đồng ở trang chi tiết có hai dòng "Giá thoả thuận" và "Giá niêm yết (đối chiếu)"; trang ký của khách hiện giá thoả thuận. Hợp đồng không nhập giá thoả thuận soạn như trước.
 
-**Sao lưu volume `contract_files`.** Script `/root/realestate-backup.sh` hiện **chưa** sao lưu thư mục này (script chỉ gồm database, dữ liệu n8n, cấu hình và `.env`). Thêm dòng sau vào script, hoặc chạy tay trước mỗi lần phát hành khi đã có hợp đồng được lưu (từ FE-49):
-
-```bash
-B=/root/backups/realestate/$(date +%Y%m%d-%H%M); mkdir -p "$B"
-docker run --rm -v realestate-ai-agent_contract_files:/data:ro -v "$B":/out alpine tar czf /out/contract_files.tgz -C /data .
-```
+**Sao lưu volume `contract_files`.** Script `/root/realestate-backup.sh` lưu các PDF dưới tên `contract_files.tgz`. Kiểm tra file này sau lần sao lưu đầu tiên của mỗi đợt.
 
 Mất volume là mất các file PDF đã ký. Hợp đồng vẫn còn trong database, và quản lý dựng lại bản lưu bằng nút "Lưu lại bản đã ký" (FE-49), nhưng không phải lúc nào PDF dựng lại cũng trùng từng byte với bản gốc (cùng dữ liệu và cùng phiên bản backend thì trùng; đổi phiên bản `pdfkit` hay phông thì mã băm mới khác). Mã băm mới luôn được ghi cùng mã băm cũ trong lịch sử.
 
@@ -643,6 +631,14 @@ Hoàn tác: import lại bản trước của `luong-3-hop-dong.json` (mất bư
 1. Tạm dừng L2, sao lưu dữ liệu và workflow hiện tại. Sau nền 9i, chạy [fe-46-rebook-invite.sql](../backend/sql/fe-46-rebook-invite.sql) trước khi cập nhật backend. Kiểm tra `viewings.no_show_at` có kiểu `timestamptz` và cho phép NULL. Giữ nguyên NULL cho lịch cũ.
 2. Cập nhật backend và web, import [L2](../n8n-workflows/luong-2-follow-up.json) ở trạng thái tắt. Kiểm tra credential, URL web và nhánh gọi L5b.
 3. Chạy [bộ thử L2](luong/luong-2-follow-up.md) với PostgreSQL cô lập và SMTP thử. Kiểm tra chống gửi trùng, đổi lịch sau claim và lỗi SMTP. Chỉ bật một bản L2 sau nghiệm thu.
+
+## 9m. Bản `v0.5.0` ngày 26/12/2026
+
+- [PR #116](https://github.com/hoanhoanbl/realestate-ai-agent/pull/116) triển khai commit `861970c`. Web, API và n8n trả 200. VPS giữ n8n ở 2.45.5. Đã nhập 13 workflow và chạy SQL trước và sau deploy.
+- Hồ sơ thử 20 và 21 xác nhận đăng nhập quản lý/sale, đặt lịch, Gemini, chốt và đổi giờ với biên nhận SMTP, quản lý lịch qua liên kết khách, phản hồi một sao, hợp đồng và PDF khớp mã băm. Đã hủy hợp đồng thử và ẩn cả hai tin thử. L4 và L5/L5b chạy thành công.
+- Bot Telegram khách nhận cấu hình webhook đúng và token hợp lệ. Chưa có ca chat trực tiếp với bot sau phát hành.
+- L2 bật sau khi danh sách đến hạn trả 0. Theo dõi lượt chạy theo giờ đầu tiên. Giữ L9 tắt tới khi hoàn tất mục 9i.3.
+- Container Mautic đã dừng và L7/L8 đã tắt. Giữ dữ liệu Mautic trong giai đoạn theo dõi. Bản sao trước phát hành đã được chép ra ngoài VPS và xác minh. Dọn hẳn theo [mục 7 của checklist](checklist-phat-hanh-v0.5.0.md#7-kết-thúc) khi bản mới đã chạy ổn.
 
 ## 10. Sự cố thường gặp
 

@@ -119,7 +119,7 @@ Quy tắc trên chỉ chống trùng **theo căn**. Chống trùng **theo sale**
 1. Backend tạo lead (hoặc dùng lại lead của khách cũ, [00-tiep-nhan.md](00-tiep-nhan.md) mục 2), tạo buổi xem "Chờ xem", đặt lead về "Mới", gán người phụ trách, tất cả trong cùng transaction, rồi gọi luồng 1.
 2. Luồng 1 kiểm tra dữ liệu, cho AI chấm điểm (khi lead mới tạo).
 3. Khách nhận thư **đã nhận yêu cầu**, nội dung theo mức HOT, WARM, COLD. Thư không khẳng định lịch đã chốt.
-4. **Sale phụ trách** nhận thông báo kèm điểm AI, gợi ý của AI và nút **Duyệt** / **Đổi giờ**. Không gửi nhóm chung.
+4. **Sale phụ trách** nhận thông báo kèm điểm AI, gợi ý của AI và nút **Duyệt** / **Đổi giờ**. Kênh Telegram của quản lý nhận một bản.
 5. Luồng 1 kết thúc sau khi báo, không chờ. Nút mở trang xác nhận `/duyet/<mã>` và chỉ đổi lịch khi bấm xác nhận trên trang đó.
 
 Dữ liệu không hợp lệ hoặc AI lỗi: lead có trạng thái xử lý AI `FAILED`. Luồng dừng vì lỗi không lường trước: Error workflow gửi email cho quản lý. Cả hai trường hợp nhân viên vẫn duyệt tay được.

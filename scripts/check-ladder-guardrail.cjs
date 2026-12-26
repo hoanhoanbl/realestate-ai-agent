@@ -50,12 +50,12 @@ const delivery=renderMail(name=>({item:{json:name==='Bắt đầu thư'
   :{email:'old@example.test',text:'Stale context'}}})).json;
 assert.equal(delivery.email,'current@example.test','Use recipient rechecked by start, not stale context');
 assert.equal(delivery.html,'Current &lt;b&gt;text&lt;/b&gt;');
-// Dữ liệu khách chỉ gửi riêng; gửi rồi mà chưa rõ kết quả thì không tự gửi lại
+// Dữ liệu khách chỉ tới sale phụ trách và kênh quản lý (-1001); gửi rồi mà chưa rõ kết quả thì không tự gửi lại
 const { normalize }=require('./check-notification-routing.cjs');
 const notice=(name,ctx)=>new Function('$','$json','$env',get(name).parameters.jsCode)(()=>({item:{json:{leadId:1,name:'An',kind:'QUIET',suggestion:{action:'CALL',reason:'Gọi'},...ctx}}}),{approveUrl:'https://x.test/duyet-thu/t'},{MANAGER_EMAIL:'x@example.test'}).json;
 for(const [name,ctx,want] of [['Thông báo sale',{assigneeId:5},5],['Thông báo sale',{assigneeId:null},0],['Thông báo quản lý',{assigneeId:5},0]]) {
   const sent=notice(name,ctx);assert.strictEqual(sent.assigneeId,want);assert(!('emailTo'in sent));
-  assert.notEqual(normalize(sent,{id:5,email:'sale@example.test',telegramChatId:'123'}).telegram.chat_id,'-1001');
+  assert.equal(normalize(sent,{id:5,email:'sale@example.test',telegramChatId:'123'}).telegram.chat_id,want?'123':'-1001');
 }
 for(const name of ['Gửi thư đã duyệt','Báo nhân viên'])assert.equal(get(name).retryOnFail,false,name);
 

@@ -57,12 +57,12 @@ for (const type of ['STAFF_NUDGE', 'ATTENDANCE_CHECK', 'ATTENDANCE_ESCALATE', 'E
   const get = name => ({ item: { json: lead }, first: () => ({ json: { managerEmail: 'manager@example.invalid', publicWebUrl: 'http://localhost:3000' } }) });
   const output = new Function('$', code('Chuẩn bị thông báo NV'))(get);
   assert(output.json.title && output.json.message, `Missing notification for ${type}`);
-  // Có dữ liệu khách: chỉ gửi riêng (assigneeId), quản lý = 0. Thiếu khoá này thì tin rơi vào nhóm Telegram chung.
+  // Có dữ liệu khách: luôn có khoá assigneeId (quản lý = 0). Thiếu khoá này thì sale phụ trách không nhận được.
   assert.equal(output.json.assigneeId, type === 'ATTENDANCE_CHECK' ? 7 : 0);
   assert(!('emailTo' in output.json));
   const routed = normalize(output.json, { id: 7, email: 'sale@example.test', telegramChatId: '123' });
   assert.equal(routed.recipient, type === 'ATTENDANCE_CHECK' ? 'assignee' : 'manager');
-  assert.notEqual(routed.telegram.chat_id, '-1001');
+  assert.equal(routed.telegram.chat_id, type === 'ATTENDANCE_CHECK' ? '123' : '-1001');
   const restore = new Function('$', code('Khôi phục nội dung'))(name => ({ item: { json: name === 'Chuẩn bị ngữ cảnh' ? lead : output.json } }));
   assert.equal(restore.json.title, output.json.title);
   for (const name of ['Có dữ liệu?', 'Là thông báo sale?', 'Cần qua AI?']) {

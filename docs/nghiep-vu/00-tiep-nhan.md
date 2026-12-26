@@ -168,7 +168,7 @@ Phần sàng lọc của người (hỏi ngân sách, khả năng vay, thời gi
 
 ## 6. Bot Telegram ghi nhận khách **[Đang chạy]**
 
-Khi khách để lại số trong bot, chat Telegram đó được gắn vào lead (bảng `chat_logs`): log cũ của chat chưa thuộc lead nào chuyển sang lead, log sau tự theo lead. Một chat theo lead đầu tiên; để lại số thứ hai trong cùng chat không chuyển chat sang lead mới. Sale phụ trách nhận thông báo ngay ("Khách Telegram để lại số", hoặc "Khách cũ nhắn lại" nếu số đã có hồ sơ) và đọc lịch sử chat trong trang lead. Khách chỉ viết "gọi lại cho tôi số 09…" thì số đó cũng được lưu ngay. Khách muốn gặp nhân viên thì báo người phụ trách lead gắn với chat; chat chưa gắn lead thì báo quản lý, không gửi vào nhóm Telegram chung. Bot chỉ tra lịch đã đặt của lead gắn với chính chat đó. Bot không hỏi email, ngân sách và không thu đồng ý nhận tin quảng cáo. Chi tiết: [FE-36](../fe-36-bot-ghi-nhan-khach.md).
+Khi khách để lại số trong bot, chat Telegram đó được gắn vào lead (bảng `chat_logs`): log cũ của chat chưa thuộc lead nào chuyển sang lead, log sau tự theo lead. Một chat theo lead đầu tiên; để lại số thứ hai trong cùng chat không chuyển chat sang lead mới. Sale phụ trách nhận thông báo ngay ("Khách Telegram để lại số", hoặc "Khách cũ nhắn lại" nếu số đã có hồ sơ) và đọc lịch sử chat trong trang lead. Khách chỉ viết "gọi lại cho tôi số 09…" thì số đó cũng được lưu ngay. Khách muốn gặp nhân viên thì báo người phụ trách lead gắn với chat; chat chưa gắn lead thì báo quản lý. Bot chỉ tra lịch đã đặt của lead gắn với chính chat đó. Bot không hỏi email, ngân sách và không thu đồng ý nhận tin quảng cáo. Chi tiết: [FE-36](../fe-36-bot-ghi-nhan-khach.md).
 
 Bot còn trả lời câu hỏi về căn nhà bằng RAG (luồng 6b nạp tri thức) và đặt lịch hộ khách theo quy tắc khung giờ ở [01-visits.md](01-visits.md) mục 1.
 
@@ -177,8 +177,8 @@ Bot còn trả lời câu hỏi về căn nhà bằng RAG (luồng 6b nạp tri 
 ### 7.1. Thông báo cho sale **[Đang chạy]**
 
 - Lead mới, buổi xem mới: báo **sale phụ trách** qua email riêng và Telegram cá nhân (sub-workflow "Thông báo nhân viên"; hai kênh chạy độc lập, kênh nào lỗi không chặn kênh khác).
-- Quản lý chỉ nhận khi quá hạn, khi không có sale nào nhận khách, hoặc khi có lỗi.
-- Sale chưa có kênh nào dùng được: báo email cho quản lý.
+- Kênh Telegram của quản lý nhận một bản của mọi thông báo khách, ghi rõ ai phụ trách. Quản lý là người nhận chính (thêm email) khi quá hạn, khi không có sale nào nhận khách, hoặc khi có lỗi.
+- Sale chưa có kênh nào dùng được: báo quản lý qua email và Telegram.
 
 ### 7.2. Hạn thao tác đầu tiên **[Đang chạy]**
 

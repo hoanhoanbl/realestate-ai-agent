@@ -1,6 +1,6 @@
 # Luồng 6: Bot Telegram tư vấn khách (AI Agent)
 
-File: `n8n-workflows/luong-6-telegram-agent.json` (43 node, không tính ghi chú; id `luong6Realestat0`).
+File: `n8n-workflows/luong-6-telegram-agent.json` (44 node, không tính ghi chú; id `luong6Realestat0`).
 Kích hoạt: `POST /webhook/telegram-khach`, Telegram gọi vào kèm `X-Telegram-Bot-Api-Secret-Token`.
 
 Khung chung của các tài liệu luồng: [README.md](README.md).
@@ -60,14 +60,18 @@ Telegram -> Telegram Webhook -> Cấu hình -> Chuẩn hoá tin nhắn -> Hợp 
 `Chuẩn hoá tin nhắn` chỉ nhận tin mới trong chat **riêng** với bot, từ người (không phải bot), và `secret_token` đúng với `TELEGRAM_KHACH_WEBHOOK_SECRET`. Sai thì `Hợp lệ?` đưa tới `Bỏ qua`. Tin dài quá 1000 ký tự bị cắt. Lệnh `/start` và `/help` trả lời ngay bằng tin chào, tin không phải chữ (ảnh, sticker) trả lời "chỉ đọc được tin nhắn chữ"; hai trường hợp này `Cần AI?` bỏ qua AI để khỏi tốn lượt.
 
 **2. Guardrails và phân loại ý định.**
-- `Kiểm tra an toàn` (Guardrails, mô hình `Gemini kiểm duyệt`, ngưỡng 0,7) chặn tin lừa bot bỏ qua quy tắc (jailbreak, prompt injection). Bị chặn thì `Soạn tin từ chối`: bot chỉ nói sẽ hỗ trợ tìm nhà, đặt lịch và giải đáp quy trình. Bản thân bước kiểm tra lỗi (ví dụ Gemini quá tải) thì `Lỗi kiểm tra?` cho tin đi tiếp, không chặn khách.
+- `Kiểm tra an toàn` (Guardrails, mô hình `Gemini kiểm duyệt`, ngưỡng 0,7) chặn tin lừa bot bỏ qua quy tắc (jailbreak, prompt injection). Bị chặn thì `Soạn tin từ chối`: bot chỉ nói sẽ hỗ trợ tìm nhà, đặt lịch và giải đáp quy trình. Bản thân bước kiểm tra lỗi (Gemini quá tải, hoặc trả JSON cụt nên n8n ghi `executionFailed`) thì `Lỗi kiểm tra?` cho tin đi tiếp, không chặn khách.
 - `Phân loại ý định` (mô hình `Gemini phân loại`) chia ba loại:
   - **Tư vấn nhà** (gồm cả chào hỏi và mọi tin trả lời tiếp câu hỏi của bot; không chắc thì chọn loại này) đi tới Agent. Loại không khớp (`other`) cũng đi tới Agent.
   - **Gặp nhân viên** (nói rõ muốn gặp người, đòi gọi lại, phàn nàn): `Tìm số gọi lại` xem tin có số điện thoại và ý muốn được gọi lại không. Có thì `Lưu khách muốn gọi lại` gọi `POST /api/leads/intake`. Sau đó `Soạn tin chuyển nhân viên` trả lời khách (đã ghi nhận số, hoặc mời để lại số) và đánh dấu cần báo nhân viên.
   - **Ngoài phạm vi** (bài tập, code, dịch, chính trị, kiến thức chung): `Soạn tin ngoài phạm vi`, trả lời mẫu mời hỏi về nhà, không tốn lượt Agent.
 
 **3. AI Agent và công cụ.**
-`Đang soạn tin` gửi trạng thái "đang gõ" cho khách. `AI Agent tư vấn` dùng `Google Gemini Chat Model`, nhớ 10 lượt gần nhất theo từng chat (`Nhớ hội thoại`, bảng `n8n_chat_histories`, khoá `tg-<chat id>`), và có 6 công cụ:
+`Đang soạn tin` gửi trạng thái "đang gõ" cho khách. `AI Agent tư vấn` dùng `Google Gemini Chat Model`, nhớ 10 lượt gần nhất theo từng chat (`Nhớ hội thoại`, bảng `n8n_chat_histories`, khoá `tg-<chat id>`), và có 6 công cụ.
+
+Một lượt chiếm từ 2 dòng trở lên vì Agent lưu cả bước gọi công cụ. `Tính cửa sổ nhớ` đếm số dòng từ câu khách của lượt thứ 10 gần nhất để cửa sổ luôn mở đầu bằng tin của khách. Đặt số cố định thì cửa sổ có thể mở đầu bằng lượt gọi công cụ: Gemini trả 400 và chat đó lỗi mãi, vì tin lỗi không được lưu nên cửa sổ không dịch đi (execution 5721, 5726, 5808).
+
+Các công cụ:
 
 | Công cụ | Làm gì | Ghi chú |
 |---|---|---|
@@ -82,7 +86,7 @@ Telegram -> Telegram Webhook -> Cấu hình -> Chuẩn hoá tin nhắn -> Hợp 
 
 **4. Kiểm tra đầu ra và chuyển nhân viên.**
 - `Kiểm tra câu trả lời` bỏ dấu markdown (Telegram nhận văn bản thuần), viết hoa chữ đầu. Câu trả lời rỗng, có `{{` hoặc dài hơn 3500 ký tự bị thay bằng câu xin lỗi và đánh dấu **cần báo nhân viên** (human-in-the-loop).
-- `Trích liên hệ đã lưu` đọc các bước trung gian của Agent. Nếu công cụ `Lưu liên hệ khách` vừa lưu được khách, `Có liên hệ mới?` rẽ sang `Soạn báo sale khách mới` rồi `Báo sale khách mới` gọi [sub-workflow thông báo](thong-bao-nhan-vien.md) với `assigneeId` của lead, rồi `Khôi phục câu trả lời` để quay lại câu trả lời cho khách.
+- `Trích liên hệ đã lưu` đọc các bước trung gian của Agent (n8n đổi tên công cụ ở đó thành `L_u_li_n_h_kh_ch`, nên phải so tên sau khi đổi). Nếu công cụ `Lưu liên hệ khách` vừa lưu được khách, `Có liên hệ mới?` rẽ sang `Soạn báo sale khách mới` rồi `Báo sale khách mới` gọi [sub-workflow thông báo](thong-bao-nhan-vien.md) với `assigneeId` của lead, rồi `Khôi phục câu trả lời` để quay lại câu trả lời cho khách.
 - `Cần báo nhân viên?` đúng thì `Tra người phụ trách` (`GET /api/chat-logs/owner`) rồi `Soạn báo nhân viên` (tiêu đề "Khách Telegram muốn gặp nhân viên" hoặc "Bot chưa trả lời được khách Telegram", kèm nút nhắn khách nếu khách có username) rồi `Báo nhân viên` với `assigneeId` của người phụ trách, hoặc `0` (quản lý) khi chat chưa gắn lead. Không gửi vào nhóm Telegram chung vì tin có thông tin của khách. Báo không được (không gửi nổi email hoặc Telegram) thì bot nói thật với khách thay vì hứa suông.
 
 **5. Trả lời khách và ghi log.**
@@ -107,6 +111,8 @@ Lead tạo qua bot có nguồn `telegram` và không có email. Lịch sử chat
 | Sai secret, không phải chat riêng | `Bỏ qua`, không trả lời |
 | Guardrails lỗi | Cho tin đi tiếp |
 | Agent hoặc `Phân loại ý định` lỗi | `Tin xin lỗi` gửi khách "hệ thống đang bận", rồi `Báo lỗi quản lý` dừng ở trạng thái lỗi để [Error workflow](error-workflow.md) báo quản lý |
+| Gemini hết hạn mức (429) | Gói miễn phí cho 15 lượt gọi mỗi phút, mỗi tin cần khoảng 4 đến 5 lượt, nên khoảng 3 tin mỗi phút cho mọi khách cộng lại. Vượt thì khách nhận tin xin lỗi như dòng trên; phút sau nhắn lại được |
+| `Tính cửa sổ nhớ` lỗi | Dùng cửa sổ 20 dòng cuối như trước |
 | Agent trả lời hỏng | Thay bằng câu xin lỗi, báo nhân viên |
 | `Ghi log hội thoại` lỗi (ví dụ backend chưa có bảng `chat_logs`) | Khách vẫn nhận câu trả lời, chỉ mất dòng log |
 | `Báo nhân viên` hoặc `Báo sale khách mới` lỗi | Luồng đi tiếp; bot không hứa "đã báo nhân viên" khi báo không được |

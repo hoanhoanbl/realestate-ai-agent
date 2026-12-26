@@ -17,8 +17,8 @@ function context(nodes) {
     return { isExecuted: entry !== undefined, first: () => ({ json: entry }) };
   };
 }
-function normalize(input, lookup) {
-  const nodes = { 'Cấu hình': cfg, 'Khi được gọi': input };
+function normalize(input, lookup, config = cfg) {
+  const nodes = { 'Cấu hình': config, 'Khi được gọi': input };
   if (lookup !== undefined) nodes['Lấy kênh người phụ trách'] = lookup;
   return new Function('$', node('Chuẩn hoá').parameters.jsCode)(context(nodes))[0].json;
 }
@@ -30,12 +30,16 @@ const base = { leadId: 7, level: 'HOT', title: 'Khách mới cần duyệt lịc
 
 module.exports = { workflow, normalize, summarize };
 if (require.main === module) {
-  // (a) sale có đủ kênh: chỉ gửi cho người đó
+  // (a) sale có đủ kênh: gửi cho người đó, kèm một bản cho kênh quản lý
   const a = normalize({ ...base, assigneeId: 5 }, target);
   assert.equal(a.recipient, 'assignee'); assert.equal(a.fallbackToManager, false);
   assert.equal(a.emailTo, 'an@example.test'); assert.equal(a.sendEmail, true);
   assert.equal(a.telegram.chat_id, '123456789'); assert.equal(a.telegramReady, true);
-  assert.notEqual(a.telegram.chat_id, cfg.telegramChatId, 'không được đăng vào nhóm chung');
+  assert.equal(a.managerCopy, true); assert.equal(a.managerTelegram.chat_id, '-1001');
+  assert.match(a.managerTelegram.text, /Phụ trách:<\/b> Sale An/); assert.doesNotMatch(a.telegram.text, /Phụ trách/);
+  assert.equal(normalize({ ...base, assigneeId: 5 }, { ...target, name: '<b>An' }).managerTelegram.text.includes('&lt;b&gt;An'), true, 'tên phải được escape');
+  assert.equal(normalize({ ...base, assigneeId: 5 }, { ...target, telegramChatId: '777' }, { ...cfg, telegramChatId: '777' }).managerCopy, false, 'cùng một chat thì không gửi hai lần');
+  assert.equal(normalize({ ...base, assigneeId: 5 }, target, { ...cfg, telegramChatId: '' }).managerCopy, false);
 
   // (b) sale không có Telegram: chỉ email, Telegram bỏ qua (không lỗi)
   const b = normalize({ ...base, assigneeId: 5 }, { ...target, telegramChatId: null });
@@ -43,32 +47,36 @@ if (require.main === module) {
   const bResult = summarize(b, { 'Email nhân viên': { success: true } });
   assert.equal(bResult.telegramSkipped, true); assert.equal(bResult.telegramSent, false); assert.equal(bResult.telegramError, null);
   assert.equal(bResult.emailSent, true);
+  assert.equal(b.managerCopy, true, 'sale chưa gắn Telegram thì quản lý vẫn nhận');
+  const bCopy = summarize(b, { 'Email nhân viên': { success: true }, 'Gửi Telegram quản lý': { ok: true } });
+  assert.equal(bCopy.managerTelegramSent, true); assert.equal(bCopy.telegramSent, false, 'bản của quản lý không được tính là sale đã nhận');
+  assert.match(summarize(b, { 'Gửi Telegram quản lý': { ok: false, description: 'chat not found' } }).managerTelegramError, /chat not found/);
 
   // (c) chỉ có Telegram, không email: vẫn là người đó, không gửi email
   const c = normalize({ ...base, assigneeId: 5 }, { ...target, email: '' });
   assert.equal(c.recipient, 'assignee'); assert.equal(c.sendEmail, false); assert.equal(c.telegramReady, true);
 
-  // (d) không kênh nào dùng được, hoặc không tìm thấy người: quản lý nhận bằng email
+  // (d) không kênh nào dùng được, hoặc không tìm thấy người: quản lý nhận bằng email và Telegram
   for (const lookup of [{ ...target, email: '', telegramChatId: null }, { error: { message: 'Not Found' } }, { ...target, id: 99 }, undefined]) {
     const d = normalize({ ...base, assigneeId: 5 }, lookup);
     assert.equal(d.recipient, 'manager'); assert.equal(d.fallbackToManager, true);
-    assert.equal(d.emailTo, 'manager@example.test'); assert.equal(d.telegramReady, false);
+    assert.equal(d.emailTo, 'manager@example.test'); assert.equal(d.telegramReady, true); assert.equal(d.telegram.chat_id, '-1001'); assert.equal(d.managerCopy, false);
   }
 
-  // (d2) lead chưa có người phụ trách: luồng 1 gửi assigneeId = 0 (hoặc null) -> quản lý nhận bằng email, không đăng vào nhóm chung
+  // (d2) lead chưa có người phụ trách: luồng 1 gửi assigneeId = 0 (hoặc null) -> quản lý nhận bằng email và Telegram
   for (const none of [0, null]) {
     const d2 = normalize({ ...base, assigneeId: none });
     assert.equal(d2.recipient, 'manager'); assert.equal(d2.fallbackToManager, true); assert.equal(d2.emailTo, 'manager@example.test');
-    assert.equal(d2.telegramReady, false);
+    assert.equal(d2.telegram.chat_id, '-1001'); assert.equal(d2.managerCopy, false);
   }
 
   // (e) chat id sai định dạng bị bỏ
   const e = normalize({ ...base, assigneeId: 5 }, { ...target, telegramChatId: '@group' });
   assert.equal(e.recipient, 'assignee'); assert.equal(e.telegramReady, false);
 
-  // (f) cách gọi cũ: chỉ emailTo, vẫn đi nhóm Telegram chung
+  // (f) cách gọi cũ: chỉ emailTo, vẫn đi kênh Telegram của quản lý, không gửi hai lần
   const f = normalize({ ...base, emailTo: 'manager@example.test' });
-  assert.equal(f.recipient, 'legacy'); assert.equal(f.emailTo, 'manager@example.test'); assert.equal(f.telegram.chat_id, '-1001');
+  assert.equal(f.recipient, 'legacy'); assert.equal(f.emailTo, 'manager@example.test'); assert.equal(f.telegram.chat_id, '-1001'); assert.equal(f.managerCopy, false);
   assert.equal(f.sendEmail, true); assert.equal(f.fallbackToManager, false);
   const f2 = normalize(base);
   assert.equal(f2.emailTo, 'staff@example.test');
@@ -95,6 +103,7 @@ if (require.main === module) {
 
   // (j) cấu trúc: mọi kết nối và mọi tham chiếu $('...') trỏ tới node có thật; mã Code biên dịch được
   const names = new Set(workflow.nodes.map((n) => n.name));
+  assert.equal(new Set(workflow.nodes.map((n) => n.id)).size, workflow.nodes.length, 'hai node trùng id: n8n từ chối import cả file');
   for (const [from, outputs] of Object.entries(workflow.connections)) {
     assert(names.has(from), `Kết nối từ node không tồn tại: ${from}`);
     for (const group of outputs.main) for (const edge of group) assert(names.has(edge.node), `Thiếu node đích ${edge.node}`);

@@ -124,7 +124,7 @@ Phiên bản 2.45.5. Workflow và credential dùng **id cố định** giống t
 | `luong-6b-nap-tri-thuc.json` | `luong6bRagNap001` | 2 giờ sáng mỗi ngày | Bật |
 | `luong-9-follow-up-bac.json` | `luong9FollowupLadder` | Lịch chăm sóc | Tắt, chờ nghiệm thu theo mục 9i.3 |
 
-Error workflow và Thông báo nhân viên phải luôn được bật. L7 và L8 đã tắt cùng các container Mautic.
+Error workflow và Thông báo nhân viên phải luôn được bật. L7, L8 và credential Mautic đã xoá khỏi n8n ngày 26/12/2026.
 
 Xem nhanh trạng thái trên server:
 
@@ -638,7 +638,8 @@ Hoàn tác: import lại bản trước của `luong-3-hop-dong.json` (mất bư
 - Hồ sơ thử 20 và 21 xác nhận đăng nhập quản lý/sale, đặt lịch, Gemini, chốt và đổi giờ với biên nhận SMTP, quản lý lịch qua liên kết khách, phản hồi một sao, hợp đồng và PDF khớp mã băm. Đã hủy hợp đồng thử và ẩn cả hai tin thử. L4 và L5/L5b chạy thành công.
 - Bot Telegram khách nhận cấu hình webhook đúng và token hợp lệ. Chưa có ca chat trực tiếp với bot sau phát hành.
 - L2 bật sau khi danh sách đến hạn trả 0. Theo dõi lượt chạy theo giờ đầu tiên. Giữ L9 tắt tới khi hoàn tất mục 9i.3.
-- Container Mautic đã dừng và L7/L8 đã tắt. Giữ dữ liệu Mautic trong giai đoạn theo dõi. Bản sao trước phát hành đã được chép ra ngoài VPS và xác minh. Dọn hẳn theo [mục 7 của checklist](checklist-phat-hanh-v0.5.0.md#7-kết-thúc) khi bản mới đã chạy ổn.
+- Đã xoá hẳn Mautic khỏi VPS trong ngày 26/12: container, volume, image, L7/L8 (kèm lịch sử chạy), credential `Mautic API`, biến `MAUTIC_*` và `N8N_LEAD_CHANGED_URL` trong `.env`, 40 sự kiện `MAUTIC_*` trong `lead_events`. Sau khi xoá, web, API và n8n vẫn trả 200, n8n còn đúng 13 luồng.
+- Bản sao dữ liệu Mautic giữ ở `/root/backups/realestate-release/v0.5.0.JQ0yJj/` trên VPS. Bản sao ngoài VPS có database, cấu hình và media, trùng mã băm. Còn chờ xoá bản ghi DNS `mautic.<PUBLIC_HOST>`.
 
 ## 10. Sự cố thường gặp
 
@@ -646,8 +647,6 @@ Hoàn tác: import lại bản trước của `luong-3-hop-dong.json` (mất bư
 |---|---|---|
 | Webhook n8n trả 404 | Workflow chưa publish hoặc chưa restart sau khi import | `publish:workflow`, `docker restart realestate-n8n` |
 | Luồng báo "credential not found" | Id credential trong JSON khác server | Mở node, chọn lại credential, lưu, publish. Hoặc tạo credential đúng id như mục 9 bước 2 |
-| Luồng 7 lỗi 301 | `MAUTIC_URL` trống hoặc là `http://mautic_web` | Đặt `MAUTIC_URL=https://mautic.<PUBLIC_HOST>/api`, `DC up -d n8n` |
-| Luồng 8 trả 403 với mọi sự kiện | Thiếu `MAUTIC_WEBHOOK_SECRET` hoặc URL webhook Mautic thiếu `?token=` | Mục 9 bước 1 và 4 |
 | Luồng lỗi mà không ai nhận email báo | Error workflow bị tắt | Publish `errorWfRealestat` |
 | Web trả trang cũ sau khi deploy | Image web build từ cache cũ | `DC up -d --build --force-recreate web` |
 | Database báo cảnh báo collation | Đổi image Postgres sang `pgvector/pgvector` | `REINDEX DATABASE realestate;` rồi `ALTER DATABASE realestate REFRESH COLLATION VERSION;` |

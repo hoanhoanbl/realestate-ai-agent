@@ -274,19 +274,12 @@ Dữ liệu thử vẫn nằm trong database thật; ghi lại mã khách thử 
 - [ ] Hợp đồng đang chờ ký lúc import vẫn chạy bản luồng cũ: khi khách ký xong, quản lý bấm "Lưu lại bản đã ký".
 - [ ] Chạy `/root/realestate-backup.sh`, kiểm có `contract_files.tgz`.
 - [ ] Gắn tag `v0.5.0`. Cập nhật mục 4 và lệnh `DC` ở mục 1 của `trien-khai.md`, bảng mốc phát hành trong `danh-sach-task.md`, các dòng "chưa kiểm trên server" trong `docs/luong/`.
-- [ ] Sau khoảng một tuần chạy ổn: xoá luồng 7, 8 và credential Mautic trong giao diện n8n, xoá biến `MAUTIC_*` và `N8N_LEAD_CHANGED_URL`. Rồi xoá hẳn container, volume và image Mautic (không hoàn tác được, phải có bản sao lưu ở bước 3.1 chép ra ngoài VPS):
-
-  ```bash
-  docker rm -v realestate-mautic-web realestate-mautic-worker realestate-mautic-cron realestate-mautic-db
-  docker volume ls --format '{{.Name}}' | grep '^realestate-ai-agent_mautic_'
-  docker volume rm $(docker volume ls --format '{{.Name}}' | grep '^realestate-ai-agent_mautic_')
-  docker rmi mautic/mautic:5-apache mysql:8.0
-  Q -c "delete from lead_events where type in ('MAUTIC_SYNCED','MAUTIC_SCORE_CHANGED')"
-  ```
-
-  Bỏ thêm bản ghi DNS và tuyến `mautic.<PUBLIC_HOST>` trên `javis-proxy`. Cột `mautic_contact_id`, `mautic_points` trong `leads` tự mất khi backend mới khởi động.
+- [x] Xoá hẳn Mautic. Làm ngay ngày 26/12/2026 theo yêu cầu của Hoàng, không chờ một tuần: luồng 7, 8 và credential Mautic trong n8n, biến `MAUTIC_*` và `N8N_LEAD_CHANGED_URL`, container, volume, image, sự kiện `MAUTIC_*` trong `lead_events`. Tuyến trên `javis-proxy` mất theo container. Kết quả và nơi giữ bản sao lưu: [mục 9m](trien-khai.md#9m-bản-v050-ngày-26122026).
+- [ ] Xoá bản ghi DNS `mautic.<PUBLIC_HOST>` ở nơi quản lý tên miền (bỏ qua nếu dùng bản ghi wildcard).
 
 ## Quay lại bản cũ
+
+Mautic đã bị xoá khỏi VPS ngày 26/12/2026. Các bước dưới đây không khôi phục Mautic, và không bật lại được luồng 7, 8. Muốn có lại phải dựng từ bản sao lưu.
 
 **Trước khi merge (mục 3):** chép lại `docker-compose.server.yml`, script deploy và script sao lưu từ `$B`, `docker start` các container Mautic, bật lại luồng 2, 7, 8. Cột mới không ảnh hưởng backend cũ.
 

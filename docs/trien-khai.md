@@ -26,7 +26,7 @@ VPS đang chạy **v0.5.0**, commit `861970c`, triển khai ngày 26/12/2026. K�
 
 **Container đang phục vụ:** `realestate-web`, `realestate-backend`, `realestate-db`, `realestate-n8n`.
 
-**Sao lưu tự động** lúc 03:15 mỗi ngày. Script `/root/realestate-backup.sh` lưu PostgreSQL, dữ liệu n8n, PDF hợp đồng (`contract_files.tgz`), `.env` và file Compose của VPS. Giữ 7 bản trong `/root/backups/realestate/`; chép bản sao ra ngoài VPS trước mỗi đợt phát hành.
+**Sao lưu tự động** lúc 03:15 mỗi ngày. Script `/root/realestate-backup.sh` lưu PostgreSQL, dữ liệu n8n, PDF hợp đồng (`contract_files.tgz`), `.env` và file Compose của VPS. Server giữ 7 bản trong `/root/backups/realestate/`. Chép bản sao ra ngoài VPS trước mỗi đợt phát hành.
 
 Dùng hai file Compose và tên dự án dưới đây để thao tác trên đúng container và volume của VPS.
 
@@ -122,7 +122,6 @@ Phiên bản 2.45.5. Workflow và credential dùng **id cố định** giống t
 | `luong-5-theo-doi-phan-hoi.json` | `feedbackWorkNotifications` | L2/L5 gọi | Bật |
 | `luong-6-telegram-agent.json` | `luong6Realestat0` | Webhook `telegram-khach` | Bật |
 | `luong-6b-nap-tri-thuc.json` | `luong6bRagNap001` | 2 giờ sáng mỗi ngày | Bật |
-
 | `luong-9-follow-up-bac.json` | `luong9FollowupLadder` | Lịch chăm sóc | Tắt, chờ nghiệm thu theo mục 9i.3 |
 
 Error workflow và Thông báo nhân viên phải luôn được bật. L7 và L8 đã tắt cùng các container Mautic.
@@ -635,7 +634,7 @@ Hoàn tác: import lại bản trước của `luong-3-hop-dong.json` (mất bư
 
 ## 9m. Bản `v0.5.0` ngày 26/12/2026
 
-- [PR #116](https://github.com/hoanhoanbl/realestate-ai-agent/pull/116) triển khai commit `861970c`. Web, API và n8n trả 200. Giữ n8n ở 2.45.5; đã nhập 13 workflow và chạy SQL trước/sau deploy.
+- [PR #116](https://github.com/hoanhoanbl/realestate-ai-agent/pull/116) triển khai commit `861970c`. Web, API và n8n trả 200. VPS giữ n8n ở 2.45.5. Đã nhập 13 workflow và chạy SQL trước và sau deploy.
 - Hồ sơ thử 20 và 21 xác nhận đăng nhập quản lý/sale, đặt lịch, Gemini, chốt và đổi giờ với biên nhận SMTP, quản lý lịch qua liên kết khách, phản hồi một sao, hợp đồng và PDF khớp mã băm. Đã hủy hợp đồng thử và ẩn cả hai tin thử. L4 và L5/L5b chạy thành công.
 - Bot Telegram khách nhận cấu hình webhook đúng và token hợp lệ. Chưa có ca chat trực tiếp với bot sau phát hành.
 - L2 bật sau khi danh sách đến hạn trả 0. Theo dõi lượt chạy theo giờ đầu tiên. Giữ L9 tắt tới khi hoàn tất mục 9i.3.
